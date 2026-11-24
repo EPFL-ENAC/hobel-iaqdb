@@ -418,6 +418,18 @@ export default {
       reading:
         'One cell is one pair of pollutants: the {method} correlation r of their hourly means, over the hours both were measured in the same space. Teal: they rise together. Red: one falls as the other rises. Outlined: the strongest pair.',
     },
+    matrix_picker: {
+      title: 'Pollutants in the matrix',
+      lead: 'Pick 2 to {max} pollutants. The bars give the records of each pollutant for these filters.',
+      locked: 'The pollutants selected in the filters are always in the matrix: {pollutants}. To remove one, change the filters.',
+      locked_title: 'Selected in the filters',
+      full: 'At most {max} pollutants',
+      search: 'Search pollutants',
+      default: 'Default',
+      count: '{count} of {max}',
+      cancel: 'Cancel',
+      apply: 'Apply',
+    },
     groups: {
       eyebrow: 'Relationship · {pollutant} × {aspect}',
       pollutant: 'Pollutant',
