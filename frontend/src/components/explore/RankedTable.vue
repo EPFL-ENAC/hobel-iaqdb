@@ -256,7 +256,7 @@ useImagePart((width) =>
       valueHeader: props.valueHeader,
       columnHeaders: props.columns.map((column) => column.header),
       // a percentage, as the grid takes it
-      labelShare: parseFloat(props.labelWidth) / 100,
+      labelShare: props.labelWidth.endsWith('%') ? parseFloat(props.labelWidth) / 100 : 0.3,
       lines: entries.value.map((entry) => ({
         label: entry.label,
         value: entry.value,
