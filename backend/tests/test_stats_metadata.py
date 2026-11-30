@@ -1,6 +1,8 @@
 import json
+from datetime import datetime
 
 from api.models.catalog import Building, Instrument, Space, Study
+from api.models.measurement import DatasetParameter
 from api.services.explore.cache import cache
 from api.services.measurement import MeasurementService
 from sqlmodel import select
@@ -159,6 +161,80 @@ async def test_count_within_time_range(client, session, clean_db, tmp_path):
             "availability": {"present": 0, "total": 0},
         }
     ]
+
+
+async def test_buildings_and_spaces_count_by_their_own_readings(
+    client, session, clean_db, tmp_path
+):
+    # without a range too: only S3 in B2 has pm2_5, though D2 shares the
+    # study with B1's S1 and S2
+    await loaded_fixture(session, clean_db, tmp_path)
+    for entity in ("spaces", "buildings"):
+        response = await client.get(
+            "/stats/metadata",
+            params={"entity": entity, "by": "country", "parameters": "pm2_5"},
+        )
+        assert response.json()["buckets"] == [{"key": ["DE"], "n": 1}], entity
+    response = await client.get(
+        "/stats/metadata", params={"entity": "spaces", "by": "parameter"}
+    )
+    assert {b["key"][0]: b["n"] for b in response.json()["buckets"]} == {
+        "co2": 2,
+        "air_temperature": 2,
+        "pm2_5": 1,
+    }
+    # without a pollutant, every space of the catalog in scope counts
+    response = await client.get(
+        "/stats/metadata", params={"entity": "spaces", "by": "country"}
+    )
+    assert buckets_of(response.json()) == {
+        ("CH",): {"key": ["CH"], "n": 2},
+        ("DE",): {"key": ["DE"], "n": 1},
+    }
+
+
+async def test_statistics_only_pollutant_counts_every_space_of_the_study(
+    client, session, clean_db, tmp_path
+):
+    # D2 also lists relative humidity, with no daily readings of it: only
+    # statistics, which name no space, so every space of the study counts
+    fx = await loaded_fixture(session, clean_db, tmp_path)
+    session.add(
+        DatasetParameter(
+            dataset_id=fx.datasets["D2"],
+            parameter="relative_humidity",
+            unit="%",
+            n_records=10,
+            n_missing=0,
+            first_at=datetime(2023, 3, 1),
+            last_at=datetime(2023, 3, 2),
+            n_buildings=0,
+            n_spaces=0,
+        )
+    )
+    await session.commit()
+    cache.clear()
+    response = await client.get(
+        "/stats/metadata", params={"entity": "spaces", "by": "parameter"}
+    )
+    assert {b["key"][0]: b["n"] for b in response.json()["buckets"]} == {
+        "co2": 2,
+        "air_temperature": 2,
+        "pm2_5": 1,
+        "relative_humidity": 3,
+    }
+    response = await client.get(
+        "/stats/metadata",
+        params={
+            "entity": "buildings",
+            "by": "country",
+            "parameters": "relative_humidity",
+        },
+    )
+    assert buckets_of(response.json()) == {
+        ("CH",): {"key": ["CH"], "n": 1},
+        ("DE",): {"key": ["DE"], "n": 1},
+    }
 
 
 async def test_empty_state_lists_available_parameters(

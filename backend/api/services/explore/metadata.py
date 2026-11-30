@@ -13,7 +13,7 @@ from api.services.explore.envelope import (
 from api.services.explore.filters import apply_joined_filter, parse_filter
 from api.services.explore.tables import instrument_links, measurement_day
 from fastapi import HTTPException
-from sqlalchemy import func
+from sqlalchemy import and_, func, or_
 from sqlmodel import col, select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
@@ -97,30 +97,62 @@ def _measured_within(frame: Frame, statement, query: ExploreQuery):
     """Keep the entities with a dataset measured within [from, to): a
     `dataset_parameter` span overlapping it, as coverage reads it. With
     `parameters` the same row must match, so a pollutant measured outside
-    the range does not count."""
-    if query.from_ is None and query.to is None:
-        return statement
-    dp = frame.use("parameter")
-    if query.from_:
-        statement = statement.where(col(dp.last_at) >= query.from_)
-    if query.to:
-        statement = statement.where(col(dp.first_at) < query.to)
-    if query.entity in ("buildings", "spaces"):
-        # the dataset joins these on the study only, so its span may come
-        # from another building: their own readings must fall in the range
-        day = measurement_day
-        own = day.c.building_id if query.entity == "buildings" else day.c.space_id
-        readings = select(1).where(
-            own == ROOTS[query.entity].id,
-            day.c.dataset_id == dp.dataset_id,
-            day.c.parameter == dp.parameter,
-        )
+    the range does not count.
+
+    A building or space joins `dataset_parameter` on its study only, so
+    whenever that row is in the query (a range, `parameters`, a `parameter`
+    key), the building or space needs readings of its own in it: a study
+    that measured a pollutant in one space does not make its other spaces
+    count for it. A dataset with no daily readings of the pollutant, only
+    statistics, names no space or building for it: its study's buildings and
+    spaces all count, as before."""
+    ranged = query.from_ is not None or query.to is not None
+    if ranged:
+        dp = frame.use("parameter")
         if query.from_:
-            readings = readings.where(day.c.day >= query.from_)
+            statement = statement.where(col(dp.last_at) >= query.from_)
         if query.to:
-            readings = readings.where(day.c.day < query.to)
-        statement = statement.where(readings.exists())
+            statement = statement.where(col(dp.first_at) < query.to)
+    if query.entity in ("buildings", "spaces") and "parameter" in frame.used:
+        statement = statement.where(_own_readings(frame, query))
     return statement
+
+
+def _own_readings(frame: Frame, query: ExploreQuery):
+    """The condition that the building or space has readings of its own of the
+    joined `dataset_parameter` row, within the range, or that the row's
+    dataset has no daily readings of it at all. Outer joins on the distinct
+    triples, not a correlated EXISTS: under an OR the planner runs one per row."""
+    dp = frame.use("parameter")
+    day = measurement_day
+    owner = day.c.building_id if query.entity == "buildings" else day.c.space_id
+    own = select(owner.label("owner_id"), day.c.dataset_id, day.c.parameter).distinct()
+    if query.from_:
+        own = own.where(day.c.day >= query.from_)
+    if query.to:
+        own = own.where(day.c.day < query.to)
+    own = own.subquery("own_readings")
+    # every pair with daily readings, whatever the range: the others are statistics only
+    daily = (
+        select(day.c.dataset_id, day.c.parameter).distinct().subquery("daily_readings")
+    )
+    frame.available["own_readings"] = (
+        own,
+        and_(
+            own.c.owner_id == ROOTS[query.entity].id,
+            own.c.dataset_id == dp.dataset_id,
+            own.c.parameter == dp.parameter,
+        ),
+        ("parameter",),
+    )
+    frame.available["daily_readings"] = (
+        daily,
+        and_(daily.c.dataset_id == dp.dataset_id, daily.c.parameter == dp.parameter),
+        ("parameter",),
+    )
+    own = frame.use("own_readings")
+    daily = frame.use("daily_readings")
+    return or_(own.c.owner_id.isnot(None), daily.c.dataset_id.is_(None))
 
 
 class MetadataService:

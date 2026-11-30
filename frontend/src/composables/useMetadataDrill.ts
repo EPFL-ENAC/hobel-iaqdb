@@ -25,7 +25,7 @@ import type {
 } from '@/models';
 
 export interface MetadataDrillProps {
-  /** catalog entity counted per key */
+  /** catalog entity counted per key; a change restarts the drill */
   entity: ExploreEntity;
   /**
    * Dimension keys from /stats/schema, the levels a click goes down through:
@@ -123,6 +123,11 @@ export function useMetadataDrill(props: MetadataDrillProps) {
   filtersStore.$onAction(({ name, after }) => {
     if (name === 'notifyUpdate') after(() => void restart());
   });
+  // so does another entity to count: the levels gone through count the old one
+  watch(
+    () => props.entity,
+    () => void restart(),
+  );
 
   /** Rebuild the first level from the current filters and load it. */
   function restart(): Promise<void> {

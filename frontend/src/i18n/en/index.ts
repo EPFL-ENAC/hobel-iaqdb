@@ -505,26 +505,38 @@ export default {
         gap_range: 'under 70%',
       },
     },
-    datasets_by_country: {
-      eyebrow: 'Datasets by country',
-      title: 'Where the datasets come from',
+    by_country: {
+      aspect: 'country',
+      title: 'Where the data come from',
     },
-    records_by_pollutant: {
-      eyebrow: 'Records by pollutant',
-      title: 'What is measured, and in how many datasets',
-      reading:
-        'One bar is one pollutant: its records, where one record is one reading of one instrument. "Of datasets" is the share of the datasets in scope that measured it.',
+    by_pollutant: {
+      aspect: 'pollutant',
+      title: {
+        datasets: 'What is measured, and in how many datasets',
+        spaces: 'What is measured, and in how many spaces',
+        records: 'What is measured, and how often',
+      },
+      reading: {
+        datasets:
+          'One bar is one pollutant: the number of datasets that measured it. A dataset that measured several pollutants counts in each of them. "Of datasets" is the share of the datasets in scope.',
+        spaces:
+          'One bar is one pollutant: the number of spaces with readings of it. A space with readings of several pollutants counts in each of them. "Of spaces" is the share of the spaces in scope.',
+        records:
+          'One bar is one pollutant: its records, where one record is one reading of one instrument. "Of datasets" is the share of the datasets in scope that measured it.',
+      },
+      search: 'Search pollutants',
+      no_match: 'No pollutant matches the search.',
     },
-    datasets_by_building_type: {
-      eyebrow: 'Datasets by building type',
+    by_building_type: {
+      aspect: 'building type',
       title: 'Which kinds of buildings are covered',
     },
-    datasets_by_climate_zone: {
-      eyebrow: 'Datasets by climate zone',
+    by_climate_zone: {
+      aspect: 'climate zone',
       title: 'Which climates are covered',
     },
-    datasets_by_ventilation: {
-      eyebrow: 'Datasets by ventilation system',
+    by_ventilation: {
+      aspect: 'ventilation system',
       title: 'How the measured spaces are ventilated',
     },
     measurement_period: {
@@ -543,8 +555,10 @@ export default {
       axis_x: 'Month',
       axis_y: 'Records',
     },
-    datasets_reading: 'One bar is one {level}: the number of datasets in it.',
-    datasets_overlap: 'A dataset that covers several {levels} counts in each of them.',
+    count_by: 'Count by',
+    counted_by: '{entities} by {aspect}',
+    counted_reading: 'One bar is one {level}: the number of {entities} in it.',
+    counted_overlap: 'A {entity} that covers several {levels} counts in each of them.',
     reference_line: 'The red line is the reference.',
     caveat:
       'A gap between groups is not due to the {level} alone: the groups also differ in other ways, such as season, occupancy and the study that measured them.',
@@ -574,6 +588,12 @@ export default {
       buildings: 'Buildings',
       spaces: 'Spaces',
       datasets: 'Datasets',
+    },
+    entity_names: {
+      studies: 'study | studies',
+      buildings: 'building | buildings',
+      spaces: 'space | spaces',
+      datasets: 'dataset | datasets',
     },
     level_names: {
       country: 'country | countries',
@@ -614,6 +634,7 @@ export default {
     parameters: 'Parameters',
     records: 'Records',
     of_datasets: 'Of datasets',
+    of_spaces: 'Of spaces',
   },
   figure_image: {
     download: 'Download image',

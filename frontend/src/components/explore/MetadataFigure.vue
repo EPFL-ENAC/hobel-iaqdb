@@ -1,10 +1,18 @@
 <template>
   <ChartCard :eyebrow="eyebrowText" :title="title" :note="note">
+    <template #actions>
+      <FigureMenu
+        :label="t('explore_figures.count_by')"
+        :model-value="counted"
+        :options="countOptions"
+        @update:model-value="(value) => (counted = value)"
+      />
+    </template>
     <RankedBars
       :rows="rows"
       :limit="limit"
       :label-header="shown ? levelName(shown.level.dimension, 2) : ''"
-      :value-header="t(`explore_figures.entities.${entity}`)"
+      :value-header="t(`explore_figures.entities.${shownEntity}`)"
       :highlighted="highlighted"
       :layout="layout"
       :dialog-eyebrow="eyebrowText"
@@ -35,10 +43,12 @@
 <script setup lang="ts">
 /**
  * Entities counted per category, ranked; a click on a row goes down the
- * path one level, the table header tells where the drill stands.
+ * path one level, the table header tells where the drill stands. A menu
+ * picks the entity counted.
  */
 import ChartCard from '@/components/explore/ChartCard.vue';
 import DrillPath, { type DrillStep } from '@/components/explore/DrillPath.vue';
+import FigureMenu from '@/components/explore/FigureMenu.vue';
 import RankedBars from '@/components/explore/RankedBars.vue';
 import type { RankedRow } from '@/components/explore/ranked';
 import { isUnknownKey } from '@/components/plots/charts';
@@ -47,10 +57,13 @@ import { useMetadataDrill } from '@/composables/useMetadataDrill';
 import type { ExploreBucket, ExploreDimension, ExploreEntity } from '@/models';
 
 interface Props {
-  eyebrow: string;
+  /** what the entities are counted by, e.g. "country": the eyebrow says "Datasets by country" */
+  aspect: string;
   title: string;
-  /** catalog entity counted per key */
-  entity: ExploreEntity;
+  /** catalog entity counted per key, until another is picked */
+  entity?: ExploreEntity;
+  /** the entities the menu offers, in its order */
+  entities?: ExploreEntity[];
   /**
    * Dimension keys from /stats/schema, the levels a click goes down through:
    * the chart opens on the first, a click on the last opens its catalog view
@@ -67,6 +80,8 @@ interface Props {
 }
 
 const props = withDefaults(defineProps<Props>(), {
+  entity: 'datasets',
+  entities: () => ['datasets', 'studies', 'buildings', 'spaces'],
   click: 'drill',
   withParameters: true,
   limit: 10,
@@ -76,24 +91,48 @@ const i18n = useI18n();
 const { t } = i18n;
 const exploreStore = useExploreStore();
 const { withPollutants } = useChartFormat();
-/** the selected pollutants, which the figure counts together */
-const eyebrowText = computed(() => withPollutants(props.eyebrow, props.withParameters ? exploreStore.parameters : []));
 
-const {
-  result,
-  loading,
-  error,
-  empty,
-  stack,
-  shown,
-  chain,
-  clickable,
-  drills,
-  selectedKeys,
-  popTo,
-  label,
-  select,
-} = useMetadataDrill(props);
+/**
+ * The entities that each counted one lies within: a key of theirs is one per
+ * entity counted. A key of another entity can be several, e.g. the countries
+ * of a dataset's study.
+ */
+const WITHIN: Record<ExploreEntity, ExploreDimension['entity'][]> = {
+  studies: ['study'],
+  datasets: ['dataset', 'study'],
+  buildings: ['building', 'study'],
+  spaces: ['space', 'building', 'study'],
+};
+
+/** the entity the menu picked */
+const counted = ref<ExploreEntity>(props.entity);
+const countOptions = computed(() =>
+  props.entities.map((value) => ({ value, label: t(`explore_figures.entities.${value}`) })),
+);
+
+const { result, loading, error, empty, stack, shown, chain, clickable, drills, selectedKeys, popTo, label, select } =
+  useMetadataDrill(
+    reactive({
+      entity: counted,
+      path: toRef(props, 'path'),
+      click: toRef(props, 'click'),
+      withParameters: toRef(props, 'withParameters'),
+    }),
+  );
+
+/** the entity of the counts shown: the one picked once they have loaded */
+const shownEntity = computed<ExploreEntity>(() => shown.value?.level.params.entity ?? counted.value);
+
+/** the selected pollutants, which the figure counts together */
+const eyebrowText = computed(() =>
+  withPollutants(
+    t('explore_figures.counted_by', {
+      entities: t(`explore_figures.entities.${shownEntity.value}`),
+      aspect: props.aspect,
+    }),
+    props.withParameters ? exploreStore.parameters : [],
+  ),
+);
 
 /** "country" (1) or "countries" (2), the dimension label when not translated */
 function levelName(dimension: ExploreDimension, count: number): string {
@@ -101,17 +140,23 @@ function levelName(dimension: ExploreDimension, count: number): string {
   return i18n.te(key) ? t(key, count) : dimension.label.toLowerCase();
 }
 
+/** "dataset" (1) or "datasets" (2) */
+function entityName(count: number): string {
+  return t(`explore_figures.entity_names.${shownEntity.value}`, count);
+}
+
 function capitalized(text: string): string {
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
-/** what one bar is, at the level shown; a dataset is in one study only */
+/** what one bar is, at the level shown; an entity counts in several bars when the level is not one of its own */
 const note = computed(() => {
   const dimension = shown.value?.level.dimension;
   if (!dimension) return '';
-  const reading = t('explore_figures.datasets_reading', { level: levelName(dimension, 1) });
-  if (dimension.key === 'study') return reading;
-  return `${reading} ${t('explore_figures.datasets_overlap', { levels: levelName(dimension, 2) })}`;
+  const reading = t('explore_figures.counted_reading', { level: levelName(dimension, 1), entities: entityName(2) });
+  if (WITHIN[shownEntity.value].includes(dimension.entity)) return reading;
+  const overlap = t('explore_figures.counted_overlap', { entity: entityName(1), levels: levelName(dimension, 2) });
+  return `${reading} ${overlap}`;
 });
 
 /** the drill path: the levels gone through, the one shown, those below */
