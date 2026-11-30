@@ -98,15 +98,29 @@ const countOptions = computed(() =>
   props.entities.map((value) => ({ value, label: t(`explore_figures.entities.${value}`) })),
 );
 
-const { result, loading, error, empty, shown, chain, selectedKeys, popTo, levelName, reading, steps, rows, hint, select } =
-  useMetadataDrill(
-    reactive({
-      entity: counted,
-      path: toRef(props, 'path'),
-      click: toRef(props, 'click'),
-      withParameters: toRef(props, 'withParameters'),
-    }),
-  );
+const {
+  result,
+  loading,
+  error,
+  empty,
+  shown,
+  chain,
+  selectedKeys,
+  popTo,
+  levelName,
+  reading,
+  steps,
+  rows,
+  hint,
+  select,
+} = useMetadataDrill(
+  reactive({
+    entity: counted,
+    path: toRef(props, 'path'),
+    click: toRef(props, 'click'),
+    withParameters: toRef(props, 'withParameters'),
+  }),
+);
 
 /** the entity of the counts shown: the one picked once they have loaded */
 const shownEntity = computed<ExploreEntity>(() => shown.value?.level.params.entity ?? counted.value);

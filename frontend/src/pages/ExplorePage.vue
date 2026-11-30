@@ -13,7 +13,7 @@
           :title="t('explore_figures.by_country.title')"
           :path="['country', 'city', 'study']"
         />
-        <CoverageFigure v-if="exploreStore.schema" />
+        <CoverageFigure v-if="exploreStore.schema" :path="['country', 'city', 'study']" />
         <MetadataFigure
           v-if="exploreStore.schema"
           :aspect="t('explore_figures.by_building_type.aspect')"

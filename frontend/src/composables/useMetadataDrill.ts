@@ -77,7 +77,8 @@ const WITHIN: Record<ExploreEntity, ExploreDimension['entity'][]> = {
 };
 
 export function useMetadataDrill(props: MetadataDrillProps) {
-  const { t, te } = useI18n();
+  const i18n = useI18n();
+  const { t } = i18n;
   const router = useRouter();
   const filtersStore = useFiltersStore();
   const exploreStore = useExploreStore();
@@ -190,7 +191,7 @@ export function useMetadataDrill(props: MetadataDrillProps) {
   /** "country" (1) or "countries" (2), the dimension label when not translated */
   function levelName(dimension: ExploreDimension, count: number): string {
     const key = `explore_figures.level_names.${dimension.key}`;
-    return te(key) ? t(key, count) : dimension.label.toLowerCase();
+    return i18n.te(key) ? t(key, count) : dimension.label.toLowerCase();
   }
 
   /** what one bar of the level shown is; an entity counts in several bars when the level is not one of its own */

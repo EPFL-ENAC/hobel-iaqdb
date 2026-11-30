@@ -2,7 +2,7 @@
 status: accepted
 issue: 228
 last_updated: 2026-11-30
-summary: The Collection chapter of Explore gets three coverage charts, by space type, by time resolution and by study duration. The time resolution is a new column of `dataset_parameter`: the median time step per dataset and pollutant. Data upload and a migration fill it. Time resolution and study duration are new dimensions in bands, which keep their order and drill like the other dimensions. Instrument grade, calibration and filtration wait for #235. The count of paired indoor and outdoor data waits for #236. The measurement period chart counts the datasets with readings in each year, in place of a running total.
+summary: The Collection chapter of Explore gets three coverage charts, by space type, by time resolution and by study duration. The time resolution is a new column of `dataset_parameter`: the median time step per dataset and pollutant. Data upload and a migration fill it. Time resolution and study duration are new dimensions in bands, which keep their order and drill like the other dimensions. Instrument grade, calibration and filtration wait for #235. The count of paired indoor and outdoor data waits for #236. The measurement period chart counts the datasets with readings in each year, in place of a running total. In "What is measured", a click on a pollutant drills down to its countries, cities and studies.
 ---
 
 # 228: Coverage by space type, time resolution and study duration
@@ -97,6 +97,17 @@ The chart "When were datasets measured" showed the running total of datasets by 
 The chart "How long the studies ran" gives the study duration that R3 asked for.
 
 The range is always explicit because some readings have wrong dates. Locally, datasets 1040, 1041 and 1047 have readings on 1970-01-01, the zero of Unix time. Dataset 1089 has readings in every year from 2027 to 2093. A data clean-up must correct these dates.
+
+## Drill from a pollutant
+
+Seven of 8 participants found a drill from a pollutant useful. Six of 8 agreed with the order pollutant, country, city, study. In "What is measured", a click on a pollutant now goes down that path. A click on a study opens its page.
+
+1. The chart keeps its own first level: the pollutants with their count columns and the search. The levels below it are the metadata drill of the other overview charts. `ownFirst` in `useMetadataDrill` tells the drill that the figure draws the first level, so the drill loads only the levels below it.
+2. The levels below count datasets. If the menu counts spaces, they count spaces. Records are not an entity, so in the records mode the levels below count datasets. The bar header and the eyebrow say so.
+3. The metadata count of datasets per pollutant is equal to the coverage count of the first level for every local pollutant. Thus the two levels agree.
+4. If you pick another count in the menu, the chart goes back to the pollutants, as the other overview charts do.
+
+The path is the `path` of `CoverageFigure` in `ExplorePage.vue`, as for the other overview charts.
 
 ## Cost
 
