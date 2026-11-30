@@ -1,7 +1,7 @@
 ---
 status: accepted
 issue: 230
-last_updated: 2026-11-26
+last_updated: 2026-11-30
 summary: Every Explore chart has a note under its title that says what one point, bar, row or cell is. Each scale has a title with its unit. The charts that compare groups say that a gap between groups has more than one cause.
 ---
 
@@ -23,7 +23,7 @@ The reading note is a short grey text under the chart title. It says what one ma
 | --- | --- | --- |
 | Datasets by … (four charts) | One bar: the datasets of one country, building type, climate zone or ventilation status | Header row |
 | Records by pollutant | One bar: the records of one pollutant. A record is one reading of one instrument. | Header row |
-| Measurement period | The running total of datasets, by the year of their first measurement | Year, Datasets so far |
+| Measurement period | One year: the datasets with readings in it | Year, Datasets |
 | Records by calendar month | One bar: the records of one calendar month, all years together | Month, Records |
 | Metadata availability | One bar: the share of studies, buildings or spaces with the field filled in | Header row |
 | Distribution by group | One row: the spread of the means of one group, at the averaging period of the reference | "Daily mean (ppm)", from the reference |

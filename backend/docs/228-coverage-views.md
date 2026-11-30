@@ -2,7 +2,7 @@
 status: accepted
 issue: 228
 last_updated: 2026-11-30
-summary: The Collection chapter of Explore gets three coverage charts, by space type, by time resolution and by study duration. The time resolution is a new column of `dataset_parameter`: the median time step per dataset and pollutant. Data upload and a migration fill it. Time resolution and study duration are new dimensions in bands, which keep their order and drill like the other dimensions. Instrument grade, calibration and filtration wait for #235. The count of paired indoor and outdoor data waits for #236.
+summary: The Collection chapter of Explore gets three coverage charts, by space type, by time resolution and by study duration. The time resolution is a new column of `dataset_parameter`: the median time step per dataset and pollutant. Data upload and a migration fill it. Time resolution and study duration are new dimensions in bands, which keep their order and drill like the other dimensions. Instrument grade, calibration and filtration wait for #235. The count of paired indoor and outdoor data waits for #236. The measurement period chart counts the datasets with readings in each year, in place of a running total.
 ---
 
 # 228: Coverage by space type, time resolution and study duration
@@ -85,6 +85,18 @@ A click on a band adds a filter criterion with its key. A list of keys matches e
 
 1. `study_duration` is a top-level criterion on the study.
 2. `$dataset.time_resolution` keeps the `dataset_parameter` rows in the band. A metadata count applies it to the joined row. A measurement query keeps the readings of the dataset and pollutant pairs in the band.
+
+## Measurement period
+
+The chart "When were datasets measured" showed the running total of datasets by the year of their first reading. Only 4 of 8 participants found the date that a dataset was added useful. The chart now shows the years that each dataset covers.
+
+1. One bar is one year. It counts the datasets with readings in that year. A dataset that covers several years counts in each of them.
+2. The request is `agg=count` by `year` and `dataset` over `measurement_day`. It always sends the selected years as `from` and `to`.
+3. The tooltip also gives the datasets that started in that year. If a dataset began before the selected years, it counts as started in the first of them.
+
+The chart "How long the studies ran" gives the study duration that R3 asked for.
+
+The range is always explicit because some readings have wrong dates. Locally, datasets 1040, 1041 and 1047 have readings on 1970-01-01, the zero of Unix time. Dataset 1089 has readings in every year from 2027 to 2093. A data clean-up must correct these dates.
 
 ## Cost
 
