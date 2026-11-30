@@ -3,6 +3,7 @@ request (built in the background, link sent by email), then the link."""
 
 import re
 from datetime import datetime, timezone
+from pathlib import Path
 from urllib.parse import quote
 
 from api.auth import User, kc_service
@@ -13,6 +14,7 @@ from api.models.download import (
     DownloadForm,
     DownloadRequestsResult,
     DownloadSelection,
+    RelationshipDownloadSelection,
 )
 from api.services.download import (
     claim_and_run,
@@ -23,12 +25,22 @@ from api.services.download import (
     safe_name,
     stream_archive,
 )
+from api.services.download_relationships import build_relationship_download
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request
 from fastapi.responses import StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncEngine
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 router = APIRouter()
+
+
+def _file_chunks(path: Path, tmp_dir):
+    try:
+        with path.open("rb") as stream:
+            while chunk := stream.read(1 << 20):
+                yield chunk
+    finally:
+        tmp_dir.cleanup()
 
 
 @router.get("", response_model=DownloadRequestsResult)
@@ -49,6 +61,33 @@ async def post_estimate(
     """Records and datasets a download of the selection would cover (upper
     bound), the studies left out by embargo, and the record limit."""
     return await estimate(session, selection)
+
+
+@router.post("/relationships")
+async def post_relationship_download(
+    selection: RelationshipDownloadSelection,
+    session: AsyncSession = Depends(get_session),
+    engine: AsyncEngine = Depends(get_engine),
+):
+    """Direct ZIP download (observations.csv, README.md, metadata.json) of the
+    matched observations of a relationship chart, excluding embargoed studies.
+    Returns 413 when the selection exceeds the direct-download row cap."""
+    tmp_dir, path, filename = await build_relationship_download(
+        session, engine, selection
+    )
+    size = path.stat().st_size
+    ascii_name = (
+        re.sub(r"[^\w.-]+", "_", filename, flags=re.ASCII).strip("_") or "observations"
+    )
+    return StreamingResponse(
+        _file_chunks(path, tmp_dir),
+        media_type="application/zip",
+        headers={
+            "Content-Disposition": f'attachment; filename="{ascii_name}.zip";'
+            f" filename*=UTF-8''{quote(filename)}.zip",
+            "Content-Length": str(size),
+        },
+    )
 
 
 @router.post("", response_model=DownloadAccepted, status_code=202)

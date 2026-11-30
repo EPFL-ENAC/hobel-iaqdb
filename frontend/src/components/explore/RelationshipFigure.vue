@@ -71,6 +71,7 @@
         </template>
         {{ summary }}
       </span>
+      <RelationshipDownload v-if="metric && parameter && !emptyMessage" :x="metric" :y="parameter" />
     </template>
   </ChartCard>
 </template>
@@ -103,6 +104,7 @@ import { useParameterChoice, useSplitChoice } from '@/composables/useContextScop
 import { useExploreRequest } from '@/composables/useExploreQuery';
 import { useFigureReference } from '@/composables/useFigureReference';
 import type { ExploreBucket } from '@/models';
+import RelationshipDownload from '@/components/explore/RelationshipDownload.vue';
 
 use([SVGRenderer, ScatterChart, LineChart, GridComponent, MarkLineComponent, TooltipComponent]);
 

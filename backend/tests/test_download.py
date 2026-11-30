@@ -1,6 +1,7 @@
 import asyncio
 import csv
 import io
+import json
 import re
 import smtplib
 import zipfile
@@ -8,9 +9,9 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 from api.config import config
-from api.models.catalog import Contribution
+from api.models.catalog import Contribution, Space
 from api.models.download import DownloadForm, DownloadRequest
-from api.services import download
+from api.services import download, download_relationships
 from tests.expected import series_of
 from tests.test_stats_metadata import loaded_fixture
 
@@ -68,16 +69,23 @@ async def test_estimate_and_embargo(client, session, clean_db, tmp_path, storage
     response = await client.post("/downloads/estimate", json={"parameters": ["co2"]})
     assert response.status_code == 200, response.text
     expected = sum(len(p) for p in series_of(fx, "co2"))
-    assert response.json() == {
-        "n_records": expected,
-        "n_datasets": 1,
-        "n_embargoed_studies": 0,
-        "max_records": config.DOWNLOAD_MAX_RECORDS,
-    }
+    data = response.json()
+    assert data["n_records"] == expected
+    assert data["n_datasets"] == 1
+    assert data["n_embargoed_studies"] == 0
+    assert data["max_records"] == config.DOWNLOAD_MAX_RECORDS
+    assert len(data["datasets"]) == 1
+    assert data["datasets"][0]["dataset"] == "D1"
+    assert data["datasets"][0]["study"] == "study-a"
+    assert data["datasets"][0]["n_records"] == expected
+    assert data["embargoed_datasets"] == []
     await embargo(session)
     response = await client.post("/downloads/estimate", json={})
-    assert response.json()["n_records"] == 0
-    assert response.json()["n_embargoed_studies"] == 1
+    emb_data = response.json()
+    assert emb_data["n_records"] == 0
+    assert emb_data["n_embargoed_studies"] == 1
+    assert emb_data["datasets"] == []
+    assert len(emb_data["embargoed_datasets"]) == 2
     response = await client.post("/downloads", json=FORM)
     assert response.status_code == 422
 
@@ -336,3 +344,99 @@ async def test_queue_cap(client, session, clean_db, tmp_path, storage, monkeypat
     response = await client.post("/downloads", json=FORM)
     assert response.status_code == 429
     assert "try again later" in response.text
+
+
+async def test_estimate_respects_building_filter(client, session, clean_db, tmp_path):
+    await loaded_fixture(session, clean_db, tmp_path)
+    ok = await client.post(
+        "/downloads/estimate",
+        json={"parameters": ["co2"], "filter": '{"$building": {"country": "CH"}}'},
+    )
+    assert ok.status_code == 200
+    assert ok.json()["n_datasets"] == 1
+    empty = await client.post(
+        "/downloads/estimate",
+        json={"parameters": ["co2"], "filter": '{"$building": {"country": "US"}}'},
+    )
+    assert empty.status_code == 200
+    assert empty.json()["n_datasets"] == 0
+    assert empty.json()["datasets"] == []
+
+
+async def test_archive_full_metadata(client, session, clean_db, tmp_path, storage):
+    _, mails = storage
+    await loaded_fixture(session, clean_db, tmp_path)
+    response = await client.post("/downloads", json={**FORM, "parameters": ["co2"]})
+    assert response.status_code == 202
+    dl = await client.get(f"/downloads/{token_of(mails[0][2])}")
+    zf = zipfile.ZipFile(io.BytesIO(dl.content))
+    readme = zf.read("README.md").decode()
+    assert "Database version:" in readme
+    assert "## Parameters and units" in readme
+    assert "## Field definitions" in readme
+    meta = json.loads(zf.read("metadata.json").decode())
+    assert meta["database_version"] is not None
+    assert meta["parameters"][0]["slug"] == "co2"
+    assert meta["parameters"][0]["unit"] == "ppm"
+    assert "study" in meta["field_definitions"]
+    assert meta["studies"][0]["identifier"] == "study-a"
+
+
+async def test_relationship_download_direct_and_email_fallback(
+    client, session, clean_db, tmp_path, storage, monkeypatch
+):
+    _, mails = storage
+    await loaded_fixture(session, clean_db, tmp_path)
+    res = await client.post(
+        "/downloads/relationships", json={"x": "co2", "y": "air_temperature"}
+    )
+    assert res.status_code == 200, res.text
+    assert res.headers["content-type"] == "application/zip"
+    zf = zipfile.ZipFile(io.BytesIO(res.content))
+    assert set(zf.namelist()) == {"observations.csv", "README.md", "metadata.json"}
+    rows = list(csv.DictReader(io.TextIOWrapper(zf.open("observations.csv"), "utf-8")))
+    assert len(rows) > 0
+    assert rows[0]["study_id"] == "study-a"
+    assert rows[0]["x_variable"] == "co2"
+    assert rows[0]["y_variable"] == "air_temperature"
+    assert "building_country" in rows[0] and "timestamp" in rows[0]
+
+    monkeypatch.setattr(download_relationships, "RELATIONSHIP_DIRECT_LIMIT", 1)
+    too_big = await client.post(
+        "/downloads/relationships", json={"x": "co2", "y": "air_temperature"}
+    )
+    assert too_big.status_code == 413
+    queued = await client.post(
+        "/downloads", json={**FORM, "x": "co2", "y": "air_temperature"}
+    )
+    assert queued.status_code == 202
+    assert len(mails) == 1
+    dl = await client.get(f"/downloads/{token_of(mails[0][2])}")
+    zf2 = zipfile.ZipFile(io.BytesIO(dl.content))
+    assert "observations.csv" in zf2.namelist()
+    monkeypatch.undo()
+
+    await embargo(session)
+    blocked = await client.post(
+        "/downloads/relationships", json={"x": "co2", "y": "air_temperature"}
+    )
+    assert blocked.status_code == 422
+
+
+async def test_relationship_download_metric_by_pollutant(
+    client, session, clean_db, tmp_path
+):
+    await loaded_fixture(session, clean_db, tmp_path)
+    await session.exec(Space.__table__.update().values(floor_area=42.5))
+    await session.commit()
+    res = await client.post(
+        "/downloads/relationships", json={"x": "space.floor_area", "y": "co2"}
+    )
+    assert res.status_code == 200, res.text
+    zf = zipfile.ZipFile(io.BytesIO(res.content))
+    rows = list(csv.DictReader(io.TextIOWrapper(zf.open("observations.csv"), "utf-8")))
+    assert len(rows) > 0
+    assert rows[0]["study_id"] == "study-a"
+    assert rows[0]["x_variable"] == "space.floor_area"
+    assert rows[0]["y_variable"] == "co2"
+    assert "timestamp" not in rows[0] and "building_country" in rows[0]

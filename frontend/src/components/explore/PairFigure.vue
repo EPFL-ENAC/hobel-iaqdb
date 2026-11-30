@@ -90,6 +90,9 @@
           <e-charts autoresize :init-options="initOptions" :option="option" :update-options="updateOptions" />
         </FigureFrame>
       </div>
+      <template #footer>
+        <RelationshipDownload v-if="x && y && !emptyMessage" :x="x" :y="y" />
+      </template>
     </ChartCard>
   </div>
 </template>
@@ -121,6 +124,7 @@ import { useChartFormat } from '@/composables/useChartFormat';
 import { useParametersWithRecords, useSplitChoice } from '@/composables/useContextScope';
 import { useExploreRequest } from '@/composables/useExploreQuery';
 import type { ExploreBucket, ExploreParams } from '@/models';
+import RelationshipDownload from '@/components/explore/RelationshipDownload.vue';
 
 use([SVGRenderer, ScatterChart, LineChart, GridComponent, TooltipComponent]);
 

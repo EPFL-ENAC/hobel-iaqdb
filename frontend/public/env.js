@@ -9,4 +9,4 @@ window.env = {
   // Keycloak client ID of the backend, which holds the admin role (client role). Unset when the
   // admin role is a realm role
   AUTH_API_CLIENT_ID: 'iaqdb-local-api',
-}
+};

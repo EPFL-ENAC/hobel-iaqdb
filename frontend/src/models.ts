@@ -326,6 +326,16 @@ export interface DownloadSelection {
   parameters?: string[];
   from?: string;
   to?: string;
+  x?: string;
+  y?: string;
+}
+
+export interface RelationshipDownloadSelection {
+  filter?: string;
+  x: string;
+  y: string;
+  from?: string;
+  to?: string;
 }
 
 export interface DownloadForm extends DownloadSelection {
@@ -334,12 +344,21 @@ export interface DownloadForm extends DownloadSelection {
   description: string;
 }
 
+export interface DownloadDatasetPreview {
+  dataset_id: number;
+  dataset: string;
+  study: string;
+  study_name?: string | null;
+  n_records: number;
+}
+
 export interface DownloadEstimate {
-  /** upper bound: building and space criteria are not counted */
   n_records: number;
   n_datasets: number;
   n_embargoed_studies: number;
   max_records: number;
+  datasets: DownloadDatasetPreview[];
+  embargoed_datasets: DownloadDatasetPreview[];
 }
 
 export interface DownloadRequest {
