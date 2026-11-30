@@ -87,6 +87,10 @@ class DatasetParameter(SQLModel, table=True):
     last_at: datetime = Field(sa_column=Column(TIMESTAMP, nullable=False))
     n_buildings: int
     n_spaces: int
+    # median seconds one reading covers: the period of a sample with an end
+    # time, else the time to the next reading of the same space, instrument
+    # and parameter; null when no reading has either (MeasurementService._summarize)
+    time_step: Optional[int] = Field(default=None)
 
 
 class CatalogVersion(SQLModel, table=True):

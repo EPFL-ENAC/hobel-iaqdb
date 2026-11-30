@@ -207,6 +207,25 @@ const KEY_OPTIONS: Record<string, OptionItem[]> = {
   outdoor_env: outdoorEnvOptions,
   age_group: ageGroupOptions,
   socioeconomic_status: socioeconomicStatusOptions,
+  // bands keyed by the bound below them, each up to and with the next one:
+  // backend/api/services/explore/dimensions.py, TIME_RESOLUTION and STUDY_DURATION
+  time_resolution: [
+    { value: '0', label: '1 min or less' },
+    { value: '60', label: '1–5 min' },
+    { value: '300', label: '5–15 min' },
+    { value: '900', label: '15 min–1 h' },
+    { value: '3600', label: '1 h–1 day' },
+    { value: '86400', label: '1 day–2 weeks' },
+    { value: '1209600', label: 'Over 2 weeks' },
+  ],
+  study_duration: [
+    { value: '0', label: '1 month or less' },
+    { value: '1', label: '2–3 months' },
+    { value: '3', label: '4–6 months' },
+    { value: '6', label: '7–12 months' },
+    { value: '12', label: '1–2 years' },
+    { value: '24', label: 'Over 2 years' },
+  ],
 };
 
 /**

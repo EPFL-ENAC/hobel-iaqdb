@@ -103,6 +103,37 @@ async def test_dataset_parameter_summary(session, clean_db, tmp_path):
     assert co2.n_buildings == 1 and co2.n_spaces == 2  # S9 is unlinked
     assert co2.first_at == fx.series[("co2", "S1")][0][0]
     assert co2.last_at == fx.series[("co2", "S1")][-1][0]
+    # readings every 10 minutes; S1 ends on a 70-minute gap, S9 has one reading
+    assert co2.time_step == 600
+
+
+async def test_time_step_takes_the_period_of_a_sample(session, clean_db, tmp_path):
+    fx, _ = await load_all(session, clean_db, tmp_path)
+    pm = await session.get(DatasetParameter, (fx.datasets["D2"], "pm2_5"))
+    # hourly readings, and one 24-hour sample of another instrument: the median
+    assert pm.time_step == 3600
+    # the sample alone: its period, though no reading follows it
+    sample = Row(
+        "D2",
+        "B2",
+        "S3",
+        "pm2_5",
+        "12",
+        "µg/m³",
+        start=START.isoformat(),
+        end=(START + timedelta(days=1)).isoformat(),
+        data_type="time_integrated",
+    )
+    path = write_csv(tmp_path / "sample.csv", [sample])
+    await MeasurementService(clean_db).load(fx.datasets["D2"], [path])
+    await session.refresh(pm)
+    assert pm.time_step == 86400
+    # one reading, no period: no time step
+    reading = Row("D2", "B2", "S3", "pm2_5", "12", "µg/m³", timestamp=START.isoformat())
+    path = write_csv(tmp_path / "reading.csv", [reading])
+    await MeasurementService(clean_db).load(fx.datasets["D2"], [path])
+    await session.refresh(pm)
+    assert pm.time_step is None
 
 
 async def test_continuous_aggregates_match_raw(session, clean_db, tmp_path):

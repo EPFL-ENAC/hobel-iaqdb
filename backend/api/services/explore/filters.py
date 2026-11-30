@@ -7,10 +7,17 @@ queries turn each block into an `id IN (subquery)` on the fact table, so the
 fact scan never joins the catalog for filtering."""
 
 from api.models.catalog import Building, Dataset, Instrument, Space, Study
-from api.services.explore.dimensions import KOPPEN_GROUPS, ZONE_GROUPS, Frame
+from api.models.measurement import DatasetParameter
+from api.services.explore.dimensions import (
+    KOPPEN_GROUPS,
+    STUDY_DURATION,
+    TIME_RESOLUTION,
+    ZONE_GROUPS,
+    Frame,
+)
 from enacit4r_sql.utils.query import QueryBuilder, paramAsDict
 from fastapi import HTTPException
-from sqlalchemy import or_
+from sqlalchemy import or_, tuple_
 from sqlmodel import select
 
 NESTED = {
@@ -51,7 +58,24 @@ def climate_group_clause(model, groups: list[str | None]):
 
 
 # filter fields that are no column of the model: a clause per list of values
-DERIVED_FIELDS = {Building: {"climate_group": climate_group_clause}}
+DERIVED_FIELDS = {
+    Building: {"climate_group": climate_group_clause},
+    Study: {
+        "study_duration": lambda model, keys: STUDY_DURATION.clause(
+            model.duration, keys
+        )
+    },
+}
+
+# Filter fields of a block read on `dataset_parameter`, by block and field:
+# the clause per list of values. A dataset has a time step per parameter, so
+# the criterion keeps its parameters in the band: the joined rows of a
+# metadata count, the (dataset, parameter) readings of a measurement query.
+PARAMETER_FIELDS = {
+    ("dataset", "time_resolution"): lambda model, keys: TIME_RESOLUTION.clause(
+        model.time_step, keys
+    ),
+}
 
 
 def parse_filter(raw: str | None) -> dict:
@@ -97,10 +121,30 @@ def apply_criteria(statement, model, criteria: dict):
         )
 
 
+def split_parameter_fields(entity: str, criteria: dict) -> tuple[dict, list]:
+    """The criteria of the entity itself, and the clauses of its fields read
+    on `dataset_parameter` (PARAMETER_FIELDS), each a function of the model."""
+    own, clauses = {}, []
+    for field, value in criteria.items():
+        clause = PARAMETER_FIELDS.get((entity, field))
+        if clause is None:
+            own[field] = value
+            continue
+        values = value if isinstance(value, list) else [value]
+        clauses.append(
+            lambda model, clause=clause, values=values: clause(model, values)
+        )
+    return own, clauses
+
+
 def apply_joined_filter(frame: Frame, statement, filter: dict):
     """Metadata: WHERE clauses on the joined catalog entities."""
     for entity, criteria in criteria_of(filter).items():
-        statement = apply_criteria(statement, frame.use(entity), criteria)
+        own, clauses = split_parameter_fields(entity, criteria)
+        for clause in clauses:
+            statement = statement.where(clause(frame.use("parameter")))
+        if own:
+            statement = apply_criteria(statement, frame.use(entity), own)
     return statement
 
 
@@ -119,5 +163,14 @@ def apply_fact_filter(fact, statement, filter: dict):
         "instrument": fact.c.instrument_id,
     }
     for entity, criteria in criteria_of(filter).items():
-        statement = statement.where(columns[entity].in_(id_subquery(entity, criteria)))
+        own, clauses = split_parameter_fields(entity, criteria)
+        for clause in clauses:
+            pairs = select(DatasetParameter.dataset_id, DatasetParameter.parameter)
+            statement = statement.where(
+                tuple_(fact.c.dataset_id, fact.c.parameter).in_(
+                    pairs.where(clause(DatasetParameter))
+                )
+            )
+        if own:
+            statement = statement.where(columns[entity].in_(id_subquery(entity, own)))
     return statement

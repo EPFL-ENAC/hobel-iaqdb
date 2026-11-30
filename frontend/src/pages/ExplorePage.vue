@@ -48,6 +48,38 @@
           :title="t('explore_figures.records_by_month.title')"
         />
       </FigureGrid>
+      <!-- the bands keep their order: every band and "Unknown" fit under the limit -->
+      <FigureGrid :columns="3">
+        <MetadataFigure
+          v-if="exploreStore.schema"
+          :aspect="t('explore_figures.by_space_type.aspect')"
+          :title="t('explore_figures.by_space_type.title')"
+          :definition="t('explore_figures.by_space_type.definition')"
+          entity="spaces"
+          :path="['space_type', 'country', 'city', 'study']"
+          layout="stacked"
+          :limit="6"
+        />
+        <MetadataFigure
+          v-if="exploreStore.schema"
+          :aspect="t('explore_figures.by_time_resolution.aspect')"
+          :title="t('explore_figures.by_time_resolution.title')"
+          :definition="t('explore_figures.by_time_resolution.definition')"
+          :path="['time_resolution', 'parameter', 'study']"
+          layout="stacked"
+          :limit="7"
+        />
+        <MetadataFigure
+          v-if="exploreStore.schema"
+          :aspect="t('explore_figures.by_study_duration.aspect')"
+          :title="t('explore_figures.by_study_duration.title')"
+          :definition="t('explore_figures.by_study_duration.definition')"
+          entity="studies"
+          :path="['study_duration', 'study']"
+          layout="stacked"
+          :limit="6"
+        />
+      </FigureGrid>
     </ExploreChapter>
     <ExploreChapter
       :title="t('explore_chapters.completeness.title')"

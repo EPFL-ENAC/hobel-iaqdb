@@ -77,6 +77,8 @@ interface Props {
   limit?: number;
   /** how a row is laid out: `stacked` for narrow figures */
   layout?: 'inline' | 'stacked';
+  /** what the aspect is, said after what one bar is */
+  definition?: string;
 }
 
 const props = withDefaults(defineProps<Props>(), {
@@ -86,6 +88,7 @@ const props = withDefaults(defineProps<Props>(), {
   withParameters: true,
   limit: 10,
   layout: 'inline',
+  definition: '',
 });
 const i18n = useI18n();
 const { t } = i18n;
@@ -149,14 +152,16 @@ function capitalized(text: string): string {
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
-/** what one bar is, at the level shown; an entity counts in several bars when the level is not one of its own */
+/** what one bar is, at the level shown; an entity counts in several bars when the level is not one of its own; then the definition */
 const note = computed(() => {
   const dimension = shown.value?.level.dimension;
   if (!dimension) return '';
-  const reading = t('explore_figures.counted_reading', { level: levelName(dimension, 1), entities: entityName(2) });
-  if (WITHIN[shownEntity.value].includes(dimension.entity)) return reading;
-  const overlap = t('explore_figures.counted_overlap', { entity: entityName(1), levels: levelName(dimension, 2) });
-  return `${reading} ${overlap}`;
+  const parts = [t('explore_figures.counted_reading', { level: levelName(dimension, 1), entities: entityName(2) })];
+  if (!WITHIN[shownEntity.value].includes(dimension.entity)) {
+    parts.push(t('explore_figures.counted_overlap', { entity: entityName(1), levels: levelName(dimension, 2) }));
+  }
+  if (props.definition) parts.push(props.definition);
+  return parts.join(' ');
 });
 
 /** the drill path: the levels gone through, the one shown, those below */

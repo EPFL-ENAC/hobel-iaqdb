@@ -460,3 +460,98 @@ async def test_space_and_instrument_dimensions(client, session, clean_db, tmp_pa
         "meeting room": 1,
         "classroom": 1,
     }
+
+
+async def test_time_resolution_counts_and_drills(client, session, clean_db, tmp_path):
+    fx = await loaded_fixture(session, clean_db, tmp_path)
+
+    async def get(entity: str, by: str, filter: dict | None = None, **params):
+        params = {"entity": entity, "by": by, **params}
+        if filter is not None:
+            params["filter"] = json.dumps({"$dataset": filter})
+        response = await client.get("/stats/metadata", params=params)
+        assert response.status_code == 200, response.text
+        return response.json()
+
+    # D1 reads every 10 minutes, D2 every hour: one row per parameter
+    body = await get("datasets", "time_resolution,parameter")
+    assert buckets_of(body) == {
+        ("300", "air_temperature"): {"key": ["300", "air_temperature"], "n": 1},
+        ("300", "co2"): {"key": ["300", "co2"], "n": 1},
+        ("900", "pm2_5"): {"key": ["900", "pm2_5"], "n": 1},
+    }
+    # a click keeps the parameters in the band, and the spaces that read them
+    body = await get("spaces", "space_type", {"time_resolution": "300"})
+    assert buckets_of(body) == {  # S1 and S2
+        ("office",): {"key": ["office"], "n": 1},
+        ("meeting room",): {"key": ["meeting room"], "n": 1},
+    }
+    body = await get("datasets", "parameter", {"time_resolution": "300"})
+    assert {b["key"][0] for b in body["buckets"]} == {"co2", "air_temperature"}
+    # the same row as `parameters`: D1 has no pm2_5, D2 no 10-minute readings
+    body = await get(
+        "datasets", "dataset", {"time_resolution": "300"}, parameters="pm2_5"
+    )
+    assert body["buckets"] == []
+    # the empty state reads the readings of the band
+    assert body["meta"]["available_parameters"] == ["air_temperature", "co2"]
+
+    # bands in the order of their bounds, not by count; no time step last
+    pm = await session.get(DatasetParameter, (fx.datasets["D2"], "pm2_5"))
+    pm.time_step = 30
+    temperature = await session.get(
+        DatasetParameter, (fx.datasets["D1"], "air_temperature")
+    )
+    temperature.time_step = None
+    session.add_all([pm, temperature])
+    await session.commit()
+    cache.clear()
+    body = await get("spaces", "time_resolution")
+    assert body["buckets"] == [
+        {"key": ["0"], "n": 1},
+        {"key": ["300"], "n": 2},
+        {"key": [None], "n": 2},
+    ]
+    body = await get("datasets", "parameter", {"time_resolution": ["0", None]})
+    assert {b["key"][0] for b in body["buckets"]} == {"pm2_5", "air_temperature"}
+
+
+async def test_study_duration_counts_and_drills(client, session, clean_db):
+    cache.clear()
+    await make_catalog(session)  # study-a has no duration
+    session.add_all(
+        [
+            Study(identifier=f"s-{months}", name=f"{months} months", duration=months)
+            for months in (1, 2, 3, 12, 30, 36)
+        ]
+        + [Study(identifier="s-none", name="No duration")]
+    )
+    await session.commit()
+
+    async def get(by: str, filter: dict | None = None):
+        params = {"entity": "studies", "by": by}
+        if filter is not None:
+            params["filter"] = json.dumps(filter)
+        return await client.get("/stats/metadata", params=params)
+
+    response = await get("study_duration")
+    assert response.status_code == 200, response.text
+    # a band is keyed by its lower bound, and the bands keep their order
+    assert response.json()["buckets"] == [
+        {"key": ["0"], "n": 1},
+        {"key": ["1"], "n": 2},
+        {"key": ["6"], "n": 1},
+        {"key": ["24"], "n": 2},
+        {"key": [None], "n": 2},
+    ]
+    response = await get("study", {"study_duration": "24"})
+    assert {b["key"][0] for b in response.json()["buckets"]} == {"s-30", "s-36"}
+    response = await get("study", {"study_duration": ["0", None]})
+    assert {b["key"][0] for b in response.json()["buckets"]} == {
+        "s-1",
+        "s-none",
+        "study-a",
+    }
+    for band in ["5", ["1", "7"], {"a": 1}, 3]:
+        response = await get("study", {"study_duration": band})
+        assert response.status_code == 422, band

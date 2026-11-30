@@ -542,19 +542,31 @@ class MeasurementService:
                 await pg.copy_records_to_table(table, records=batch, columns=columns)
 
     async def _summarize(self, dataset_id: int, missing: dict[str, int]) -> None:
-        """Derive `dataset_parameter` from the loaded rows, in one statement."""
+        """Derive `dataset_parameter` from the loaded rows, in one statement.
+        `span` is the time a reading covers: the period of a sample with an
+        end time, else the time to the next reading of its series. The time
+        step is their median, zero spans (repeated timestamps) left out."""
         async with AsyncSession(self.engine) as session:
             await session.exec(
                 text(
                     """
                     INSERT INTO dataset_parameter
                         (dataset_id, parameter, unit, n_records, n_missing,
-                         first_at, last_at, n_buildings, n_spaces)
+                         first_at, last_at, n_buildings, n_spaces, time_step)
                     SELECT m.dataset_id, m.parameter, p.unit, count(*), 0,
                            min(m.ts), max(m.ts),
-                           count(DISTINCT m.building_id), count(DISTINCT m.space_id)
-                    FROM measurement m JOIN parameter p ON p.slug = m.parameter
-                    WHERE m.dataset_id = :id
+                           count(DISTINCT m.building_id), count(DISTINCT m.space_id),
+                           ceil(extract(epoch FROM
+                               percentile_disc(0.5) WITHIN GROUP (ORDER BY m.span)
+                               FILTER (WHERE m.span > interval '0')))::int
+                    FROM (
+                        SELECT dataset_id, parameter, ts, building_id, space_id,
+                               coalesce(end_ts - start_ts, lead(ts) OVER (
+                                   PARTITION BY space_id, instrument_id, parameter
+                                   ORDER BY ts) - ts) AS span
+                        FROM measurement
+                        WHERE dataset_id = :id
+                    ) m JOIN parameter p ON p.slug = m.parameter
                     GROUP BY m.dataset_id, m.parameter, p.unit
                     """
                 ).bindparams(id=dataset_id)

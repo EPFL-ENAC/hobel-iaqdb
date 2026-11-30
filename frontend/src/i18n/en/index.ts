@@ -539,6 +539,24 @@ export default {
       aspect: 'ventilation system',
       title: 'How the measured spaces are ventilated',
     },
+    by_space_type: {
+      aspect: 'space type',
+      title: 'Which kinds of spaces are covered',
+      definition:
+        'The space type is the use of the space that the study reports. Outdoor air is a space type of its own.',
+    },
+    by_time_resolution: {
+      aspect: 'time resolution',
+      title: 'How often readings are taken',
+      definition:
+        'The time resolution is the median time from one reading to the next, per pollutant of a dataset. For a sample, it is the time that the sample covers. A band includes its upper limit.',
+    },
+    by_study_duration: {
+      aspect: 'study duration',
+      title: 'How long the studies ran',
+      definition:
+        'The study duration is the length of the field campaign in months, as the study reports it. A band includes its upper limit.',
+    },
     measurement_period: {
       eyebrow: 'Measurement period',
       title: 'When were datasets measured',
@@ -606,6 +624,8 @@ export default {
       ventilation: 'ventilation status | ventilation statuses',
       ventilation_type: 'ventilation type | ventilation types',
       space_type: 'space type | space types',
+      time_resolution: 'time resolution | time resolutions',
+      study_duration: 'study duration | study durations',
       parameter: 'pollutant | pollutants',
     },
     reference_menu: {
