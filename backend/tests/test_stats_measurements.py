@@ -2,7 +2,7 @@ import json
 from datetime import datetime
 
 import pytest
-from api.models.catalog import Instrument
+from api.models.catalog import Building, Instrument
 from api.services.explore.cache import cache
 from sqlmodel import select
 from tests.expected import series_of, stats_of
@@ -111,6 +111,42 @@ async def test_stats_give_the_sample_of_each_group(
         assert "min_spaces" not in body["meta"]
         for name in ("n_datasets", "n_spaces", "enough"):
             assert name not in body["buckets"][0], (params["agg"], name)
+
+
+async def test_hemisphere_and_season(client, session, clean_db, tmp_path):
+    """#232: the hemisphere from the latitude, else from the country; the
+    season of the March readings flips with it. CO2 is in B1, PM2.5 in B2."""
+    fx = await loaded_fixture(session, clean_db, tmp_path)
+
+    async def keys(by: str, parameter: str) -> set:
+        cache.clear()
+        response = await client.get(
+            "/stats/measurements",
+            params={"agg": "count", "by": by, "parameters": parameter},
+        )
+        assert response.status_code == 200, response.text
+        return {tuple(b["key"]) for b in response.json()["buckets"]}
+
+    async def move(building: str, **fields) -> None:
+        row = await session.get(Building, fx.buildings[building])
+        for name, value in fields.items():
+            setattr(row, name, value)
+        await session.commit()
+
+    # CH and DE, no latitude
+    assert await keys("hemisphere,season", "co2,pm2_5") == {("north", "spring")}
+    # the latitude wins over the country
+    await move("B1", lat=-33.9)
+    await move("B2", country="AU")
+    assert await keys("hemisphere,season", "co2") == {("south", "autumn")}
+    assert await keys("hemisphere,season", "pm2_5") == {("south", "autumn")}
+    await move("B1", lat=47.4, country="AU")
+    assert await keys("hemisphere,season", "co2") == {("north", "spring")}
+    # neither: no hemisphere, so no season
+    await move("B2", country=None)
+    assert await keys("hemisphere,season", "pm2_5") == {(None, None)}
+    # the season follows the month of each reading
+    assert await keys("season", "co2") == {("spring",)}
 
 
 async def test_time_window_and_time_dimensions(client, session, clean_db, tmp_path):

@@ -274,6 +274,8 @@ parameter dictionary with benchmarks, and the catalog version.
 | `month` | `date_trunc('month')` | `from`/`to` | `day` |
 | `day` | `date_trunc('day')` | `from`/`to` | — |
 | `month_of_year` | `extract(month)` | — | — |
+| `hemisphere` | the sign of `building.lat`, else `building.country` (#232) | — | — |
+| `season` | `extract(month)` by hemisphere, months 12, 1 and 2 are winter in the north (#232) | — | — |
 | `hour_of_day` | `extract(hour)`, requires `grain=hour` | — | — |
 
 The registry is a Python dict `key → (column expression, filter_path,

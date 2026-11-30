@@ -536,17 +536,34 @@ export default {
       title: 'How levels move through the year',
       pollutant: 'Pollutant',
       year: 'Year',
+      all_years: 'All years',
+      group_by: 'Group by',
+      groupings: { month: 'Months', season: 'Seasons' },
+      split_by: 'Split by',
+      splits: { climate_group: 'Climate group', hemisphere: 'Hemisphere', none: 'None' },
+      hemispheres: { north: 'Northern hemisphere', south: 'Southern hemisphere' },
+      seasons: { winter: 'Winter', spring: 'Spring', summer: 'Summer', autumn: 'Autumn' },
+      unknown: { climate_group: 'Unknown climate', hemisphere: 'Unknown hemisphere' },
       reference: 'Reference {value}',
       share_above: 'Share of {periods} above {value}',
       tip_above: '{share} of {periods} above {value}',
       no_share_long_term: 'No share per month: a long-term reference compares with one mean per space over the whole period',
-      median: 'Median',
-      middle: 'Middle half',
+      tip_levels: 'median (middle half)',
       back: 'Back to {year}',
-      reading_month:
-        'One point is one month: the median of the daily means of every space measured in it. The band is their middle half.',
-      reading_day:
-        'One point is one day: the median of the daily means of every space measured that day. The band is their middle half.',
+      reading_month: 'One point is one month: the median of the daily means of every space measured in it.',
+      reading_day: 'One point is one day: the median of the daily means of every space measured that day.',
+      reading_month_of_year:
+        'One point is one calendar month over all the years: the median of the daily means of every space measured in it.',
+      reading_season:
+        'One point is one season, as the hemisphere of each building has it: the median of the daily means of every space measured in it. A building without a latitude or a country has no season.',
+      reading_band: 'The band is their middle half.',
+      point: 'point | points',
+      the_line: 'the line',
+      line_name: '“{name}”',
+      mixed_hemispheres:
+        'Both hemispheres in {lines}: the same calendar month falls in opposite seasons. Group by season to line them up.',
+      mixed_climates:
+        'Several climate groups in {lines}: their seasons differ. Split by climate group to tell them apart.',
     },
     metadata_availability: {
       eyebrow: 'Metadata availability',

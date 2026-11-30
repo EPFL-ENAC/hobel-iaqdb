@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from typing import Any, Callable
 
 from api.models.explore import Dimension
+from api.services.explore.seasons import hemisphere_of, season_of
 from fastapi import HTTPException
 from sqlalchemy import and_, case, extract, func, or_
 
@@ -355,6 +356,24 @@ DIMENSIONS: dict[str, DimensionSpec] = {
             None,
             "category",
             lambda f: extract("month", f.time_column()),
+        ),
+        DimensionSpec(
+            "hemisphere",
+            "Hemisphere",
+            "building",
+            None,
+            None,
+            "category",
+            lambda f: hemisphere_of(f.use("building")),
+        ),
+        DimensionSpec(
+            "season",
+            "Season",
+            "time",
+            None,
+            None,
+            "category",
+            lambda f: season_of(f.time_column(), f.use("building")),
         ),
         DimensionSpec(
             "hour_of_day",
