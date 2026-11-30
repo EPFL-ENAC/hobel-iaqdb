@@ -9,17 +9,18 @@
       />
     </template>
     <RankedBars
-      :rows="rows"
+      :rows="drilled ? drill.rows.value : rows"
       :limit="limit"
       :label-header="t('explore_figures.parameters')"
       :bar-header="barHeader"
-      :columns="columns"
+      :columns="drilled ? [] : columns"
       :layout="layout"
-      :format-value="mode === 'records' ? formatCompact : formatCount"
+      :format-value="mode === 'records' && !drilled ? formatCompact : formatCount"
       :dialog-eyebrow="eyebrow"
       :dialog-title="title"
       :dialog-note="note"
       :loading="loading"
+      @select="(row) => drill.select(row.data, row.label)"
     >
       <template v-if="error" #message>
         <span class="text-negative text-caption">{{ t('plots.error') }}: {{ error }}</span>
@@ -27,9 +28,11 @@
       <template v-else-if="empty" #message>
         <span class="text-grey-7 text-caption">{{ t('plots.no_data') }}</span>
       </template>
-      <!-- in the card and in the full list alike: one search for both -->
+      <!-- in the card and in the full list alike: one search for both, the drill path below the pollutants -->
       <template #label-header>
+        <DrillPath v-if="drilled" :steps="drill.steps.value" @pop="drill.popTo" />
         <q-input
+          v-else
           v-model="search"
           dense
           outlined
@@ -46,6 +49,9 @@
       <!-- the ranked bars draw this card's footer: the link to the note on time steps goes in it -->
       <template #hint>
         <span v-if="noMatch" class="q-mr-md">{{ t('explore_figures.by_pollutant.no_match') }}</span>
+        <span v-else-if="drill.hint.value" class="q-mr-md">
+          <q-icon name="ads_click" size="16px" class="q-mr-xs" />{{ drill.hint.value }}
+        </span>
         <TimeNoteLink />
       </template>
     </RankedBars>

@@ -5,6 +5,8 @@
  */
 import type { ShallowRef } from 'vue';
 import { exploreFilter, exploreRange } from '@/api/explore';
+import type { DrillStep } from '@/components/explore/DrillPath.vue';
+import type { RankedRow } from '@/components/explore/ranked';
 import {
   appliesUnder,
   hasGlobalFilter,
@@ -42,6 +44,12 @@ export interface MetadataDrillProps {
   click: 'drill' | 'filter' | 'none';
   /** count only entities that contain the selected parameters */
   withParameters: boolean;
+  /**
+   * The figure draws the first level from requests of its own, e.g. the
+   * pollutants of "What is measured": the drill loads only the levels below
+   * it, and nothing is `shown` while the first level is the current one.
+   */
+  ownFirst?: boolean;
 }
 
 export interface DrillLevel {
@@ -55,8 +63,21 @@ export interface DrillShown {
   result: ExploreResult;
 }
 
+/**
+ * The entities that each counted one lies within: a key of theirs is one per
+ * entity counted. A key of another entity can be several, e.g. the countries
+ * of a dataset's study.
+ */
+const WITHIN: Record<ExploreEntity, ExploreDimension['entity'][]> = {
+  studies: ['study'],
+  datasets: ['dataset', 'study'],
+  buildings: ['building', 'study'],
+  spaces: ['space', 'building', 'study'],
+  instruments: ['instrument', 'study'],
+};
+
 export function useMetadataDrill(props: MetadataDrillProps) {
-  const { t } = useI18n();
+  const { t, te } = useI18n();
   const router = useRouter();
   const filtersStore = useFiltersStore();
   const exploreStore = useExploreStore();
@@ -65,9 +86,22 @@ export function useMetadataDrill(props: MetadataDrillProps) {
   const shown: ShallowRef<DrillShown | null> = shallowRef(null);
   /** `stack[0]` is the chart as mounted */
   const { stack, current, show, popTo } = useDrillStack<DrillLevel, ExploreResult>({
-    fetch: (level) => load(level?.params ?? null),
+    // a first level that the figure draws loads nothing: the empty load clears `shown`
+    fetch: (level) => load(level && !isOwn(level) ? level.params : null),
     paint: (level, value) => (shown.value = { level, result: value }),
     clear: () => (shown.value = null),
+  });
+
+  /** whether the figure draws this level itself: only the first one, a drill never comes back to it */
+  function isOwn(level: DrillLevel): boolean {
+    return !!props.ownFirst && level.dimension.key === props.path[0];
+  }
+
+  /** the level that the rows are of: the one shown, or the first one while the figure draws it */
+  const active = computed<DrillLevel | null>(() => {
+    if (shown.value) return shown.value.level;
+    const level = current.value;
+    return level && isOwn(level) ? level : null;
   });
 
   /** whether a click on the current level does anything */
@@ -153,10 +187,82 @@ export function useMetadataDrill(props: MetadataDrillProps) {
     return keyLabel(dimension.key, key);
   }
 
+  /** "country" (1) or "countries" (2), the dimension label when not translated */
+  function levelName(dimension: ExploreDimension, count: number): string {
+    const key = `explore_figures.level_names.${dimension.key}`;
+    return te(key) ? t(key, count) : dimension.label.toLowerCase();
+  }
+
+  /** what one bar of the level shown is; an entity counts in several bars when the level is not one of its own */
+  const reading = computed(() => {
+    const level = shown.value?.level;
+    if (!level) return '';
+    const entity = level.params.entity ?? props.entity;
+    const entityName = (count: number) => t(`explore_figures.entity_names.${entity}`, count);
+    const parts = [
+      t('explore_figures.counted_reading', { level: levelName(level.dimension, 1), entities: entityName(2) }),
+    ];
+    if (!WITHIN[entity].includes(level.dimension.entity)) {
+      parts.push(
+        t('explore_figures.counted_overlap', { entity: entityName(1), levels: levelName(level.dimension, 2) }),
+      );
+    }
+    return parts.join(' ');
+  });
+
+  /** the drill path: the levels gone through, the one shown, those below */
+  const steps = computed<DrillStep[]>(() =>
+    chain.value.map((dimension, i) => ({
+      label: capitalized(levelName(dimension, 2)),
+      state: i < stack.value.length - 1 ? 'past' : i === stack.value.length - 1 ? 'current' : 'next',
+    })),
+  );
+
+  /**
+   * One row per known key of the level shown, in the order received; missing
+   * and 'unknown' keys summed into a last "Unknown" row, which drills into all
+   * of them; it opens nothing and sets no global filter, those take a single key.
+   */
+  const rows = computed<RankedRow<ExploreBucket>[]>(() => {
+    const value = shown.value;
+    if (!value) return [];
+    const dimension = value.level.dimension;
+    const known = value.result.buckets.filter((bucket) => !isUnknownKey(bucket.key[0]));
+    const unknown = value.result.buckets.filter((bucket) => isUnknownKey(bucket.key[0]));
+    const out: RankedRow<ExploreBucket>[] = known.map((bucket) => ({
+      key: bucket.key[0] as string,
+      label: label(dimension, bucket.key[0]),
+      value: bucket.n,
+      clickable: clickable.value,
+      data: bucket,
+    }));
+    if (unknown.length) {
+      const n = unknown.reduce((sum, bucket) => sum + bucket.n, 0);
+      out.push({
+        key: 'unknown',
+        label: label(dimension, null),
+        value: n,
+        clickable: clickable.value && drills.value,
+        data: { key: [null], n },
+      });
+    }
+    return out;
+  });
+
+  /** what a click on a row does, said under the chart; the header says which level is next */
+  const hint = computed(() => {
+    const level = active.value;
+    if (!level || !clickable.value) return '';
+    if (props.click === 'filter') return t('explore_figures.hint_filter');
+    // the level shown, not the one loading: the stack moves first; a drill can
+    // skip a level, so where the level stands in the path, not in the stack
+    return pathIndex(level) + 1 < props.path.length ? t('explore_figures.hint_drill') : t('explore_figures.hint_open');
+  });
+
   /** Click a bucket of the current level, labelled `name` in the next one. */
   function select(bucket: ExploreBucket, name: string): void {
-    const level = shown.value?.level;
-        if (!clickable.value || !level || level !== current.value) return;
+    const level = active.value;
+    if (!clickable.value || !level || level !== current.value) return;
     if (props.click === 'filter') {
       // the filters store bumps `updates`, which restarts the chart from the root
       onBucketClick(
@@ -205,6 +311,15 @@ export function useMetadataDrill(props: MetadataDrillProps) {
     selectedKeys,
     popTo,
     label,
+    levelName,
+    reading,
+    steps,
+    rows,
+    hint,
     select,
   };
+}
+
+function capitalized(text: string): string {
+  return text.charAt(0).toUpperCase() + text.slice(1);
 }
