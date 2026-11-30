@@ -1,6 +1,6 @@
 <template>
-  <ChartCard :eyebrow="eyebrow" :title="title" :note="note">
-    <template #actions>
+  <ChartCard :eyebrow="eyebrow" :title="title" :note="note" note-tip>
+    <template #controls>
       <FigureMenu
         :label="t('explore_figures.count_by')"
         :model-value="mode"

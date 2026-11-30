@@ -27,5 +27,8 @@ const TIME_NOTE = 'time-resolution';
   display: inline-flex;
   align-items: center;
   gap: 4px;
+  // in a line of text: on the baseline, the icon would raise the box and
+  // make the line, and the footer, taller than the footers of other cards
+  vertical-align: top;
 }
 </style>

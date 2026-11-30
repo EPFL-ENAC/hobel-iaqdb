@@ -6,24 +6,40 @@
       <ImageMenu :eyebrow="eyebrow" :title="title" :note="note" :parts="parts" :image="image" />
     </div>
     <div class="chart-card__lead">
-      <header class="chart-card__header">
-        <div class="chart-card__heading">
-          <!-- a card with dropdowns: the eyebrow heads the title, the dropdowns start level with it -->
-          <div v-if="underMenus()" class="chart-card__eyebrow">{{ eyebrow }}</div>
+      <header ref="header" class="chart-card__header">
+        <div ref="heading" class="chart-card__heading">
+          <!-- a card with dropdowns: the eyebrow heads the title, the dropdowns start level with it;
+               if they wrap under the title, the download ends the eyebrow's line -->
+          <div v-if="underMenus()" class="chart-card__top">
+            <div class="chart-card__eyebrow">{{ eyebrow }}</div>
+            <ImageMenu v-if="wrapped" :eyebrow="eyebrow" :title="title" :note="note" :parts="parts" :image="image" />
+          </div>
           <h3 class="chart-card__title">{{ title }}</h3>
-          <p v-if="note" class="chart-card__note">{{ note }}</p>
+          <p v-if="note && !noteTip" class="chart-card__note">{{ note }}</p>
         </div>
         <!-- menus that change what the figure shows, e.g. its context, and the download under the dropdowns -->
-        <div v-if="$slots.actions" class="chart-card__side">
+        <div v-if="$slots.actions" ref="side" class="chart-card__side">
           <div class="chart-card__actions">
             <slot name="actions" />
           </div>
-          <ImageMenu v-if="underMenus()" :eyebrow="eyebrow" :title="title" :note="note" :parts="parts" :image="image" />
+          <ImageMenu
+            v-if="underMenus() && !wrapped"
+            :eyebrow="eyebrow"
+            :title="title"
+            :note="note"
+            :parts="parts"
+            :image="image"
+          />
         </div>
       </header>
       <!-- what the figure plots, said as a sentence of menus under the title -->
       <div v-if="$slots.controls" class="chart-card__controls">
         <slot name="controls" />
+        <!-- the note as a tooltip at the end of the controls: the heading keeps one height -->
+        <span v-if="noteTip && note" class="chart-card__tip" role="button" tabindex="0" :aria-label="note">
+          <q-icon name="info_outline" size="18px" />
+          <q-tooltip max-width="320px" anchor="top middle" self="bottom middle" :offset="[0, 6]">{{ note }}</q-tooltip>
+        </span>
       </div>
       <template v-if="$slots.panel">
         <div class="chart-card__panel">
@@ -80,6 +96,11 @@ interface Props {
   dropdowns?: boolean;
   /** the figure shows readings: its footer links to the note on how their time steps are combined */
   timeNote?: boolean;
+  /**
+   * the note goes in a tooltip at the end of the controls, not under the title:
+   * cards side by side then start their charts level. The image keeps the note.
+   */
+  noteTip?: boolean;
 }
 
 const props = withDefaults(defineProps<Props>(), {
@@ -88,6 +109,7 @@ const props = withDefaults(defineProps<Props>(), {
   image: () => ({}),
   dropdowns: true,
   timeNote: false,
+  noteTip: false,
 });
 const slots = useSlots();
 
@@ -95,6 +117,30 @@ const slots = useSlots();
 function underMenus(): boolean {
   return !!slots.actions && props.dropdowns;
 }
+
+const header = useTemplateRef<HTMLElement>('header');
+const heading = useTemplateRef<HTMLElement>('heading');
+const side = useTemplateRef<HTMLElement>('side');
+/**
+ * the menus wrapped under the title, on a narrow card: the download goes up to
+ * the eyebrow's line. A wrap changes the height of the header, so its size is
+ * enough to watch. The download in the eyebrow's line only widens the heading:
+ * the menus stay wrapped, they cannot flip back and forth.
+ */
+const wrapped = ref(false);
+let observer: ResizeObserver | undefined;
+
+onMounted(() => {
+  const [box, start, end] = [header.value, heading.value, side.value];
+  // a card without menus has nothing to wrap
+  if (!box || !start || !end) return;
+  observer = new ResizeObserver(() => {
+    wrapped.value = end.offsetTop > start.offsetTop;
+  });
+  observer.observe(box);
+});
+
+onBeforeUnmount(() => observer?.disconnect());
 
 /** the drawings of the parts the card holds, in the order they set up */
 const parts: Draw[] = [];
@@ -131,6 +177,11 @@ provide(IMAGE_PARTS, {
   justify-content: space-between;
   gap: 16px 32px;
   margin-bottom: 40px;
+}
+
+// alone on its line, the heading takes the card's width: the download ends the eyebrow's line
+.chart-card__heading {
+  flex-grow: 1;
 }
 
 .chart-card__controls {
@@ -233,10 +284,6 @@ provide(IMAGE_PARTS, {
   color: $grey-10;
 }
 
-.chart-card__heading .chart-card__eyebrow {
-  margin-bottom: 12px;
-}
-
 .chart-card__title {
   font-size: clamp(1.25rem, 1.1rem + 0.4vw, 1.5rem);
   font-weight: 400;
@@ -252,6 +299,28 @@ provide(IMAGE_PARTS, {
   font-size: 0.875rem;
   line-height: 1.45;
   color: $grey-8;
+}
+
+// beside the controls, as the glossary tips: a hover or a focus shows the note
+.chart-card__tip {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  margin-left: -4px;
+  color: $grey-8;
+  cursor: help;
+
+  &:hover,
+  &:focus-visible {
+    color: $grey-10;
+  }
+}
+
+// on a phone the menu takes the whole line: the tip stays beside it
+@media (max-width: $breakpoint-xs-max) {
+  .chart-card__controls:has(.chart-card__tip) {
+    flex-wrap: nowrap;
+  }
 }
 
 // the card's own footer items: one of them can push itself right with an auto margin
