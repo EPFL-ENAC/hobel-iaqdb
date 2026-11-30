@@ -264,8 +264,8 @@ export function save(blob: Blob, filename: string): void {
   link.href = url;
   link.download = filename;
   link.click();
-  // the download starts from the click: the link can go after it
-  setTimeout(() => URL.revokeObjectURL(url), 0);
+  // some browsers read the blob after the click returns: keep the URL a while
+  setTimeout(() => URL.revokeObjectURL(url), 40_000);
 }
 
 /** "iaq-database-datasets-by-country-2026-11-26.png" */
