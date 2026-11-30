@@ -55,6 +55,7 @@
         <TimeNoteLink />
       </template>
     </RankedBars>
+    <BucketDetails :target="details" @close="closeDetails" @open="openDatasets" />
   </ChartCard>
 </template>
 
@@ -69,6 +70,7 @@
  * the other overview charts do: the bars then count its datasets, or its
  * spaces in the spaces mode.
  */
+import BucketDetails from '@/components/explore/BucketDetails.vue';
 import ChartCard from '@/components/explore/ChartCard.vue';
 import DrillPath from '@/components/explore/DrillPath.vue';
 import FigureMenu from '@/components/explore/FigureMenu.vue';
@@ -130,6 +132,9 @@ const {
   levelName,
   popTo,
   select,
+  details,
+  openDatasets,
+  closeDetails,
 } = useMetadataDrill(
   reactive({
     entity: levelEntity,

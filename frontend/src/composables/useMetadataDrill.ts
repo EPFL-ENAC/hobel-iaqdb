@@ -5,6 +5,7 @@
  */
 import type { ShallowRef } from 'vue';
 import { exploreFilter, exploreRange } from '@/api/explore';
+import type { BucketDetailsTarget } from '@/components/explore/BucketDetails.vue';
 import type { DrillStep } from '@/components/explore/DrillPath.vue';
 import type { RankedRow } from '@/components/explore/ranked';
 import {
@@ -63,6 +64,12 @@ export interface DrillShown {
   result: ExploreResult;
 }
 
+/** A bar of the last level, its details shown before its datasets. */
+interface DrillDetails extends BucketDetailsTarget {
+  level: DrillLevel;
+  bucket: ExploreBucket;
+}
+
 /**
  * The entities that each counted one lies within: a key of theirs is one per
  * entity counted. A key of another entity can be several, e.g. the countries
@@ -85,6 +92,8 @@ export function useMetadataDrill(props: MetadataDrillProps) {
 
   const { result, loading, error, empty, load } = useExploreRequest('metadata');
   const shown: ShallowRef<DrillShown | null> = shallowRef(null);
+  /** the bar of the last level whose details are open */
+  const details: ShallowRef<DrillDetails | null> = shallowRef(null);
   /** `stack[0]` is the chart as mounted */
   const { stack, current, show, popTo } = useDrillStack<DrillLevel, ExploreResult>({
     // a first level that the figure draws loads nothing: the empty load clears `shown`
@@ -257,7 +266,9 @@ export function useMetadataDrill(props: MetadataDrillProps) {
     if (props.click === 'filter') return t('explore_figures.hint_filter');
     // the level shown, not the one loading: the stack moves first; a drill can
     // skip a level, so where the level stands in the path, not in the stack
-    return pathIndex(level) + 1 < props.path.length ? t('explore_figures.hint_drill') : t('explore_figures.hint_open');
+    return pathIndex(level) + 1 < props.path.length
+      ? t('explore_figures.hint_drill')
+      : t('explore_figures.hint_details');
   });
 
   /** Click a bucket of the current level, labelled `name` in the next one. */
@@ -280,10 +291,19 @@ export function useMetadataDrill(props: MetadataDrillProps) {
           .find((next) => appliesUnder(level.dimension.key, key, next))
       : undefined;
     if (!nextKey) {
-      onBucketClick(
-        { kind: 'navigate', dimension: level.dimension, params: level.params, router },
+      // the last level: the details of the bar first, then its datasets
+      if (key === null) return;
+      details.value = {
+        level,
         bucket,
-      );
+        title: name,
+        eyebrow: stack.value
+          .slice(1)
+          .map((visited) => visited.label)
+          .join(' · '),
+        dimension: level.dimension,
+        scope: refine(level.params, level.dimension, key),
+      };
       return;
     }
     const dimension = exploreStore.dimension(nextKey);
@@ -296,6 +316,21 @@ export function useMetadataDrill(props: MetadataDrillProps) {
     const next = refine(level.params, level.dimension, keys);
     next.by = [dimension.key];
     void show([...stack.value, { params: next, dimension, label: name }]);
+  }
+
+  /** Open the datasets of the bar whose details are open: a study opens its page. */
+  function openDatasets(): void {
+    const value = details.value;
+    if (!value) return;
+    details.value = null;
+    onBucketClick(
+      { kind: 'navigate', dimension: value.level.dimension, params: value.level.params, router },
+      value.bucket,
+    );
+  }
+
+  function closeDetails(): void {
+    details.value = null;
   }
 
   return {
@@ -318,6 +353,9 @@ export function useMetadataDrill(props: MetadataDrillProps) {
     rows,
     hint,
     select,
+    details,
+    openDatasets,
+    closeDetails,
   };
 }
 

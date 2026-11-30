@@ -100,7 +100,7 @@ The range is always explicit because some readings have wrong dates. Locally, da
 
 ## Drill from a pollutant
 
-Seven of 8 participants found a drill from a pollutant useful. Six of 8 agreed with the order pollutant, country, city, study. In "What is measured", a click on a pollutant now goes down that path. A click on a study opens its page.
+Seven of 8 participants found a drill from a pollutant useful. Six of 8 agreed with the order pollutant, country, city, study. In "What is measured", a click on a pollutant now goes down that path. A click on a study opens its details, then its page, as `228-details-before-datasets.md` describes.
 
 1. The chart keeps its own first level: the pollutants with their count columns and the search. The levels below it are the metadata drill of the other overview charts. `ownFirst` in `useMetadataDrill` tells the drill that the figure draws the first level, so the drill loads only the levels below it.
 2. The levels below count datasets. If the menu counts spaces, they count spaces. Records are not an entity, so in the records mode the levels below count datasets. The bar header and the eyebrow say so.

@@ -37,6 +37,7 @@
         <q-icon name="ads_click" size="16px" class="q-mr-xs" />{{ hint }}
       </template>
     </RankedBars>
+    <BucketDetails :target="details" @close="closeDetails" @open="openDatasets" />
   </ChartCard>
 </template>
 
@@ -46,6 +47,7 @@
  * path one level, the table header tells where the drill stands. A menu
  * picks the entity counted.
  */
+import BucketDetails from '@/components/explore/BucketDetails.vue';
 import ChartCard from '@/components/explore/ChartCard.vue';
 import DrillPath from '@/components/explore/DrillPath.vue';
 import FigureMenu from '@/components/explore/FigureMenu.vue';
@@ -113,6 +115,9 @@ const {
   rows,
   hint,
   select,
+  details,
+  openDatasets,
+  closeDetails,
 } = useMetadataDrill(
   reactive({
     entity: counted,
