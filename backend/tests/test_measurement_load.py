@@ -136,6 +136,35 @@ async def test_time_step_takes_the_period_of_a_sample(session, clean_db, tmp_pat
     assert pm.time_step is None
 
 
+async def test_fill_time_steps_of_data_loaded_before(session, clean_db, tmp_path):
+    """Migration 5c1e7a9b3f20 leaves the time steps empty. The fill sets the
+    values of a data upload, one dataset at a time, and a second run skips
+    the datasets already filled."""
+    await load_all(session, clean_db, tmp_path)
+
+    async def time_steps():
+        columns = select(
+            DatasetParameter.dataset_id,
+            DatasetParameter.parameter,
+            DatasetParameter.time_step,
+        )
+        return {(d, p): step for d, p, step in (await session.exec(columns)).all()}
+
+    uploaded = await time_steps()
+    assert None not in uploaded.values()
+    await session.exec(text("UPDATE dataset_parameter SET time_step = NULL"))
+    await session.commit()
+    service = MeasurementService(clean_db)
+    ids = await service.datasets_without_time_step()
+    assert ids == sorted({d for d, _ in uploaded})
+    await service.fill_time_steps(ids[0])
+    assert await service.datasets_without_time_step() == ids[1:]
+    for dataset_id in ids[1:]:
+        await service.fill_time_steps(dataset_id)
+    assert await time_steps() == uploaded
+    assert await service.datasets_without_time_step() == []
+
+
 async def test_continuous_aggregates_match_raw(session, clean_db, tmp_path):
     fx, _ = await load_all(session, clean_db, tmp_path)
     for (slug, space), points in fx.series.items():

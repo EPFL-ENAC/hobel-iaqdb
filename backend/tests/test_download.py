@@ -90,6 +90,20 @@ async def test_expired_embargo_is_downloadable(client, session, clean_db, tmp_pa
     assert response.json()["n_datasets"] == 2
 
 
+async def test_estimate_reads_the_time_resolution(client, session, clean_db, tmp_path):
+    """Regression: the download refused `$dataset.time_resolution` as an
+    unknown field of Dataset. It keeps the datasets and parameters of the band."""
+    fx = await loaded_fixture(session, clean_db, tmp_path)
+    response = await client.post(
+        "/downloads/estimate",
+        json={"filter": '{"$dataset": {"time_resolution": "900"}}'},
+    )
+    assert response.status_code == 200, response.text
+    # D2 reads pm2_5 every hour; D1 reads every 10 minutes
+    assert response.json()["n_datasets"] == 1
+    assert response.json()["n_records"] == sum(len(p) for p in series_of(fx, "pm2_5"))
+
+
 async def test_request_build_and_download(client, session, clean_db, tmp_path, storage):
     archives, mails = storage
     fx = await loaded_fixture(session, clean_db, tmp_path)

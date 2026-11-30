@@ -6,7 +6,12 @@ from api.models.catalog import Building, Dataset, Instrument, Space, Study
 from api.models.explore import ExploreQuery
 from api.models.measurement import DatasetParameter
 from api.services.explore.dimensions import Frame
-from api.services.explore.filters import apply_criteria, apply_fact_filter, criteria_of
+from api.services.explore.filters import (
+    apply_criteria,
+    apply_dataset_criteria,
+    apply_fact_filter,
+    criteria_of,
+)
 from api.services.explore.tables import GRAIN_TABLES
 from fastapi import HTTPException
 from sqlalchemy import func
@@ -118,7 +123,7 @@ async def check_raw_cap(
         statement = statement.where(col(DatasetParameter.parameter).in_(parameters))
     criteria = criteria_of(filter)
     if "dataset" in criteria:
-        statement = apply_criteria(statement, Dataset, criteria["dataset"])
+        statement = apply_dataset_criteria(statement, criteria["dataset"])
     if "study" in criteria:
         statement = statement.join(Study, col(Study.id) == col(Dataset.study_id))
         statement = apply_criteria(statement, Study, criteria["study"])

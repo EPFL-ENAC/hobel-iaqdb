@@ -137,6 +137,17 @@ def split_parameter_fields(entity: str, criteria: dict) -> tuple[dict, list]:
     return own, clauses
 
 
+def apply_dataset_criteria(statement, criteria: dict):
+    """The `$dataset` criteria on a statement over `dataset_parameter` joined
+    to `dataset`, as the raw cap and the download read it: a field read on
+    `dataset_parameter` keeps the rows that match, the others apply to
+    `Dataset`."""
+    own, clauses = split_parameter_fields("dataset", criteria)
+    for clause in clauses:
+        statement = statement.where(clause(DatasetParameter))
+    return apply_criteria(statement, Dataset, own)
+
+
 def apply_joined_filter(frame: Frame, statement, filter: dict):
     """Metadata: WHERE clauses on the joined catalog entities."""
     for entity, criteria in criteria_of(filter).items():

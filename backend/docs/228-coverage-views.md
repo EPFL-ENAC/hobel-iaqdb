@@ -2,7 +2,7 @@
 status: accepted
 issue: 228
 last_updated: 2026-11-30
-summary: The Collection chapter of Explore gets three coverage charts, by space type, by time resolution and by study duration. The time resolution is a new column of `dataset_parameter`: the median time step per dataset and pollutant. Data upload and a migration fill it. Time resolution and study duration are new dimensions in bands, which keep their order and drill like the other dimensions. Instrument grade, calibration and filtration wait for #235. The count of paired indoor and outdoor data waits for #236. The measurement period chart counts the datasets with readings in each year, in place of a running total. In "What is measured", a click on a pollutant drills down to its countries, cities and studies.
+summary: The Collection chapter of Explore gets three coverage charts, by space type, by time resolution and by study duration. The time resolution is a new column of `dataset_parameter`: the median time step per dataset and pollutant. A migration adds it empty. Data upload fills it, and `make fill-time-steps` fills it for the data loaded before. Time resolution and study duration are new dimensions in bands, which keep their order and drill like the other dimensions. Instrument grade, calibration and filtration wait for #235. The count of paired indoor and outdoor data waits for #236. The measurement period chart counts the datasets with readings in each year, in place of a running total. In "What is measured", a click on a pollutant drills down to its countries, cities and studies.
 ---
 
 # 228: Coverage by space type, time resolution and study duration
@@ -42,7 +42,7 @@ The time step of a reading is the time that it covers:
 
 The time resolution of a dataset and pollutant is the median of these time steps. Repeated timestamps give a time step of zero, and the median leaves them out. A pollutant with a single reading and no period has no time resolution.
 
-The column `dataset_parameter.time_step` stores the median in seconds. `MeasurementService._summarize` fills it at data upload, in the statement that makes the other summary columns. The migration `5c1e7a9b3f20` adds the column and fills it for the loaded data, one dataset at a time.
+The column `dataset_parameter.time_step` stores the median in seconds. `MeasurementService._summarize` fills it at data upload, in the statement that makes the other summary columns. The migration `5c1e7a9b3f20` adds the column, empty. The backend runs the migrations before it starts, so the migration does not read the readings. After the deploy, you run `make fill-time-steps` once. It fills the time step of the data loaded before, one dataset per transaction. If you stop it, run it again: it continues with the datasets that have no time step. A dataset without the readings to compute one stays empty, and each run reads it again, which is fast.
 
 A dataset has one time resolution per pollutant. The `time_resolution` dimension reads the joined `dataset_parameter` row, so a count with selected pollutants uses the time resolution of these pollutants only. A dataset with pollutants in several bands counts in each band, and the chart says so.
 
@@ -84,7 +84,7 @@ The buckets of a band dimension come in the order of their keys, as numbers. The
 A click on a band adds a filter criterion with its key. A list of keys matches each band in it, and `null` matches no value. An unknown key gives an error 422.
 
 1. `study_duration` is a top-level criterion on the study.
-2. `$dataset.time_resolution` keeps the `dataset_parameter` rows in the band. A metadata count applies it to the joined row. A measurement query keeps the readings of the dataset and pollutant pairs in the band.
+2. `$dataset.time_resolution` keeps the `dataset_parameter` rows in the band. A metadata count applies it to the joined row. A measurement query keeps the readings of the dataset and pollutant pairs in the band. The raw readings cap and the download sum the rows in the band (`apply_dataset_criteria`).
 
 ## Measurement period
 
@@ -111,7 +111,7 @@ The path is the `path` of `CoverageFigure` in `ExplorePage.vue`, as for the othe
 
 ## Cost
 
-The time step needs a window function over the readings of a dataset. It takes about 1.2 s per million readings. The migration reads the 268 million local readings in about 5 minutes. A data upload takes the same time per dataset, in addition to the load.
+The time step needs a window function over the readings of a dataset. It takes about 1.2 s per million readings. `make fill-time-steps` read the 268 million local readings in about 5 minutes. A data upload takes the same time per dataset, in addition to the load.
 
 ## Not in this change
 
@@ -125,3 +125,5 @@ The time step needs a window function over the readings of a dataset. It takes a
 1. `test_dataset_parameter_summary` and `test_time_step_takes_the_period_of_a_sample` cover the time step at data upload.
 2. `test_time_resolution_counts_and_drills` covers the counts, the drill, the order of the bands and the empty state.
 3. `test_study_duration_counts_and_drills` covers the counts, the drill, the null band and the refused keys.
+4. `test_fill_time_steps_of_data_loaded_before` covers the fill after the migration, and that a second run continues where the first stopped.
+5. `test_raw_cap_reads_the_time_resolution` and `test_estimate_reads_the_time_resolution` cover the time resolution in the raw readings cap and in the download.
