@@ -6,7 +6,9 @@
       </q-card-section>
       <q-separator />
       <q-card-section>
-        <div class="text-help q-mb-md">{{ t('explore_download.intro') }}</div>
+        <div class="text-help q-mb-md">
+          {{ intro || t('explore_download.intro') }}
+        </div>
         <q-banner dense rounded class="bg-orange-1 text-orange-10 q-mb-md">
           <template v-slot:avatar>
             <q-icon name="lock_clock" />
@@ -25,7 +27,7 @@
           <div v-else-if="tooLarge" class="text-negative">
             {{ t('explore_download.too_large', { max: formatNumber(estimated.max_records) }) }}
           </div>
-          <div v-else>
+          <div v-else class="text-weight-medium">
             {{
               t('explore_download.estimate', {
                 records: formatNumber(estimated.n_records),
@@ -33,6 +35,81 @@
               })
             }}
           </div>
+          <q-list
+            v-if="estimated.datasets.length"
+            bordered
+            dense
+            separator
+            class="rounded-borders q-mt-sm scroll"
+            style="max-height: 160px"
+          >
+            <q-item-label
+              header
+              class="text-caption text-weight-medium q-py-xs"
+            >
+              {{
+                t('explore_download.included_datasets', {
+                  count: estimated.datasets.length,
+                })
+              }}
+            </q-item-label>
+            <q-item v-for="d in estimated.datasets" :key="d.dataset_id">
+              <q-item-section>
+                <q-item-label>{{ d.dataset }}</q-item-label>
+                <q-item-label caption>{{
+                  d.study_name || d.study
+                }}</q-item-label>
+              </q-item-section>
+              <q-item-section side>
+                <q-item-label caption>
+                  {{
+                    t('explore_download.dataset_records', {
+                      count: formatNumber(d.n_records),
+                    })
+                  }}
+                </q-item-label>
+              </q-item-section>
+            </q-item>
+          </q-list>
+          <q-list
+            v-if="estimated.embargoed_datasets.length"
+            bordered
+            dense
+            separator
+            class="rounded-borders bg-orange-1 q-mt-sm scroll"
+            style="max-height: 120px"
+          >
+            <q-item-label
+              header
+              class="text-caption text-weight-medium text-orange-10 q-py-xs"
+            >
+              {{
+                t('explore_download.excluded_datasets', {
+                  count: estimated.embargoed_datasets.length,
+                })
+              }}
+            </q-item-label>
+            <q-item
+              v-for="d in estimated.embargoed_datasets"
+              :key="d.dataset_id"
+            >
+              <q-item-section>
+                <q-item-label>{{ d.dataset }}</q-item-label>
+                <q-item-label caption>{{
+                  d.study_name || d.study
+                }}</q-item-label>
+              </q-item-section>
+              <q-item-section side>
+                <q-item-label caption>
+                  {{
+                    t('explore_download.dataset_records', {
+                      count: formatNumber(d.n_records),
+                    })
+                  }}
+                </q-item-label>
+              </q-item-section>
+            </q-item>
+          </q-list>
         </template>
         <q-form ref="formRef" class="q-mt-md q-gutter-sm" @submit="onSubmit">
           <q-input
@@ -89,6 +166,9 @@ import { notifyError, notifySuccess } from '@/utils/notify';
 
 interface DialogProps {
   modelValue: boolean;
+  customSelection?: DownloadSelection | undefined;
+  defaultTitle?: string | undefined;
+  intro?: string | undefined;
 }
 
 const props = defineProps<DialogProps>();
@@ -131,7 +211,8 @@ function formatNumber(value: number) {
 
 function onShow() {
   // the selection is taken when the dialog opens, as the estimate shows it
-  selection.value = downloadSelection();
+  selection.value = props.customSelection ?? downloadSelection();
+  if (props.defaultTitle && !title.value) title.value = props.defaultTitle;
   estimated.value = undefined;
   estimating.value = true;
   estimate(selection.value)
