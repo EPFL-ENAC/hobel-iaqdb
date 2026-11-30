@@ -647,6 +647,10 @@ export default {
     counted_reading: 'One bar is one {level}: the number of {entities} in it.',
     counted_overlap: 'A {entity} that covers several {levels} counts in each of them.',
     reference_line: 'The red line is the reference.',
+    /** the groups below the minimum sample size (#232) */
+    hidden_groups:
+      'Not shown: 1 {level} with fewer than {min} spaces. | Not shown: {count} {level}, each with fewer than {min} spaces.',
+    group_sample: '{datasets} · {spaces}',
     caveat:
       'A gap between groups is not due to the {level} alone: the groups also differ in other ways, such as season, occupancy and the study that measured them.',
     /** what the levels of a figure are means of, by the grain of the reference */

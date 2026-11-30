@@ -103,7 +103,8 @@ interface Props {
 const props = withDefaults(defineProps<Props>(), { limit: 6 });
 const i18n = useI18n();
 const { t } = i18n;
-const { formatValue, formatShare, describeReference, withPollutants } = useChartFormat();
+const { formatValue, formatShare, describeReference, withPollutants, describeSample, describeHidden } =
+  useChartFormat();
 const filtersStore = useFiltersStore();
 
 const parameters = useParameterChoice({ withBenchmark: true });
@@ -120,24 +121,20 @@ const statsRequest = useExploreRequest('measurements');
 const exceedanceRequest = useExploreRequest('measurements');
 /** the median of the whole database, filters aside */
 const databaseRequest = useExploreRequest('measurements');
-/** the datasets per group, for the labels */
-const datasetsRequest = useExploreRequest('metadata');
 
 const { benchmark, pick } = useFigureReference(parameter);
 
 const loading = computed(
-  () =>
-    statsRequest.loading.value ||
-    exceedanceRequest.loading.value ||
-    databaseRequest.loading.value ||
-    datasetsRequest.loading.value,
+  () => statsRequest.loading.value || exceedanceRequest.loading.value || databaseRequest.loading.value,
 );
 /** the figure stands on the levels; the other requests only add to it */
 const error = computed(() => statsRequest.error.value);
 
 const emptyMessage = computed(() => {
   if (!parameter.value || !benchmark.value) return noDataMessage.value;
-  return statsRequest.empty.value ? noDataMessage.value : '';
+  if (statsRequest.empty.value) return noDataMessage.value;
+  // every group is below the minimum sample size: the figure says so in its place
+  return rows.value.length ? '' : hiddenText.value;
 });
 
 /** Settle the menus, then load: on mount and when the filters are applied. */
@@ -169,7 +166,7 @@ function onReference(b: ExploreBenchmark): void {
   void reload();
 }
 
-/** The four requests of the context and pollutant; none when either is missing. */
+/** The three requests of the context and pollutant; none when either is missing. */
 async function reload(): Promise<void> {
   const dimension = contextDimension.value;
   const b = benchmark.value;
@@ -182,9 +179,6 @@ async function reload(): Promise<void> {
     statsRequest.load(base && { ...base, ...scoped, agg: 'stats' }),
     exceedanceRequest.load(base && { ...base, ...scoped, agg: 'exceedance', threshold: b?.value ?? 0 }),
     databaseRequest.load(ready ? { by: ['parameter'], parameters: [slug], grain: b.grain, agg: 'stats' } : null),
-    datasetsRequest.load(
-      ready ? { entity: 'datasets', by: [dimension.key], parameters: [slug], ...scoped } : null,
-    ),
   ]);
 }
 
@@ -196,28 +190,33 @@ function withUnit(value: number): string {
   return unit.value ? `${formatValue(value)} ${unit.value}` : formatValue(value);
 }
 
-/** one row per group with levels, highest median first */
+/** the groups with levels, and how many fall below the minimum sample size and are not shown */
+const groups = computed(() => {
+  const buckets = (statsRequest.result.value?.buckets || []).filter((bucket) => bucket.stats);
+  const shown = buckets.filter((bucket) => bucket.enough);
+  return { shown, hidden: buckets.length - shown.length };
+});
+
+/** one row per group shown, highest median first */
 const rows = computed<DistributionRow[]>(() => {
   const dimension = contextDimension.value;
   if (!dimension) return [];
   const shares = new Map(
     (exceedanceRequest.result.value?.buckets || []).map((b) => [b.key[0] ?? null, b.exceedance?.share]),
   );
-  const datasets = new Map((datasetsRequest.result.value?.buckets || []).map((b) => [b.key[0] ?? null, b.n]));
   const periods = t(`explore_figures.distribution.periods.${benchmark.value?.grain ?? 'day'}`);
-  return (statsRequest.result.value?.buckets || [])
+  return groups.value.shown
     .flatMap((bucket, i) => {
       const key = bucket.key[0] ?? null;
       const stats = bucket.stats;
       if (!stats) return [];
       const above = shares.get(key);
-      const count = datasets.get(key);
       return [
         {
           // keys are unique, null aside
           key: key ?? `null-${i}`,
           label: key === null ? t('plots.unknown') : keyLabel(dimension.key, key),
-          sublabel: count === undefined ? '' : t('datasets_with_count', count),
+          sublabel: describeSample(bucket),
           stats,
           share: above === undefined ? null : 1 - above,
           tooltip: [
@@ -235,7 +234,7 @@ const rows = computed<DistributionRow[]>(() => {
 const hasMore = computed(() => rows.value.length > props.limit);
 const visible = computed(() => rows.value.slice(0, props.limit));
 
-/** one scale for the card and the dialog: every group, the reference and the median in view */
+/** one scale for the card and the dialog: every group shown, the reference and the median in view */
 const ticks = computed(() => {
   const values = rows.value.flatMap((row) => [row.stats.p05, row.stats.p95]);
   if (benchmark.value) values.push(benchmark.value.value);
@@ -295,15 +294,26 @@ const grain = computed(() => benchmark.value?.grain ?? 'day');
 /** the scale's title, under the ticks */
 const axisName = computed(() => withUnitName(t(`explore_figures.mean_axis.${grain.value}`), unit.value));
 
-/** "building type": the context's level name, its label when not translated */
-const contextName = computed(() => {
+/** "building type", "building types": the context's level name for `count`, its label when not translated */
+function levelName(count: number): string {
   const dimension = contextDimension.value;
   if (!dimension) return '';
   const key = `explore_figures.level_names.${dimension.key}`;
-  return i18n.te(key) ? t(key, 1) : dimension.label.toLowerCase();
+  return i18n.te(key) ? t(key, count) : dimension.label.toLowerCase();
+}
+
+const contextName = computed(() => levelName(1));
+
+/** "Not shown: 5 countries, each with fewer than 3 spaces." */
+const hiddenText = computed(() => {
+  const count = groups.value.hidden;
+  return describeHidden(count, levelName(count), statsRequest.result.value?.meta.min_spaces);
 });
 
-/** what one row is, then that a gap between the groups has more causes than the context */
+/**
+ * What one row is, then that a gap between the groups has more causes than
+ * the context, then the groups left out (#232)
+ */
 const note = computed(() => {
   if (!contextName.value || !benchmark.value) return '';
   return [
@@ -312,7 +322,10 @@ const note = computed(() => {
       means: t(`explore_figures.means_of.${grain.value}`),
     }),
     t('explore_figures.caveat', { level: contextName.value }),
-  ].join(' ');
+    hiddenText.value,
+  ]
+    .filter(Boolean)
+    .join(' ');
 });
 </script>
 

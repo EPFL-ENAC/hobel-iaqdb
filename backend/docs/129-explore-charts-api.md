@@ -1,7 +1,7 @@
 ---
 status: accepted
 issue: 129
-last_updated: 2026-11-24
+last_updated: 2026-11-30
 summary: Three query-shaped stats endpoints over raw measurements in a TimescaleDB hypertable (continuous aggregates as a derived cache), one response envelope, and a click model where every drill-down is a filter refinement of the same request. Implemented on branch feat/129; §15 lists where the code refined the design.
 ---
 
@@ -295,7 +295,8 @@ line there and nothing on the frontend.
     "n": 18342,                         // grain-level observations matched
     "n_records": 5320011,               // raw records behind them
     "version": 42,                      // catalog version the result was computed on
-    "available_parameters": null        // filled only when buckets is empty
+    "available_parameters": null,       // filled only when buckets is empty
+    "min_spaces": 3                     // agg=stats only: the spaces for `enough` (#232)
   },
   "buckets": [
     { "key": ["CH"], "n": 4021, "n_records": 1200034,
@@ -348,6 +349,8 @@ dimensions require. At `grain=raw` the same SQL runs over the hypertable,
 | `count` | `n`, `n_records` | `count(*)`, `sum(n)` |
 | `stats` | `stats {…}` | `percentile_cont(array[.05,.25,.5,.75,.95]) within group (order by mean)`, weighted mean, `stddev_samp(mean)`, `min(mean)`, `max(mean)` (the same series as the percentiles, so box plots are consistent) |
 | `exceedance` | `exceedance {threshold, n_above, share}` | `count(*) filter (where mean > :threshold)` |
+
+The `stats` buckets also give the sample behind each group: `n_datasets`, `n_spaces`, and `enough` when `n_spaces` reaches `meta.min_spaces`. The counts come from the same rows as the statistics. This comes from #232 (`232-group-sample-size.md`). The charts hide the buckets with `enough` false.
 
 `by=parameter&agg=coverage` is also the query behind the dynamic variable
 selector (#108): it lists what exists under the current filter, in one call,
@@ -638,7 +641,8 @@ class Bucket(BaseModel):
     fit: Fit | None = None
     points: list[tuple[float, float]] | None = None
     sampled: bool | None = None
-    n_spaces: int | None = None  # relationships (#226)
+    n_datasets: int | None = None  # stats (#232)
+    n_spaces: int | None = None  # relationships (#226), stats (#232)
     enough: bool | None = None
     n_studies: int | None = None  # relationships (#229)
     within: Within | None = None  # {median, studies: [{study, n, n_spaces, enough, r}]}
@@ -659,6 +663,7 @@ class Meta(BaseModel):
     n_records: int | None = None
     version: int
     available_parameters: list[str] | None = None
+    min_spaces: int | None = None  # stats (#232)
 
 
 class ExploreResult(BaseModel):
@@ -760,6 +765,7 @@ Read with §1–§14; code wins where they still disagree.
 | pairs sample | `id % step` | `row_number() % step` per group, `sampled` true only when sampling happened (§7, #229) |
 | pairs method | Pearson only | `method` sets `fit.r` and the r within each study (§7, #229) |
 | sample behind an r | `n` only | also `n_spaces`, `enough` (#226), `n_studies` and the r within each study (#229) (§7) |
+| sample behind a group | `n` only | `stats` buckets also give `n_datasets`, `n_spaces`, `enough`, and `meta.min_spaces` the minimum (#232) (§7) |
 | dictionary | #107's CSV | provisional `parameters.csv` in `api/data`, synced at boot and data upload; references loaded into each database from a CSV by `make import-benchmarks` |
 | frequencies routes | deleted | deleted; the five `PlotsDrawer` charts became one `MetadataTreemapChart` over `/stats/metadata` |
 | bulk data upload indexes | drop all three secondary indexes | drop only `(parameter, ts)`; FK columns keep an index (migration `a97d374f471c`) because a re-run recreates studies and each cascaded delete scanned the hypertable (§3) |

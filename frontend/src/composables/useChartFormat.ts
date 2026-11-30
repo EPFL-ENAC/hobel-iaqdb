@@ -1,7 +1,7 @@
  /**
  * Number and label formatting shared by the charts, in the current locale.
  */
-import type { ExploreBenchmark, ExploreWithin } from '@/models';
+import type { ExploreBenchmark, ExploreBucket, ExploreWithin } from '@/models';
 
 export function useChartFormat() {
   const { t, locale } = useI18n();
@@ -88,6 +88,24 @@ export function useChartFormat() {
     });
   }
 
+  /** The datasets and spaces behind a group (#232): "4 datasets · 12 spaces". */
+  function describeSample(bucket: ExploreBucket): string {
+    if (bucket.n_datasets === undefined || bucket.n_spaces === undefined) return '';
+    return t('explore_figures.group_sample', {
+      datasets: t('datasets_with_count', bucket.n_datasets),
+      spaces: t('spaces_with_count', bucket.n_spaces),
+    });
+  }
+
+  /**
+   * The groups a chart hides below the minimum sample size (#232), e.g.
+   * "Not shown: 5 countries, each with fewer than 3 spaces."; `level` is the
+   * level name for `count`. Empty when none is hidden.
+   */
+  function describeHidden(count: number, level: string, min: number | undefined): string {
+    if (!count || min === undefined) return '';
+    return t('explore_figures.hidden_groups', { count, level, min }, count);
+  }
 
   return {
     formatValue,
@@ -99,5 +117,7 @@ export function useChartFormat() {
     withPollutants,
     describeWithin,
     rsWithin,
+    describeSample,
+    describeHidden,
   };
 }

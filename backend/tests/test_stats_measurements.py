@@ -3,6 +3,7 @@ from datetime import datetime
 
 import pytest
 from api.models.catalog import Instrument
+from api.services.explore.cache import cache
 from sqlmodel import select
 from tests.expected import series_of, stats_of
 from tests.fixtures import daily, hourly, mean
@@ -54,6 +55,62 @@ async def test_stats_by_country_at_each_grain(client, session, clean_db, tmp_pat
                 grain,
                 name,
             )
+
+
+async def test_stats_give_the_sample_of_each_group(
+    client, session, clean_db, tmp_path, monkeypatch
+):
+    """#232: the datasets and spaces behind each group, and whether the
+    spaces reach the minimum. CO2 is in S1 and S2 of D1, PM2.5 in S3 of D2."""
+    await loaded_fixture(session, clean_db, tmp_path)
+
+    async def stats(**params) -> dict:
+        response = await client.get(
+            "/stats/measurements", params={"agg": "stats", **params}
+        )
+        assert response.status_code == 200, response.text
+        return response.json()
+
+    for grain in ("day", "hour", "raw", "space"):
+        body = await stats(by="country", parameters="co2", grain=grain)
+        assert body["meta"]["min_spaces"] == 3
+        bucket = body["buckets"][0]
+        sample = (bucket["n_datasets"], bucket["n_spaces"], bucket["enough"])
+        assert sample == (1, 2, False), grain
+    bucket = (await stats(parameters="co2,pm2_5"))["buckets"][0]
+    assert (bucket["n_datasets"], bucket["n_spaces"], bucket["enough"]) == (2, 3, True)
+    # readings of no known space count in no space
+    body = await stats(by="space_type", parameters="co2")
+    assert {b["key"][0]: b["n_spaces"] for b in body["buckets"]} == {
+        "office": 1,
+        "meeting room": 1,
+        None: 0,
+    }
+    # the filter and the period narrow the sample with the statistics
+    body = await stats(
+        parameters="co2", filter=json.dumps({"$space": {"type": "office"}})
+    )
+    assert body["buckets"][0]["n_spaces"] == 1
+
+    # the cutoff is the constant, and the answer gives it
+    cache.clear()
+    monkeypatch.setattr("api.services.explore.measurements.MIN_GROUP_SPACES", 2)
+    body = await stats(by="country", parameters="co2")
+    assert body["meta"]["min_spaces"] == 2
+    assert body["buckets"][0]["enough"] is True
+
+    # the other aggregations have no sample
+    for params in (
+        {"agg": "count", "by": "country"},
+        {"agg": "exceedance", "by": "country", "threshold": 600},
+    ):
+        response = await client.get(
+            "/stats/measurements", params={**params, "parameters": "co2"}
+        )
+        body = response.json()
+        assert "min_spaces" not in body["meta"]
+        for name in ("n_datasets", "n_spaces", "enough"):
+            assert name not in body["buckets"][0], (params["agg"], name)
 
 
 async def test_time_window_and_time_dimensions(client, session, clean_db, tmp_path):

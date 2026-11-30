@@ -404,9 +404,14 @@ export interface ExploreBucket {
   fit?: { slope: number | null; intercept: number | null; r2: number | null; r: number | null };
   points?: [number, number][];
   sampled?: boolean;
-  /** relationships: the spaces behind n */
+  /** stats (#232): the datasets behind n */
+  n_datasets?: number;
+  /** relationships and stats: the spaces behind n */
   n_spaces?: number;
-  /** relationships: false below the minimum sample size, with no r and no fit */
+  /**
+   * relationships: false below the minimum sample size, with no r and no fit;
+   * stats (#232): false below `meta.min_spaces`, the charts hide the group
+   */
   enough?: boolean;
   /** relationships: the studies behind n */
   n_studies?: number;
@@ -449,6 +454,8 @@ export interface ExploreMeta {
   n_records?: number;
   version: number;
   available_parameters?: string[];
+  /** stats (#232): the spaces a bucket needs for `enough` */
+  min_spaces?: number;
 }
 
 export interface ExploreResult {

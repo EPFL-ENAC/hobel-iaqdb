@@ -30,6 +30,9 @@ from sqlmodel.ext.asyncio.session import AsyncSession
 
 AGGS = ("coverage", "count", "stats", "exceedance")
 PERCENTILES = literal_column("ARRAY[0.05, 0.25, 0.5, 0.75, 0.95]")
+# below this a group is a room or two (#232): its stats bucket keeps its
+# numbers but gets `enough` false, and the charts hide it
+MIN_GROUP_SPACES = 3
 
 
 class MeasurementQueryService:
@@ -61,6 +64,7 @@ class MeasurementQueryService:
             to=query.to,
             n=0,
             version=version,
+            min_spaces=MIN_GROUP_SPACES if agg == "stats" else None,
         )
         return await finish(self.session, query, filter, meta, buckets, specs)
 
@@ -89,7 +93,8 @@ class MeasurementQueryService:
                 )
             return [func.count().filter(value > query.threshold)]
         # stats: at day/hour/space these are statistics of bucket means,
-        # weighted mean excepted; at raw, of the readings themselves
+        # weighted mean excepted; at raw, of the readings themselves. Then
+        # the sample behind them, from the same rows
         mean = (
             func.sum(value * fact.n) / func.sum(fact.n)
             if fact.n is not None
@@ -101,6 +106,8 @@ class MeasurementQueryService:
             func.min(value),
             func.max(value),
             func.percentile_cont(PERCENTILES).within_group(value),
+            func.count(fact.c.dataset_id.distinct()),
+            func.count(fact.c.space_id.distinct()),
         ]
 
     def _bucket(self, agg: str, query: ExploreQuery, width: int, row) -> Bucket:
@@ -113,7 +120,12 @@ class MeasurementQueryService:
                 threshold=query.threshold, n_above=n_above, share=n_above / n
             )
         if agg == "stats":
-            mean, sd, lo, hi, percentiles = row[width + 2 : width + 7]
+            mean, sd, lo, hi, percentiles, n_datasets, n_spaces = row[
+                width + 2 : width + 9
+            ]
+            bucket.n_datasets = int(n_datasets)
+            bucket.n_spaces = int(n_spaces)
+            bucket.enough = n_spaces >= MIN_GROUP_SPACES
             bucket.stats = Stats(
                 mean=number(mean),
                 sd=number(sd),
