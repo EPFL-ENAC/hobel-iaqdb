@@ -5,7 +5,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-Entity = Literal["studies", "buildings", "spaces", "datasets"]
+Entity = Literal["studies", "buildings", "spaces", "datasets", "instruments"]
 # space: one long-term mean per (dataset, space) over the query period
 Grain = Literal["day", "hour", "raw", "space"]
 Source = Literal["metadata", "measurements", "relationships"]

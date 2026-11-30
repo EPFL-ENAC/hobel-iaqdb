@@ -307,8 +307,7 @@ export default {
     show_more: 'Show {count} more',
     more: '+ {count} more',
     not_reported: 'Not reported',
-    not_reported_share: '{share} not reported',
-    filled: '{share} filled',
+    filled: 'filled in for {present} of {total} {entities}',
     parameters: 'Parameters',
     pick_several: 'Pick one or several',
     search_parameters: 'Search {count} parameters',
@@ -359,7 +358,7 @@ export default {
     },
     completeness: {
       title: 'How complete is it',
-      lead: 'The share of records where each descriptive field is filled in. Use it before comparing groups: a chart split by a sparse field only speaks for the records that have it.',
+      lead: 'The share of studies, buildings or spaces where each descriptive field is filled in. Use it before comparing groups: a chart split by a sparse field only speaks for the records that have it.',
     },
     collection: {
       title: 'What’s in the collection',
@@ -494,8 +493,9 @@ export default {
       reliability: 'Reliability',
       all: 'All',
       all_hint: 'Average over {count} fields | Average over {count} fields',
-      filled: 'Filled in for {present} of {total}',
-      reading: 'One bar is one field: the share of the {entities} in scope that have it filled in.',
+      filled: '{present} of {total}',
+      reading:
+        'One bar is one field: the share of the {entities} in scope that have it filled in. If a field holds a value, it is filled in. An empty field and the value "unknown" do not count.',
       bands: {
         reliable: 'Reliable',
         reliable_range: '80% and up',
@@ -518,11 +518,15 @@ export default {
       },
       reading: {
         datasets:
-          'One bar is one pollutant: the number of datasets that measured it. A dataset that measured several pollutants counts in each of them. "Of datasets" is the share of the datasets in scope.',
+          'One bar is one pollutant: the number of datasets that measured it. A dataset that measured several pollutants counts in each of them. The columns count the studies and the spaces with data of the pollutant. Point at a row for its share of the datasets in scope.',
         spaces:
-          'One bar is one pollutant: the number of spaces with readings of it. A space with readings of several pollutants counts in each of them. "Of spaces" is the share of the spaces in scope.',
+          'One bar is one pollutant: the number of spaces with readings of it. A space with readings of several pollutants counts in each of them. The columns count the studies and the datasets with data of the pollutant. Point at a row for its share of the spaces in scope.',
         records:
-          'One bar is one pollutant: its records, where one record is one reading of one instrument. "Of datasets" is the share of the datasets in scope that measured it.',
+          'One bar is one pollutant: its records, where one record is one reading of one instrument. The columns count the studies and the spaces with data of the pollutant. Point at a row for its share of the datasets in scope.',
+      },
+      share: {
+        datasets: 'Measured in {part} of {total} datasets in scope ({share})',
+        spaces: 'Readings in {part} of {total} spaces in scope ({share})',
       },
       search: 'Search pollutants',
       no_match: 'No pollutant matches the search.',
@@ -606,13 +610,17 @@ export default {
       buildings: 'Buildings',
       spaces: 'Spaces',
       datasets: 'Datasets',
+      instruments: 'Instruments',
     },
     entity_names: {
       studies: 'study | studies',
       buildings: 'building | buildings',
       spaces: 'space | spaces',
       datasets: 'dataset | datasets',
+      instruments: 'instrument | instruments',
     },
+    filled_definition:
+      'If a field holds a value, it is filled in. An empty field and the value "unknown" do not count.',
     level_names: {
       country: 'country | countries',
       city: 'city | cities',
@@ -653,8 +661,6 @@ export default {
     hint_filter: 'Click a bar to filter by it',
     parameters: 'Parameters',
     records: 'Records',
-    of_datasets: 'Of datasets',
-    of_spaces: 'Of spaces',
   },
   figure_image: {
     download: 'Download image',

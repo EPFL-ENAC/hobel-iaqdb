@@ -285,6 +285,84 @@ async def test_availability(client, session, clean_db, tmp_path):
     assert "occupancy_density" in keys and "id" not in keys and "identifier" not in keys
 
 
+async def test_availability_counts_unknown_as_no_value(client, session, clean_db):
+    cache.clear()
+    fx = await make_catalog(session)
+    b1 = await session.get(Building, fx.buildings["B1"])
+    b2 = await session.get(Building, fx.buildings["B2"])
+    b1.socioeconomic_status = " Unknown"
+    b2.socioeconomic_status = "low-income"
+    b1.age_group = ""
+    session.add_all([b1, b2])
+    await session.commit()
+    response = await client.get(
+        "/stats/metadata",
+        params={
+            "entity": "buildings",
+            "agg": "availability",
+            "fields": "socioeconomic_status,age_group,construction_year",
+        },
+    )
+    assert {b["key"][0]: b["availability"] for b in response.json()["buckets"]} == {
+        "socioeconomic_status": {"present": 1, "total": 2},
+        "age_group": {"present": 0, "total": 2},
+        "construction_year": {"present": 1, "total": 2},
+    }
+
+
+async def test_instrument_availability_follows_the_filters(
+    client, session, clean_db, tmp_path
+):
+    fx = await loaded_fixture(session, clean_db, tmp_path)
+    instruments = {
+        i.identifier: i for i in (await session.exec(select(Instrument))).all()
+    }
+    instruments["I1"].placement = "desk"
+    instruments["I1"].equipment_grade_rating = "research"
+    instruments["I2"].placement = "unknown"
+    session.add_all(instruments.values())
+    await session.commit()
+
+    async def availability(**params) -> dict:
+        response = await client.get(
+            "/stats/metadata",
+            params={
+                "entity": "instruments",
+                "agg": "availability",
+                "fields": "placement,equipment_grade_rating",
+                **params,
+            },
+        )
+        assert response.status_code == 200, response.text
+        return {b["key"][0]: b["availability"] for b in response.json()["buckets"]}
+
+    assert await availability() == {
+        "placement": {"present": 1, "total": 2},
+        "equipment_grade_rating": {"present": 1, "total": 2},
+    }
+    # I1 measured in both buildings, I2 in B2 only
+    swiss = json.dumps({"$building": {"country": "CH"}})
+    assert await availability(filter=swiss) == {
+        "placement": {"present": 1, "total": 1},
+        "equipment_grade_rating": {"present": 1, "total": 1},
+    }
+    in_s3 = json.dumps({"$space": {"id": [fx.spaces["S3"]]}})
+    assert (await availability(filter=in_s3))["placement"] == {
+        "present": 1,
+        "total": 2,
+    }
+    # a range after every reading leaves no instrument
+    assert (await availability(**{"from": "2030-01-01"}))["placement"] == {
+        "present": 0,
+        "total": 0,
+    }
+    response = await client.get(
+        "/stats/metadata",
+        params={"entity": "instruments", "by": "placement", "parameters": "co2"},
+    )
+    assert response.json()["buckets"] == [{"key": ["desk"], "n": 1}]
+
+
 async def test_building_descriptor_and_band_dimensions(client, session, clean_db):
     cache.clear()
     fx = await make_catalog(session)

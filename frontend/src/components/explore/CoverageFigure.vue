@@ -55,9 +55,11 @@
 <script setup lang="ts">
 /**
  * What is measured: per pollutant, the datasets that measured it, the spaces
- * with readings of it, or its records, as the menu picks, ranked, with the
- * share of the datasets or spaces in scope. Only the selected pollutants are
- * shown, or every one when none is selected; a search narrows the list.
+ * with readings of it, or its records, as the menu picks, ranked. Columns
+ * count its studies and spaces (or datasets, when the bars are spaces), and
+ * a row's tooltip gives its share of the datasets or spaces in scope. Only the
+ * selected pollutants are shown, or every one when none is selected; a search
+ * narrows the list.
  */
 import ChartCard from '@/components/explore/ChartCard.vue';
 import FigureMenu from '@/components/explore/FigureMenu.vue';
@@ -100,27 +102,25 @@ const datasetsRequest = useExploreRequest('metadata');
 // the spaces with readings of each pollutant, and the spaces in scope
 const spacesRequest = useExploreRequest('metadata');
 const spacesTotal = useExploreRequest('metadata');
+// the studies with data of each pollutant
+const studiesRequest = useExploreRequest('metadata');
 
-/** Load the chart: on mount, when the filters are applied and when the menu picks another count. */
+/** Load the chart: on mount and when the filters are applied. Every mode shows every count. */
 function reload(): void {
   const filter = exploreFilter();
   const range = exploreRange();
-  if (mode.value === 'spaces') {
-    void spacesRequest.load({ entity: 'spaces', by: ['parameter'], filter, ...range });
-    // the spaces in scope, whatever they measured: the share's denominator
-    void spacesTotal.load({ entity: 'spaces', by: ['study'], filter, ...range });
-    return;
-  }
   void coverage.load({ agg: 'coverage', by: ['parameter'], filter, ...range });
-  // the datasets in scope, whatever they measured: the share's denominator
+  void spacesRequest.load({ entity: 'spaces', by: ['parameter'], filter, ...range });
+  void studiesRequest.load({ entity: 'studies', by: ['parameter'], filter, ...range });
+  // the datasets and spaces in scope, whatever they measured: the shares' denominators
   void datasetsRequest.load({ entity: 'datasets', by: ['study'], filter, ...range });
+  void spacesTotal.load({ entity: 'spaces', by: ['study'], filter, ...range });
 }
 
 onMounted(reload);
 filtersStore.$onAction(({ name, after }) => {
   if (name === 'notifyUpdate') after(reload);
 });
-watch(mode, reload);
 
 // the rows name the selected pollutants: the eyebrow does not
 const eyebrow = computed(() =>
@@ -159,6 +159,36 @@ function valueOf(bucket: ExploreBucket): number {
   return bucket.n;
 }
 
+/** pollutant → count, from a count by pollutant */
+function byPollutant(request: typeof studiesRequest, count: (bucket: ExploreBucket) => number): Map<string, number> {
+  const map = new Map<string, number>();
+  for (const bucket of request.result.value?.buckets || []) {
+    const slug = bucket.key[0];
+    if (slug) map.set(slug, count(bucket));
+  }
+  return map;
+}
+
+const studiesOf = computed(() => byPollutant(studiesRequest, (bucket) => bucket.n));
+const spacesOf = computed(() => byPollutant(spacesRequest, (bucket) => bucket.n));
+const datasetsOf = computed(() => byPollutant(coverage, (bucket) => bucket.coverage?.n_datasets ?? 0));
+
+/**
+ * "Measured in 120 of 235 datasets in scope (51 %)": the pollutant's share,
+ * which the columns give as counts. Blank until the counts load.
+ */
+function shareTitle(slug: string): string | undefined {
+  const spaces = mode.value === 'spaces';
+  const part = (spaces ? spacesOf : datasetsOf).value.get(slug);
+  const total = (spaces ? spacesTotal : datasetsRequest).result.value?.meta.n;
+  if (part === undefined || !total) return undefined;
+  return t(`explore_figures.by_pollutant.share.${spaces ? 'spaces' : 'datasets'}`, {
+    part: formatCount(part),
+    total: formatCount(total),
+    share: formatShare(Math.min(part / total, 1)),
+  });
+}
+
 /** every pollutant in scope, before the search */
 const ranked = computed<RankedRow<ExploreBucket>[]>(() => {
   const selected = new Set(exploreStore.parameters);
@@ -167,34 +197,48 @@ const ranked = computed<RankedRow<ExploreBucket>[]>(() => {
     .flatMap((bucket) => {
       const slug = bucket.key[0];
       if (!slug || (selected.size && !selected.has(slug))) return [];
-      return [{ key: slug, label: exploreStore.parameterLabel(slug), value: valueOf(bucket), data: bucket }];
+      const title = shareTitle(slug);
+      return [
+        {
+          key: slug,
+          label: exploreStore.parameterLabel(slug),
+          value: valueOf(bucket),
+          ...(title ? { title } : {}),
+          data: bucket,
+        },
+      ];
     })
     .sort((a, b) => b.value - a.value);
 });
 const rows = computed(() => (words.value.length ? ranked.value.filter(matches) : ranked.value));
 const noMatch = computed(() => !!words.value.length && !!ranked.value.length && !rows.value.length);
 
-/** the requests the mode shows */
-const requests = computed(() => (mode.value === 'spaces' ? [spacesRequest, spacesTotal] : [coverage, datasetsRequest]));
-const loading = computed(() => requests.value.some((request) => request.loading.value));
-const error = computed(() => requests.value.map((request) => request.error.value).find(Boolean) ?? null);
+/** the requests the figure shows, in every mode */
+const requests = [coverage, datasetsRequest, spacesRequest, spacesTotal, studiesRequest];
+const loading = computed(() => requests.some((request) => request.loading.value));
+const error = computed(() => requests.map((request) => request.error.value).find(Boolean) ?? null);
 const empty = computed(() => (mode.value === 'spaces' ? spacesRequest.empty.value : coverage.empty.value));
 
 /**
- * The datasets or spaces of the pollutant over those in scope. "Other" gets
- * none: its datasets and spaces overlap, so their sum is not a count.
+ * A column of counts per pollutant. "Other" gets none: a study or a space
+ * with several of its pollutants is in each of their counts, so their sum
+ * is not a count.
  */
-function share(rows: RankedRow<ExploreBucket>[]): string {
-  const total = (mode.value === 'spaces' ? spacesTotal : datasetsRequest).result.value?.meta.n ?? 0;
-  const row = rows.length === 1 ? rows[0] : undefined;
-  const part = !row ? undefined : mode.value === 'spaces' ? row.data.n : row.data.coverage?.n_datasets;
-  return part !== undefined && total ? formatShare(Math.min(part / total, 1)) : '–';
+function countColumn(key: 'studies' | 'spaces' | 'datasets', counts: Map<string, number>): RankedColumn<ExploreBucket> {
+  return {
+    key,
+    header: t(`explore_figures.entities.${key}`),
+    format: (rows) => {
+      const n = rows.length === 1 && rows[0] ? counts.get(rows[0].key) : undefined;
+      return n === undefined ? '–' : formatCount(n);
+    },
+  };
 }
 
+/** the studies, and the spaces or the datasets: whichever the bars do not count */
 const columns = computed<RankedColumn<ExploreBucket>[]>(() => [
-  mode.value === 'spaces'
-    ? { key: 'spaces', header: t('explore_figures.of_spaces'), format: share }
-    : { key: 'datasets', header: t('explore_figures.of_datasets'), format: share },
+  countColumn('studies', studiesOf.value),
+  mode.value === 'spaces' ? countColumn('datasets', datasetsOf.value) : countColumn('spaces', spacesOf.value),
 ]);
 </script>
 

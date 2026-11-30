@@ -12,7 +12,9 @@
     </div>
     <div>
       <div class="filter-section__group">
-        <div class="filter-section__heading">{{ heading('filter_dialog.occupancy', occupancy.filled.value) }}</div>
+        <div class="filter-section__heading" :title="t('explore_figures.filled_definition')">
+          {{ withCaption(t('filter_dialog.occupancy'), occupancyFilled.caption.value) }}
+        </div>
         <FacetChips v-model="draft.occupancies" :options="occupancyOptions" />
       </div>
       <div class="filter-section__group">
@@ -20,8 +22,8 @@
         <FacetList v-model="draft.mechanical_ventilation_types" :options="ventilationOptions" />
       </div>
       <div class="filter-section__group">
-        <div class="filter-section__heading">
-          {{ heading('filter_dialog.air_filtration', filtration.filled.value) }}
+        <div class="filter-section__heading" :title="t('explore_figures.filled_definition')">
+          {{ withCaption(t('filter_dialog.air_filtration'), filtrationFilled.caption.value) }}
         </div>
         <FacetChips v-model="draft.air_filtrations" :options="filtrationOptions" />
       </div>
@@ -33,25 +35,21 @@
 /** The measured spaces: what they are, how they are used, ventilated and filtered. */
 import FacetChips from '@/components/filters/FacetChips.vue';
 import FacetList from '@/components/filters/FacetList.vue';
-import { sentence, withNotReported } from '@/components/filters/facets';
+import { sentence, withCaption, withNotReported } from '@/components/filters/facets';
 import { keyLabel } from '@/components/plots/charts';
 import { FILTER_DRAFT } from '@/composables/useFilterDraft';
-import { useChartFormat } from '@/composables/useChartFormat';
 import { useFacetCounts } from '@/composables/useFacetCounts';
+import { useFilledCount } from '@/composables/useFilledCount';
 
 const { t } = useI18n();
-const { formatShare } = useChartFormat();
 const draft = inject(FILTER_DRAFT)!;
 
 const spaceTypes = useFacetCounts(draft, { by: ['space_type'], own: ['space_types'] });
 const occupancy = useFacetCounts(draft, { by: ['occupancy'], own: ['occupancies'] });
 const ventilation = useFacetCounts(draft, { by: ['ventilation_type'], own: ['mechanical_ventilation_types'] });
 const filtration = useFacetCounts(draft, { by: ['air_filtration'], own: ['air_filtrations'] });
-
-/** "Space use · 79 % filled" */
-function heading(key: string, filled: number | null): string {
-  return filled === null ? t(key) : `${t(key)} · ${t('filter_dialog.filled', { share: formatShare(filled) })}`;
-}
+const occupancyFilled = useFilledCount(draft, { entity: 'spaces', field: 'occupancy', own: ['occupancies'] });
+const filtrationFilled = useFilledCount(draft, { entity: 'spaces', field: 'air_filtration', own: ['air_filtrations'] });
 
 const notReportedLabel = computed(() => t('filter_dialog.not_reported'));
 

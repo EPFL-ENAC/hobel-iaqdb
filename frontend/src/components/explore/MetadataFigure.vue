@@ -105,6 +105,7 @@ const WITHIN: Record<ExploreEntity, ExploreDimension['entity'][]> = {
   datasets: ['dataset', 'study'],
   buildings: ['building', 'study'],
   spaces: ['space', 'building', 'study'],
+  instruments: ['instrument', 'study'],
 };
 
 /** the entity the menu picked */

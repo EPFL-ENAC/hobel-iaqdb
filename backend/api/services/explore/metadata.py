@@ -13,17 +13,27 @@ from api.services.explore.envelope import (
 from api.services.explore.filters import apply_joined_filter, parse_filter
 from api.services.explore.tables import instrument_links, measurement_day
 from fastapi import HTTPException
-from sqlalchemy import and_, func, or_
+from sqlalchemy import String, and_, func, or_
 from sqlmodel import col, select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
-ROOTS = {"studies": Study, "buildings": Building, "spaces": Space, "datasets": Dataset}
+ROOTS = {
+    "studies": Study,
+    "buildings": Building,
+    "spaces": Space,
+    "datasets": Dataset,
+    "instruments": Instrument,
+}
 ENTITY_OF = {
     "studies": "study",
     "buildings": "building",
     "spaces": "space",
     "datasets": "dataset",
+    "instruments": "instrument",
 }
+# text that stands for no value: the catalog writes "unknown" when a study did
+# not know
+NO_VALUE_TEXT = ("", "unknown")
 # columns a client never asks the availability of
 IDENTITY_FIELDS = {
     "id",
@@ -39,6 +49,8 @@ def metadata_frame(entity: str) -> Frame:
     """Join paths from each root entity to the others (study is the hub).
     Instruments join through `instrument_links`: an entity counts for an
     instrument only if it holds readings of that instrument."""
+    if entity == "instruments":
+        return _instrument_frame()
     parameter = (
         DatasetParameter,
         col(DatasetParameter.dataset_id) == col(Dataset.id),
@@ -87,6 +99,41 @@ def metadata_frame(entity: str) -> Frame:
     frame = Frame(ENTITY_OF[entity], ROOTS[entity], available)
     frame.parameter = None
     return frame
+
+
+def _instrument_frame() -> Frame:
+    """From an instrument to the study that lists it, and through its readings
+    to the datasets, buildings, spaces and pollutants it measured."""
+    links = instrument_links()
+    measured = ("instrument_link",)
+    available = {
+        "instrument_link": (links, links.c.instrument_id == col(Instrument.id), ()),
+        "study": (Study, col(Study.id) == col(Instrument.study_id), ()),
+        "dataset": (Dataset, col(Dataset.id) == links.c.dataset_id, measured),
+        "building": (Building, col(Building.id) == links.c.building_id, measured),
+        "space": (Space, col(Space.id) == links.c.space_id, measured),
+        "parameter": (
+            DatasetParameter,
+            and_(
+                col(DatasetParameter.dataset_id) == links.c.dataset_id,
+                col(DatasetParameter.parameter) == links.c.parameter,
+            ),
+            measured,
+        ),
+    }
+    frame = Frame("instrument", Instrument, available)
+    frame.parameter = None
+    return frame
+
+
+def is_filled(column):
+    """If a field holds a value, it is filled in. NULL, an empty text and the
+    text "unknown", in any case, are no value."""
+    if isinstance(getattr(column.type, "impl", column.type), String):
+        return and_(
+            column.isnot(None), func.lower(func.trim(column)).notin_(NO_VALUE_TEXT)
+        )
+    return column.isnot(None)
 
 
 def _parameter_column(frame: Frame):
@@ -222,7 +269,7 @@ class MetadataService:
         statement = select(
             func.count(func.distinct(root.id)),
             *[
-                func.count(func.distinct(root.id)).filter(getattr(root, f).isnot(None))
+                func.count(func.distinct(root.id)).filter(is_filled(getattr(root, f)))
                 for f in fields
             ],
         )

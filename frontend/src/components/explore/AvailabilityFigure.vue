@@ -31,6 +31,7 @@
     <RankedBars
       v-model:show-all="showAll"
       :rows="rows"
+      :columns="columns"
       :limit="limit"
       :summary="summary"
       combine="mean"
@@ -55,14 +56,14 @@
 
 <script setup lang="ts">
 /**
- * The share of records where each descriptive field is filled in, for the
- * entity picked, banded by how far it can be relied on, with their average
- * on top.
+ * The share of studies, buildings or spaces where each descriptive field is
+ * filled in, banded by how far it can be relied on, with their average on
+ * top. A column gives the count behind each share: "4,692 of 5,175".
  */
 import ChartCard from '@/components/explore/ChartCard.vue';
 import type { FigureImage } from '@/components/explore/figureImage';
 import RankedBars from '@/components/explore/RankedBars.vue';
-import type { RankedRow, RankedSummary } from '@/components/explore/ranked';
+import type { RankedColumn, RankedRow, RankedSummary } from '@/components/explore/ranked';
 import { FIGURE_ACCENT, FIGURE_CHECK, FIGURE_GAP } from '@/components/plots/charts';
 import { exploreFilter, exploreRange } from '@/api/explore';
 import { useChartFormat } from '@/composables/useChartFormat';
@@ -190,16 +191,32 @@ const rows = computed<RankedRow<ExploreBucket>[]>(() =>
           label: fieldLabel(field),
           value: share,
           color: colorOf(share),
-          title: t('explore_figures.metadata_availability.filled', {
-            present: formatCount(a.present),
-            total: formatCount(a.total),
-          }),
+          title: t('explore_figures.filled_definition'),
           data: bucket,
         },
       ];
     })
     .sort((a, b) => b.value - a.value),
 );
+
+/**
+ * The count behind the share of one field, "4,692 of 5,175". "Other" and the
+ * average get none: they stand for several fields, and the share of each is
+ * over its own count.
+ */
+function filled(rows: RankedRow<ExploreBucket>[]): string {
+  const a = rows.length === 1 ? rows[0]?.data.availability : undefined;
+  return a
+    ? t('explore_figures.metadata_availability.filled', {
+        present: formatCount(a.present),
+        total: formatCount(a.total),
+      })
+    : '–';
+}
+
+const columns = computed<RankedColumn<ExploreBucket>[]>(() => [
+  { key: 'filled', header: t(`explore_figures.entities.${entity.value}`), format: filled },
+]);
 
 /** more fields than the list shows: they are averaged into "Other" */
 const hasMore = computed(() => rows.value.length > props.limit + 1);
