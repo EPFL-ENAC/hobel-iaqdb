@@ -1,56 +1,143 @@
 <template>
-  <div>
-    <q-table
-      ref="tableRef"
-      flat
-      grid
-      :rows="rows"
-      row-key="id"
-      v-model:pagination="pagination"
-      :loading="loading"
-      @request="onRequest"
-    >
-      <template v-slot:item="props">
-        <div class="col-sm-12 col-md-12 col-lg-4">
-          <q-card flat bordered @click="onRowClick(props.row)" class="cursor-pointer q-ma-md">
-            <q-card-section>
-              <div class="text-h6">{{ props.row.name }}</div>
-              <div class="text-subtitle2 text-grey-8 q-mb-md">
-                {{ truncateText(props.row.description, 200) }}
-              </div>
-              <div>
-                <q-chip
-                  color="secondary"
-                  class="text-white on-left"
-                  :label="t('buildings_with_count', getBuildingsCount(props.row))"
-                />
-                <q-chip
-                  color="secondary"
-                  class="text-white on-left"
-                  :label="t('datasets_with_count', getDatasetsCount(props.row))"
-                />
-                <q-chip
-                  :label="
-                    t('from_to', {
-                      from: props.row.start_year,
-                      to: props.row.end_year,
-                    })
-                  "
-                />
-              </div>
-            </q-card-section>
-          </q-card>
-        </div>
+  <section ref="top" class="study-list">
+    <div class="study-list__toolbar">
+      <q-input
+        v-model="query"
+        class="study-list__search"
+        outlined
+        dense
+        clearable
+        :debounce="150"
+        :placeholder="t('study_list.search')"
+        :aria-label="t('study_list.search')"
+      >
+        <template #prepend>
+          <q-icon name="search" />
+        </template>
+      </q-input>
+      <div v-if="ready" class="study-list__count" aria-live="polite">{{ countLabel }}</div>
+      <!-- in a narrow list the column headers are hidden: the sort is a menu -->
+      <q-select
+        v-model="sortChoice"
+        class="study-list__sort"
+        outlined
+        dense
+        emit-value
+        map-options
+        :options="sortOptions"
+        :label="t('study_list.sort_by')"
+      />
+    </div>
+
+    <q-linear-progress v-if="loading && ready" indeterminate color="secondary" size="2px" />
+
+    <div v-if="failed" class="study-list__state">
+      <p>{{ t('study_list.error') }}</p>
+      <q-btn flat no-caps color="secondary" :label="t('study_list.retry')" @click="load" />
+    </div>
+    <div v-else-if="!ready" class="study-list__state">
+      <q-spinner-dots color="secondary" size="40px" />
+      <p>{{ t('study_list.loading') }}</p>
+    </div>
+    <div v-else-if="!sorted.length" class="study-list__state">
+      <template v-if="query">
+        <p>{{ t('study_list.none_found', { query }) }}</p>
+        <q-btn flat no-caps color="secondary" :label="t('study_list.clear_search')" @click="query = ''" />
       </template>
-    </q-table>
-  </div>
+      <p v-else>{{ t('study_list.none_filtered') }}</p>
+    </div>
+
+    <template v-else>
+      <div class="study-list__head">
+        <button
+          v-for="column in columns"
+          :key="column.area"
+          type="button"
+          class="study-list__th"
+          :class="[`study-list__th--${column.area}`, { 'study-list__th--active': column.key === sort.key }]"
+          :disabled="!column.key"
+          @click="column.key && sortBy(column.key)"
+        >
+          {{ column.label }}
+          <q-icon v-if="column.key === sort.key" :name="sort.desc ? 'arrow_downward' : 'arrow_upward'" size="14px" />
+        </button>
+      </div>
+
+      <ul class="study-list__rows">
+        <li v-for="study in pageRows" :key="study.identifier" class="study-row" @click="onRowClick($event, study)">
+          <span class="study-row__dot" :style="{ background: study.color }" aria-hidden="true" />
+          <router-link :to="studyLink(study)" class="study-row__name">{{ study.name }}</router-link>
+          <div class="study-row__facts">
+            <div class="study-row__location" :title="placesTitle(study)">
+              <span>{{ countriesText(study) }}</span>
+              <span v-if="study.cities.length" class="study-row__cities">{{ citiesText(study) }}</span>
+            </div>
+            <div class="study-row__years">{{ yearsText(study) }}</div>
+            <div class="study-row__count study-row__count--buildings">
+              <span class="study-row__number">{{ study.buildings_count }}</span>
+              <span class="study-row__counted">{{ t('buildings_with_count', study.buildings_count) }}</span>
+            </div>
+            <div class="study-row__count study-row__count--datasets">
+              <span class="study-row__number">{{ study.datasets_count }}</span>
+              <span class="study-row__counted">{{ t('datasets_with_count', study.datasets_count) }}</span>
+            </div>
+          </div>
+          <div v-if="study.description" class="study-row__about">
+            <p
+              class="study-row__description"
+              :class="{ 'study-row__description--open': expanded.has(study.identifier) }"
+            >
+              {{ study.description }}
+            </p>
+            <button
+              v-if="study.description.length > LONG_DESCRIPTION"
+              type="button"
+              class="study-row__toggle"
+              :aria-expanded="expanded.has(study.identifier)"
+              @click="toggle(study)"
+            >
+              {{ expanded.has(study.identifier) ? t('study_list.less') : t('study_list.more') }}
+            </button>
+          </div>
+          <q-icon name="chevron_right" size="20px" class="study-row__go" />
+        </li>
+      </ul>
+
+      <div v-if="pages > 1" class="study-list__pages">
+        <q-pagination
+          v-model="page"
+          :max="pages"
+          :max-pages="7"
+          direction-links
+          boundary-numbers
+          flat
+          color="grey-8"
+          active-color="secondary"
+          @update:model-value="toTop"
+        />
+      </div>
+    </template>
+  </section>
 </template>
 
 <script setup lang="ts">
-import type { Study } from '@/models';
-import type { TableRequestProps } from '@/components/models';
+/**
+ * The studies the applied filters keep, as a list to search, sort and page:
+ * each row gives the study's place, years and counts, and opens the study.
+ */
+import type { StudySummary } from '@/models';
 import { exploreFilter, exploreRange } from '@/api/explore';
 import { useExploreRequest } from '@/composables/useExploreQuery';
+import { notifyError } from '@/utils/notify';
+import { countryLabel } from '@/utils/options';
+import { foldText } from '@/utils/strings';
+
+type SortKey = 'name' | 'years' | 'buildings' | 'datasets';
+
+const PER_PAGE = 20;
+/** longer descriptions are cut at two lines, with a button to read them whole */
+const LONG_DESCRIPTION = 180;
+const SHOWN_COUNTRIES = 2;
 
 const { t } = useI18n();
 const catalogStore = useCatalogStore();
@@ -59,40 +146,106 @@ const exploreStore = useExploreStore();
 const studiesRequest = useExploreRequest('metadata');
 const router = useRouter();
 
-const tableRef = ref();
-const rows = ref<Study[]>([]);
-const pagination = ref({
-  sortBy: 'id',
-  descending: false,
-  page: 1,
-  rowsPerPage: 25,
-  rowsNumber: 0,
+const top = useTemplateRef<HTMLElement>('top');
+const studies = ref<StudySummary[]>([]);
+const studiesLoaded = ref(false);
+const loadingStudies = ref(false);
+const studiesFailed = ref(false);
+/** the identifiers of the studies the filters keep, null until known */
+const kept = ref<Set<string> | null>(null);
+
+const query = ref<string | null>('');
+const sort = ref<{ key: SortKey; desc: boolean }>({ key: 'name', desc: false });
+const page = ref(1);
+const expanded = ref(new Set<string>());
+
+const ready = computed(() => studiesLoaded.value && kept.value !== null);
+const loading = computed(() => loadingStudies.value || studiesRequest.loading.value);
+const failed = computed(() => studiesFailed.value || !!studiesRequest.error.value);
+
+const columns = computed<{ area: string; key: SortKey | null; label: string }[]>(() => [
+  { area: 'name', key: 'name', label: t('study_list.study') },
+  { area: 'location', key: null, label: t('study_list.location') },
+  { area: 'years', key: 'years', label: t('study_list.years') },
+  { area: 'buildings', key: 'buildings', label: t('study_list.buildings') },
+  { area: 'datasets', key: 'datasets', label: t('study_list.datasets') },
+]);
+
+const sortOptions = computed(() => [
+  { value: 'name:asc', label: t('study_list.sort_name') },
+  { value: 'years:desc', label: t('study_list.sort_newest') },
+  { value: 'years:asc', label: t('study_list.sort_oldest') },
+  { value: 'buildings:desc', label: t('study_list.sort_buildings') },
+  { value: 'datasets:desc', label: t('study_list.sort_datasets') },
+]);
+
+const sortChoice = computed({
+  get: () => `${sort.value.key}:${sort.value.desc ? 'desc' : 'asc'}`,
+  set: (value: string) => {
+    const [key, direction] = value.split(':');
+    sort.value = { key: key as SortKey, desc: direction === 'desc' };
+  },
 });
-const loading = ref(false);
 
-onMounted(updateTable);
+/** each study with its searchable text, folded once */
+const indexed = computed(() => studies.value.map((study) => ({ study, text: searchText(study) })));
 
-watch(() => filtersStore.updates, updateTable);
+const filtered = computed(() => indexed.value.filter(({ study }) => kept.value?.has(study.identifier)));
 
-function getBuildingsCount(study: Study) {
-  return study.buildings?.length || 0;
+/** the filtered studies holding every word of the search */
+const matched = computed(() => {
+  const words = foldText(query.value ?? '')
+    .split(/\s+/)
+    .filter(Boolean);
+  return filtered.value.filter(({ text }) => words.every((word) => text.includes(word))).map(({ study }) => study);
+});
+
+const sorted = computed(() => {
+  const { key, desc } = sort.value;
+  const sign = desc ? -1 : 1;
+  return [...matched.value].sort((a, b) => {
+    if (key === 'name') return sign * byName(a, b);
+    const [x, y] = [sortValue(a, key), sortValue(b, key)];
+    // a study without years goes last, whatever the direction
+    if (x === null || y === null) return x === y ? byName(a, b) : x === null ? 1 : -1;
+    return sign * (x - y) || byName(a, b);
+  });
+});
+
+const pages = computed(() => Math.ceil(sorted.value.length / PER_PAGE));
+const pageRows = computed(() => sorted.value.slice((page.value - 1) * PER_PAGE, page.value * PER_PAGE));
+
+const countLabel = computed(() =>
+  matched.value.length === filtered.value.length
+    ? t('studies_with_count', filtered.value.length)
+    : t('study_list.count', { shown: matched.value.length, total: filtered.value.length }),
+);
+
+onMounted(load);
+watch(() => filtersStore.updates, applyFilters);
+watch([query, sort, kept], () => (page.value = 1));
+
+function load() {
+  void loadStudies();
+  void applyFilters();
 }
 
-function getDatasetsCount(study: Study) {
-  return study.datasets?.length || 0;
+async function loadStudies() {
+  studiesFailed.value = false;
+  loadingStudies.value = true;
+  try {
+    studies.value = (await catalogStore.loadStudySummaries(0, 1000)).data;
+    studiesLoaded.value = true;
+  } catch (err: unknown) {
+    studiesFailed.value = true;
+    notifyError(err);
+  } finally {
+    loadingStudies.value = false;
+  }
 }
 
-function updateTable() {
-  tableRef.value.requestServerInteraction();
-}
-
-function truncateText(text: string, maxLength: number) {
-  if (text.length <= maxLength) return text;
-  return text.slice(0, maxLength) + '...';
-}
-
-/** The identifiers of the studies the applied filters keep: the ones the filter bar and the charts count. */
-async function filteredStudies(): Promise<string[] | null> {
+/** Keep the studies the applied filters keep: the ones the filter bar and the charts count. */
+async function applyFilters() {
   const parameters = exploreStore.parameters.length ? { parameters: [...exploreStore.parameters] } : {};
   const result = await studiesRequest.load({
     entity: 'studies',
@@ -101,38 +254,381 @@ async function filteredStudies(): Promise<string[] | null> {
     ...exploreRange(),
     ...parameters,
   });
-  if (!result) return null;
-  return result.buckets.flatMap((bucket) => (bucket.key[0] ? [bucket.key[0]] : []));
+  // null: a later load took over, or the request failed and shows as an error
+  if (!result) return;
+  kept.value = new Set(result.buckets.flatMap((bucket) => (bucket.key[0] ? [bucket.key[0]] : [])));
 }
 
-async function onRequest(props: TableRequestProps) {
-  const { page, rowsPerPage, sortBy, descending } = props.pagination;
-
-  const skip = (page - 1) * rowsPerPage;
-  const limit = rowsPerPage;
-  loading.value = true;
-
-  const identifiers = await filteredStudies();
-  // a later request took over, or the explore request failed
-  if (identifiers === null) {
-    loading.value = studiesRequest.loading.value;
-    return;
-  }
-  const result = identifiers.length ? await catalogStore.loadStudies(skip, limit, identifiers) : { data: [], total: 0 };
-  rows.value = result.data;
-  pagination.value.rowsNumber = result.total;
-
-  // don't forget to update local pagination object
-  pagination.value.page = page;
-  pagination.value.rowsPerPage = rowsPerPage;
-  pagination.value.sortBy = sortBy;
-  pagination.value.descending = descending;
-
-  // ...and turn of loading indicator
-  loading.value = false;
+/** what a search looks through: the name, the description and the places */
+function searchText(study: StudySummary) {
+  const places = [...study.countries.map(countryLabel), ...study.cities];
+  return foldText([study.name, study.description, study.identifier, ...places].join(' '));
 }
 
-function onRowClick(val: Study) {
-  void router.push(`/study?id=${val.identifier}`);
+function byName(a: StudySummary, b: StudySummary) {
+  return a.name.localeCompare(b.name, undefined, { sensitivity: 'base' });
+}
+
+function sortValue(study: StudySummary, key: Exclude<SortKey, 'name'>): number | null {
+  if (key === 'years') return study.start_year ?? study.end_year;
+  return key === 'buildings' ? study.buildings_count : study.datasets_count;
+}
+
+/** A click on a column header sorts by it; a second click turns the order around. */
+function sortBy(key: SortKey) {
+  // names read A to Z first, years and counts largest first
+  const desc = sort.value.key === key ? !sort.value.desc : key !== 'name';
+  sort.value = { key, desc };
+}
+
+function yearsText(study: StudySummary) {
+  const { start_year: from, end_year: to } = study;
+  if (from === null && to === null) return t('study_list.no_years');
+  if (from === null || to === null || from === to) return String(from ?? to);
+  return `${from}–${to}`;
+}
+
+function countriesText(study: StudySummary) {
+  const names = study.countries.map(countryLabel).sort();
+  const more = names.length - SHOWN_COUNTRIES;
+  return more > 0 ? `${names.slice(0, SHOWN_COUNTRIES).join(', ')} +${more}` : names.join(', ');
+}
+
+/** the city names alone: the summary gives them as "city, country code" */
+function cityNames(study: StudySummary) {
+  return [...new Set(study.cities.map((city) => city.slice(0, city.lastIndexOf(', '))))].sort();
+}
+
+function citiesText(study: StudySummary) {
+  return cityNames(study).join(', ');
+}
+
+function placesTitle(study: StudySummary) {
+  return [study.countries.map(countryLabel).sort().join(', '), citiesText(study)].filter(Boolean).join('\n');
+}
+
+function studyLink(study: StudySummary) {
+  return { path: '/study', query: { id: study.identifier } };
+}
+
+function toggle(study: StudySummary) {
+  if (expanded.value.has(study.identifier)) expanded.value.delete(study.identifier);
+  else expanded.value.add(study.identifier);
+}
+
+/** The whole row opens the study, unless the click was on its link or button, or selected text. */
+function onRowClick(event: MouseEvent, study: StudySummary) {
+  if ((event.target as HTMLElement).closest('a, button')) return;
+  if (window.getSelection()?.toString()) return;
+  void router.push(studyLink(study));
+}
+
+function toTop() {
+  top.value?.scrollIntoView({ block: 'start', behavior: 'smooth' });
 }
 </script>
+
+<style scoped lang="scss">
+.study-list {
+  // the layout follows the width the list has, not the screen's: the drawers take their share
+  container-type: inline-size;
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: 24px 24px 48px;
+}
+
+.study-list__toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 24px;
+  margin-bottom: 16px;
+}
+
+.study-list__search {
+  flex: 1 1 320px;
+  max-width: 520px;
+}
+
+.study-list__count {
+  font-size: 0.875rem;
+  color: $grey-8;
+}
+
+.study-list__sort {
+  display: none;
+  width: 200px;
+}
+
+.study-list__state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 64px 16px;
+  color: $grey-8;
+  text-align: center;
+}
+
+// the columns of the header and of the rows
+.study-list__head,
+.study-row {
+  display: grid;
+  grid-template-columns: 10px minmax(0, 1fr) 10rem 6rem 6rem 6rem 20px;
+  column-gap: 16px;
+  padding: 0 12px;
+}
+
+.study-list__head {
+  grid-template-areas: '. name location years buildings datasets .';
+  border-bottom: 1px solid $grey-4;
+}
+
+.study-list__th {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 10px 0;
+  border: none;
+  background: none;
+  font: inherit;
+  font-size: 0.75rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: $grey-7;
+  cursor: pointer;
+
+  &:hover:enabled,
+  &--active {
+    color: $grey-10;
+  }
+
+  &:disabled {
+    cursor: default;
+  }
+
+  &--name {
+    grid-area: name;
+  }
+  &--location {
+    grid-area: location;
+  }
+  &--years {
+    grid-area: years;
+  }
+  &--buildings {
+    grid-area: buildings;
+    justify-content: flex-end;
+  }
+  &--datasets {
+    grid-area: datasets;
+    justify-content: flex-end;
+  }
+}
+
+.study-list__rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.study-row {
+  grid-template-areas:
+    'dot name location years buildings datasets go'
+    '. about location years buildings datasets go';
+  align-items: start;
+  margin: 0;
+  padding-top: 16px;
+  padding-bottom: 16px;
+  border-bottom: 1px solid $grey-3;
+  cursor: pointer;
+  transition: background-color 0.15s;
+
+  &:hover {
+    background: $grey-1;
+
+    .study-row__name {
+      text-decoration: underline;
+      text-decoration-color: red;
+    }
+
+    .study-row__go {
+      color: $grey-8;
+      transform: translateX(2px);
+    }
+  }
+}
+
+.study-row__dot {
+  grid-area: dot;
+  width: 10px;
+  height: 10px;
+  margin-top: 7px;
+  border-radius: 50%;
+}
+
+.study-row__name {
+  grid-area: name;
+  font-size: 1rem;
+  font-weight: 500;
+  line-height: 1.4;
+  color: $grey-10;
+  text-underline-offset: 0.14em;
+
+  &:focus-visible {
+    outline: 2px solid $secondary;
+    outline-offset: 2px;
+  }
+}
+
+// the facts are cells of the row's grid, in a narrow list a line under the name
+.study-row__facts {
+  display: contents;
+  font-size: 0.875rem;
+  color: $grey-9;
+}
+
+.study-row__location {
+  grid-area: location;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding-top: 2px;
+}
+
+.study-row__cities {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.8125rem;
+  color: $grey-7;
+}
+
+.study-row__years {
+  grid-area: years;
+  padding-top: 2px;
+  font-variant-numeric: tabular-nums;
+}
+
+.study-row__count {
+  padding-top: 2px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+
+  &--buildings {
+    grid-area: buildings;
+  }
+  &--datasets {
+    grid-area: datasets;
+  }
+}
+
+.study-row__counted {
+  display: none;
+}
+
+.study-row__about {
+  grid-area: about;
+  margin-top: 4px;
+}
+
+.study-row__description {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+  max-width: 75ch;
+  margin: 0;
+  font-size: 0.875rem;
+  line-height: 1.5;
+  color: $grey-8;
+
+  &--open {
+    display: block;
+  }
+}
+
+.study-row__toggle {
+  margin-top: 2px;
+  padding: 0;
+  border: none;
+  background: none;
+  font: inherit;
+  font-size: 0.8125rem;
+  font-weight: 500;
+  color: $secondary;
+  cursor: pointer;
+
+  &:hover {
+    text-decoration: underline;
+  }
+}
+
+.study-row__go {
+  grid-area: go;
+  align-self: center;
+  color: $grey-5;
+  transition:
+    color 0.15s,
+    transform 0.15s;
+}
+
+.study-list__pages {
+  display: flex;
+  justify-content: center;
+  margin-top: 24px;
+}
+
+// a narrow list: the facts go on one line under the name, the sort is a menu
+@container (max-width: 760px) {
+  .study-list__sort {
+    display: block;
+  }
+
+  .study-list__head {
+    display: none;
+  }
+
+  .study-row {
+    grid-template-columns: 10px minmax(0, 1fr);
+    grid-template-areas:
+      'dot name'
+      '. facts'
+      '. about';
+    padding-left: 4px;
+    padding-right: 4px;
+  }
+
+  .study-row__facts {
+    grid-area: facts;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 2px 0;
+    margin-top: 4px;
+
+    > * + *::before {
+      content: '·';
+      margin: 0 8px;
+      color: $grey-6;
+    }
+  }
+
+  .study-row__location,
+  .study-row__years,
+  .study-row__count {
+    display: block;
+    padding-top: 0;
+  }
+
+  .study-row__cities,
+  .study-row__number,
+  .study-row__go {
+    display: none;
+  }
+
+  .study-row__counted {
+    display: inline;
+  }
+}
+</style>

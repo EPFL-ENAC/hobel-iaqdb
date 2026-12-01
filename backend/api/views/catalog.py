@@ -82,6 +82,10 @@ async def get_study_summaries(
                 )
             ),
             color=string_to_color(study.identifier),
+            start_year=study.start_year,
+            end_year=study.end_year,
+            buildings_count=len(study.buildings),
+            datasets_count=len(study.datasets),
         )
         for study in res.data
     ]

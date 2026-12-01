@@ -107,6 +107,10 @@ class StudySummary(BaseModel):
     color: Optional[str] = Field(default=None)
     countries: List[str] = Field(default_factory=list)
     cities: List[str] = Field(default_factory=list)
+    start_year: Optional[int] = Field(default=None)
+    end_year: Optional[int] = Field(default=None)
+    buildings_count: int
+    datasets_count: int
 
 
 # Buildings

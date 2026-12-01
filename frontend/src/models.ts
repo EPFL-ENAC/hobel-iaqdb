@@ -103,6 +103,10 @@ export interface StudySummary extends DBModel {
   color: string;
   countries: string[];
   cities: string[];
+  start_year: number | null;
+  end_year: number | null;
+  buildings_count: number;
+  datasets_count: number;
 }
 export interface StudySummariesResult extends ListResult {
   data: StudySummary[];

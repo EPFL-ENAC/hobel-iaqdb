@@ -1,6 +1,6 @@
 import { defineStore } from 'pinia';
 import { api } from '@/boot/api';
-import type { Dataset, Study, StudiesResult, StudySummariesResult } from '@/models';
+import type { Dataset, Study, StudySummariesResult } from '@/models';
 
 export const useCatalogStore = defineStore('catalog', () => {
   const authStore = useAuthStore();
@@ -36,20 +36,6 @@ export const useCatalogStore = defineStore('catalog', () => {
   }
 
   /** A page of the studies with these identifiers: the ones the filters keep. */
-  async function loadStudies(skip: number, limit: number, identifiers: string[]): Promise<StudiesResult> {
-    return api
-      .get('/catalog/studies', {
-        params: {
-          range: JSON.stringify([skip, limit + skip - 1]),
-          filter: JSON.stringify({ identifier: identifiers }),
-        },
-        paramsSerializer: {
-          indexes: null, // no brackets at all
-        },
-      })
-      .then((response) => response.data);
-  }
-
   async function deleteStudy(id: string) {
     if (!authStore.isAuthenticated) return Promise.reject(new Error('Not authenticated'));
     return authStore.updateToken().then(() => 
@@ -88,7 +74,6 @@ export const useCatalogStore = defineStore('catalog', () => {
     loadStudySummaries,
     loadDatasetsByIds,
     deleteStudy,
-    loadStudies,
     loadStudy,
     loadStudyItems,
     study,

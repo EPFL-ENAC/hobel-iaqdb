@@ -2,7 +2,7 @@
 
 import json
 
-from api.models.catalog import Building
+from api.models.catalog import Building, Study
 from tests.fixtures import make_catalog
 
 
@@ -31,3 +31,18 @@ async def test_study_summaries_skip_buildings_without_country(session, client):
     (summary,) = res.json()["data"]
     assert summary["name"] == "Study A"
     assert sorted(summary["countries"]) == ["CH", "DE"]
+
+
+async def test_study_summaries_carry_years_and_counts(session, client):
+    fx = await make_catalog(session)
+    study = await session.get(Study, fx.study_id)
+    study.start_year, study.end_year = 2019, 2021
+    session.add(Building(identifier="B3", study_id=fx.study_id))
+    await session.commit()
+    res = await client.get(
+        "/catalog/study-summaries", params={"range": json.dumps([0, 9])}
+    )
+    assert res.status_code == 200
+    (summary,) = res.json()["data"]
+    assert (summary["start_year"], summary["end_year"]) == (2019, 2021)
+    assert (summary["buildings_count"], summary["datasets_count"]) == (3, 2)

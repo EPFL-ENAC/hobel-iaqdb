@@ -19,3 +19,11 @@ export function escapeHtml(text: string) {
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&#39;');
 }
+
+/** Lowercase and without accents, so "zurich" finds "Zürich". */
+export function foldText(text: string) {
+  return text
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase();
+}

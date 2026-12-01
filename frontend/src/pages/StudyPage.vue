@@ -1,40 +1,15 @@
 <template>
   <q-page>
-    <div class="q-pt-md q-pb-md bg-accent text-white text-weight-light">
-      <div class="row">
-        <div class="col"></div>
-        <div class="col-10">
-          <span class="text-h4">{{ catalogStore.study?.name }}</span>
-          <q-btn
-            v-if="authStore.isAuthenticated && authStore.isAdmin"
-            flat
-            dense
-            round
-            class="on-right q-mb-sm"
-            color="grey-8"
-            icon="edit"
-            :title="t('edit')"
-            @click="onShowDraft"
-          />
-          <q-btn
-            v-if="authStore.isAuthenticated && authStore.isAdmin"
-            flat
-            dense
-            round
-            class="q-mb-sm"
-            color="negative"
-            icon="delete"
-            :title="t('delete')"
-            @click="onShowDelete"
-          />
-        </div>
-        <div class="col"></div>
-      </div>
-    </div>
-    <q-separator />
     <div class="row">
       <div class="col"></div>
       <div class="col-10">
+        <header class="study-page__header">
+          <h1 class="study-page__title">{{ catalogStore.study?.name }}</h1>
+          <div v-if="authStore.isAuthenticated && authStore.isAdmin" class="study-page__actions">
+            <q-btn flat dense round color="grey-8" icon="edit" :title="t('edit')" @click="onShowDraft" />
+            <q-btn flat dense round color="negative" icon="delete" :title="t('delete')" @click="onShowDelete" />
+          </div>
+        </header>
         <study-view />
       </div>
       <div class="col"></div>
@@ -92,3 +67,35 @@ function onDraft() {
   void contributeStore.reinstateDraft(catalogStore.study);
 }
 </script>
+
+<style scoped lang="scss">
+// the study's name as the explore page's title: no band, room above, the content close below
+.study-page__header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 48px 0 16px;
+
+  @media (max-width: $breakpoint-xs-max) {
+    padding-top: 32px;
+  }
+}
+
+.study-page__title {
+  font-size: clamp(1.75rem, 1.2rem + 1.4vw, 2.5rem);
+  font-weight: 400;
+  line-height: 1.2;
+  letter-spacing: -0.01em;
+  color: $grey-10;
+  max-width: 40ch;
+  margin: 0;
+}
+
+.study-page__actions {
+  display: flex;
+  flex: none;
+  gap: 4px;
+  margin-top: 4px;
+}
+</style>

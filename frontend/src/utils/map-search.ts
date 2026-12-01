@@ -5,8 +5,8 @@ import MaplibreGeocoder, {
 } from '@maplibre/maplibre-gl-geocoder';
 import type { Feature } from 'geojson';
 import { t } from '@/boot/i18n';
-import { escapeHtml } from '@/utils/strings';
-import { countryOptions } from '@/utils/options';
+import { escapeHtml, foldText } from '@/utils/strings';
+import { countryLabel } from '@/utils/options';
 
 /** What a map search result stands for. */
 export type MapSearchKind = 'study' | 'city' | 'country';
@@ -34,18 +34,9 @@ interface Group {
 
 const KIND_ORDER: MapSearchKind[] = ['country', 'city', 'study'];
 
-/** Lowercase and without accents, so "zurich" finds "Zürich". */
-function fold(text: string): string {
-  return text.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
-}
-
-function countryName(code: string): string {
-  return countryOptions.find((option) => option.value === code)?.label || code;
-}
-
 /** 0 when the name starts with the query, 1 when a word does, 2 when it holds it, null when it does not. */
 function matchRank(label: string, needle: string): number | null {
-  const folded = fold(label);
+  const folded = foldText(label);
   if (folded.startsWith(needle)) return 0;
   const at = folded.indexOf(needle);
   if (at < 0) return null;
@@ -72,7 +63,7 @@ function details(group: Group): string {
  * @returns the results, best match first, each with the bounding box of its buildings
  */
 export function searchBuildings(features: Feature[], query: string, limit: number): CarmenGeojsonFeature[] {
-  const needle = fold(query.trim());
+  const needle = foldText(query.trim());
   if (!needle) return [];
 
   const groups = new Map<string, Group>();
@@ -104,16 +95,17 @@ export function searchBuildings(features: Feature[], query: string, limit: numbe
     if (feature.geometry?.type !== 'Point' || !feature.properties) continue;
     const [lng, lat] = feature.geometry.coordinates as [number, number];
     const { study_id: studyId, study_name: studyName, city, country: code } = feature.properties;
-    const country = countryName(code);
+    const country = countryLabel(code);
     add(`study:${studyId}`, { kind: 'study', label: studyName || studyId, studyId }, lng, lat, studyId, country);
-    if (city) add(`city:${code}:${fold(city)}`, { kind: 'city', label: city, country }, lng, lat, studyId, country);
+    if (city) add(`city:${code}:${foldText(city)}`, { kind: 'city', label: city, country }, lng, lat, studyId, country);
     if (code) add(`country:${code}`, { kind: 'country', label: country }, lng, lat, studyId, country);
   }
 
   const matches: { group: Group; rank: number }[] = [];
   for (const group of groups.values()) {
     // a study also answers to its identifier, as the catalog lists it
-    const rank = matchRank(group.label, needle) ?? (group.studyId && fold(group.studyId).includes(needle) ? 3 : null);
+    const rank =
+      matchRank(group.label, needle) ?? (group.studyId && foldText(group.studyId).includes(needle) ? 3 : null);
     if (rank !== null) matches.push({ group, rank });
   }
   matches.sort(
