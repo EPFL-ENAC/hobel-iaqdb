@@ -335,6 +335,12 @@ useImagePart((width) =>
   }
 }
 
+// as tall as with a search field (28px) in the label header, as the pollutants
+// have: tables side by side start their rows level
+.ranked-table__row.ranked-table__head {
+  min-height: calc(28px + 6px + 8px);
+}
+
 .ranked-table__head .ranked-table__label {
   // the drill path's focus rings and tooltips are not clipped
   overflow: visible;

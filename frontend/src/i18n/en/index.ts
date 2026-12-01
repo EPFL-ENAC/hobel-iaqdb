@@ -307,8 +307,7 @@ export default {
     show_more: 'Show {count} more',
     more: '+ {count} more',
     not_reported: 'Not reported',
-    not_reported_share: '{share} not reported',
-    filled: '{share} filled',
+    filled: 'filled in for {present} of {total} {entities}',
     parameters: 'Parameters',
     pick_several: 'Pick one or several',
     search_parameters: 'Search {count} parameters',
@@ -359,7 +358,7 @@ export default {
     },
     completeness: {
       title: 'How complete is it',
-      lead: 'The share of records where each descriptive field is filled in. Use it before comparing groups: a chart split by a sparse field only speaks for the records that have it.',
+      lead: 'The share of studies, buildings or spaces where each descriptive field is filled in. Use it before comparing groups: a chart split by a sparse field only speaks for the records that have it.',
     },
     collection: {
       title: 'What’s in the collection',
@@ -494,8 +493,9 @@ export default {
       reliability: 'Reliability',
       all: 'All',
       all_hint: 'Average over {count} fields | Average over {count} fields',
-      filled: 'Filled in for {present} of {total}',
-      reading: 'One bar is one field: the share of the {entities} in scope that have it filled in.',
+      filled: '{present} of {total}',
+      reading:
+        'One bar is one field: the share of the {entities} in scope that have it filled in. If a field holds a value, it is filled in. An empty field and the value "unknown" do not count.',
       bands: {
         reliable: 'Reliable',
         reliable_range: '80% and up',
@@ -505,35 +505,71 @@ export default {
         gap_range: 'under 70%',
       },
     },
-    datasets_by_country: {
-      eyebrow: 'Datasets by country',
-      title: 'Where the datasets come from',
+    by_country: {
+      aspect: 'country',
+      title: 'Where the data come from',
     },
-    records_by_pollutant: {
-      eyebrow: 'Records by pollutant',
-      title: 'What is measured, and in how many datasets',
-      reading:
-        'One bar is one pollutant: its records, where one record is one reading of one instrument. "Of datasets" is the share of the datasets in scope that measured it.',
+    by_pollutant: {
+      aspect: 'pollutant',
+      title: {
+        datasets: 'What is measured, and in how many datasets',
+        spaces: 'What is measured, and in how many spaces',
+        records: 'What is measured, and how often',
+      },
+      reading: {
+        datasets:
+          'One bar is one pollutant: the number of datasets that measured it. A dataset that measured several pollutants counts in each of them. The columns count the studies and the spaces with data of the pollutant. Point at a row for its share of the datasets in scope.',
+        spaces:
+          'One bar is one pollutant: the number of spaces with readings of it. A space with readings of several pollutants counts in each of them. The columns count the studies and the datasets with data of the pollutant. Point at a row for its share of the spaces in scope.',
+        records:
+          'One bar is one pollutant: its records, where one record is one reading of one instrument. The columns count the studies and the spaces with data of the pollutant. Point at a row for its share of the datasets in scope.',
+      },
+      share: {
+        datasets: 'Measured in {part} of {total} datasets in scope ({share})',
+        spaces: 'Readings in {part} of {total} spaces in scope ({share})',
+      },
+      search: 'Search pollutants',
+      no_match: 'No pollutant matches the search.',
     },
-    datasets_by_building_type: {
-      eyebrow: 'Datasets by building type',
+    by_building_type: {
+      aspect: 'building type',
       title: 'Which kinds of buildings are covered',
     },
-    datasets_by_climate_zone: {
-      eyebrow: 'Datasets by climate zone',
+    by_climate_zone: {
+      aspect: 'climate zone',
       title: 'Which climates are covered',
     },
-    datasets_by_ventilation: {
-      eyebrow: 'Datasets by ventilation system',
+    by_ventilation: {
+      aspect: 'ventilation system',
       title: 'How the measured spaces are ventilated',
+    },
+    by_space_type: {
+      aspect: 'space type',
+      title: 'Which kinds of spaces are covered',
+      definition:
+        'The space type is the use of the space that the study reports. Outdoor air is a space type of its own.',
+    },
+    by_time_resolution: {
+      aspect: 'time resolution',
+      title: 'How often readings are taken',
+      definition:
+        'The time resolution is the median time from one reading to the next, per pollutant of a dataset. For a sample, it is the time that the sample covers. A band includes its upper limit.',
+    },
+    by_study_duration: {
+      aspect: 'study duration',
+      title: 'How long the studies ran',
+      definition:
+        'The study duration is the length of the field campaign in months, as the study reports it. A band includes its upper limit.',
     },
     measurement_period: {
       eyebrow: 'Measurement period',
       title: 'When were datasets measured',
       reading:
-        'The line is the running total of datasets, each counted from the year of its first measurement. A dataset begun before the selected years counts from the first of them.',
+        'One bar is one year: the number of datasets with readings in it, within the selected years. A dataset that covers several years counts in each of them. If a dataset began before the selected years, it counts as started in the first of them.',
       axis_x: 'Year',
-      axis_y: 'Datasets so far',
+      axis_y: 'Datasets',
+      with_readings: 'Datasets with readings',
+      started: 'Of these, started this year',
     },
     records_by_month: {
       eyebrow: 'Records by calendar month',
@@ -543,8 +579,10 @@ export default {
       axis_x: 'Month',
       axis_y: 'Records',
     },
-    datasets_reading: 'One bar is one {level}: the number of datasets in it.',
-    datasets_overlap: 'A dataset that covers several {levels} counts in each of them.',
+    count_by: 'Count by',
+    counted_by: '{entities} by {aspect}',
+    counted_reading: 'One bar is one {level}: the number of {entities} in it.',
+    counted_overlap: 'A {entity} that covers several {levels} counts in each of them.',
     reference_line: 'The red line is the reference.',
     caveat:
       'A gap between groups is not due to the {level} alone: the groups also differ in other ways, such as season, occupancy and the study that measured them.',
@@ -574,7 +612,17 @@ export default {
       buildings: 'Buildings',
       spaces: 'Spaces',
       datasets: 'Datasets',
+      instruments: 'Instruments',
     },
+    entity_names: {
+      studies: 'study | studies',
+      buildings: 'building | buildings',
+      spaces: 'space | spaces',
+      datasets: 'dataset | datasets',
+      instruments: 'instrument | instruments',
+    },
+    filled_definition:
+      'If a field holds a value, it is filled in. An empty field and the value "unknown" do not count.',
     level_names: {
       country: 'country | countries',
       city: 'city | cities',
@@ -586,6 +634,8 @@ export default {
       ventilation: 'ventilation status | ventilation statuses',
       ventilation_type: 'ventilation type | ventilation types',
       space_type: 'space type | space types',
+      time_resolution: 'time resolution | time resolutions',
+      study_duration: 'study duration | study durations',
       parameter: 'pollutant | pollutants',
     },
     reference_menu: {
@@ -610,10 +660,24 @@ export default {
     drill_back: 'Back to {level}',
     hint_drill: 'Click a bar to drill down',
     hint_open: 'Click a bar to open it',
+    hint_details: 'Click a bar to see its details',
     hint_filter: 'Click a bar to filter by it',
+    /** the panel that a click on a bar of the last level opens, before the datasets */
+    details: {
+      note: 'The counts follow the filters and the levels above. Each parameter shows the unit of its stored readings.',
+      period: 'Period',
+      parameters: 'Parameters (unit)',
+      countries: 'Main countries',
+      range: '{from} to {to}',
+      no_period: 'No readings',
+      none: 'None',
+      more: '{list} and {count} more',
+      open: 'Open the datasets',
+      open_study: 'Open the study and its datasets',
+      error: 'Could not load the details',
+    },
     parameters: 'Parameters',
     records: 'Records',
-    of_datasets: 'Of datasets',
   },
   figure_image: {
     download: 'Download image',
@@ -682,11 +746,7 @@ export default {
     since_year: 'Since {year}',
     until_year: 'Until {year}',
     peak_month: 'peak {month} {lift}',
-    measurement_period: 'Measurement period',
-    measurement_period_hint: 'Cumulative number of datasets containing the selected pollutant, by year of their first measurement.',
-    datasets: 'Datasets',
     year_span: '{count}-year span',
-    added_in_year: '+{count} added',
     descriptive_stats: 'Descriptive statistics',
     descriptive_stats_hint: 'Distribution of daily means of a pollutant per context: observed range, 5th/25th/50th/75th/95th percentiles and mean. Click a row to drill down.',
     pollutant: 'Pollutant',

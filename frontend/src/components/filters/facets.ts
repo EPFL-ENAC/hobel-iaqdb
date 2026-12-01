@@ -41,3 +41,8 @@ export function withNotReported(
 export function sentence(text: string): string {
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
+
+/** "Space use · filled in for 79 of 120 spaces", or the heading alone until the count loads. */
+export function withCaption(heading: string, caption: string): string {
+  return caption ? `${heading} · ${caption}` : heading;
+}

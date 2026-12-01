@@ -5,58 +5,79 @@
       :title="t('explore_chapters.collection.title')"
       :lead="t('explore_chapters.collection.lead')"
     >
+      <!-- the building types rank with the first two: as wide as they are -->
       <FigureGrid>
         <MetadataFigure
           v-if="exploreStore.schema"
-          :eyebrow="t('explore_figures.datasets_by_country.eyebrow')"
-          :title="t('explore_figures.datasets_by_country.title')"
-          entity="datasets"
+          :aspect="t('explore_figures.by_country.aspect')"
+          :title="t('explore_figures.by_country.title')"
           :path="['country', 'city', 'study']"
         />
-        <CoverageFigure
+        <CoverageFigure v-if="exploreStore.schema" :path="['country', 'city', 'study']" />
+        <MetadataFigure
           v-if="exploreStore.schema"
-          :eyebrow="t('explore_figures.records_by_pollutant.eyebrow')"
-          :title="t('explore_figures.records_by_pollutant.title')"
+          :aspect="t('explore_figures.by_building_type.aspect')"
+          :title="t('explore_figures.by_building_type.title')"
+          :path="['building_type', 'country', 'city', 'study']"
+        />
+        <PeriodFigure
+          :eyebrow="t('explore_figures.measurement_period.eyebrow')"
+          :title="t('explore_figures.measurement_period.title')"
         />
       </FigureGrid>
       <FigureGrid :columns="3">
         <MetadataFigure
           v-if="exploreStore.schema"
-          :eyebrow="t('explore_figures.datasets_by_building_type.eyebrow')"
-          :title="t('explore_figures.datasets_by_building_type.title')"
-          entity="datasets"
-          :path="['building_type', 'country', 'city', 'study']"
-          layout="stacked"
-          :limit="4"
-        />
-        <MetadataFigure
-          v-if="exploreStore.schema"
-          :eyebrow="t('explore_figures.datasets_by_climate_zone.eyebrow')"
-          :title="t('explore_figures.datasets_by_climate_zone.title')"
-          entity="datasets"
+          :aspect="t('explore_figures.by_climate_zone.aspect')"
+          :title="t('explore_figures.by_climate_zone.title')"
           :path="['climate_group', 'climate_zone', 'country', 'city', 'study']"
           layout="stacked"
           :limit="4"
         />
         <MetadataFigure
           v-if="exploreStore.schema"
-          :eyebrow="t('explore_figures.datasets_by_ventilation.eyebrow')"
-          :title="t('explore_figures.datasets_by_ventilation.title')"
-          entity="datasets"
+          :aspect="t('explore_figures.by_ventilation.aspect')"
+          :title="t('explore_figures.by_ventilation.title')"
           :path="['ventilation', 'ventilation_type', 'space_type', 'study']"
           layout="stacked"
           :limit="4"
-        />
-      </FigureGrid>
-      <FigureGrid>
-        <PeriodFigure
-          :eyebrow="t('explore_figures.measurement_period.eyebrow')"
-          :title="t('explore_figures.measurement_period.title')"
         />
         <MonthlyFigure
           v-if="exploreStore.schema"
           :eyebrow="t('explore_figures.records_by_month.eyebrow')"
           :title="t('explore_figures.records_by_month.title')"
+        />
+      </FigureGrid>
+      <!-- the bands keep their order: every band and "Unknown" fit under the limit -->
+      <FigureGrid :columns="3">
+        <MetadataFigure
+          v-if="exploreStore.schema"
+          :aspect="t('explore_figures.by_space_type.aspect')"
+          :title="t('explore_figures.by_space_type.title')"
+          :definition="t('explore_figures.by_space_type.definition')"
+          entity="spaces"
+          :path="['space_type', 'country', 'city', 'study']"
+          layout="stacked"
+          :limit="6"
+        />
+        <MetadataFigure
+          v-if="exploreStore.schema"
+          :aspect="t('explore_figures.by_time_resolution.aspect')"
+          :title="t('explore_figures.by_time_resolution.title')"
+          :definition="t('explore_figures.by_time_resolution.definition')"
+          :path="['time_resolution', 'parameter', 'study']"
+          layout="stacked"
+          :limit="7"
+        />
+        <MetadataFigure
+          v-if="exploreStore.schema"
+          :aspect="t('explore_figures.by_study_duration.aspect')"
+          :title="t('explore_figures.by_study_duration.title')"
+          :definition="t('explore_figures.by_study_duration.definition')"
+          entity="studies"
+          :path="['study_duration', 'study']"
+          layout="stacked"
+          :limit="6"
         />
       </FigureGrid>
     </ExploreChapter>

@@ -1,25 +1,22 @@
 <template>
   <div class="filter-section" style="--columns: 3">
     <div v-for="group in groups" :key="group.field">
-      <div class="filter-section__heading">
-        {{ group.heading }}<template v-if="group.filled !== null"> · {{ t('filter_dialog.filled', { share: formatShare(group.filled) }) }}</template>
-      </div>
+      <div class="filter-section__heading" :title="t('explore_figures.filled_definition')">{{ group.heading }}</div>
       <FacetChips v-model="draft[group.field]" :options="group.options" />
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
-/** Who uses the buildings and what surrounds them, with how often it is reported. */
+/** Who uses the buildings and what surrounds them, with how many buildings report it. */
 import FacetChips from '@/components/filters/FacetChips.vue';
-import { notReported, toOptions } from '@/components/filters/facets';
+import { notReported, toOptions, withCaption } from '@/components/filters/facets';
 import { keyLabel } from '@/components/plots/charts';
 import { FILTER_DRAFT } from '@/composables/useFilterDraft';
-import { useChartFormat } from '@/composables/useChartFormat';
 import { useFacetCounts } from '@/composables/useFacetCounts';
+import { useFilledCount } from '@/composables/useFilledCount';
 
 const { t } = useI18n();
-const { formatShare } = useChartFormat();
 const draft = inject(FILTER_DRAFT)!;
 
 const DESCRIPTORS = [
@@ -28,7 +25,12 @@ const DESCRIPTORS = [
   { field: 'socioeconomic_status', dimension: 'socioeconomic_status', heading: 'filter_dialog.socioeconomic_status' },
 ] as const;
 
-const facets = DESCRIPTORS.map((d) => ({ ...d, counts: useFacetCounts(draft, { by: [d.dimension], own: [d.field] }) }));
+// the building columns have the names of the dimensions
+const facets = DESCRIPTORS.map((d) => ({
+  ...d,
+  counts: useFacetCounts(draft, { by: [d.dimension], own: [d.field] }),
+  filled: useFilledCount(draft, { entity: 'buildings', field: d.dimension, own: [d.field] }),
+}));
 
 const groups = computed(() =>
   facets.map((facet) => {
@@ -37,8 +39,7 @@ const groups = computed(() =>
     const unknown = notReported(counts, t('filter_dialog.not_reported'));
     return {
       field: facet.field,
-      heading: t(facet.heading),
-      filled: facet.counts.filled.value,
+      heading: withCaption(t(facet.heading), facet.filled.caption.value),
       options: unknown ? [...options, unknown] : options,
     };
   }),

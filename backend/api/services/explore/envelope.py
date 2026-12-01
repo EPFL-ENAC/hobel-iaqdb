@@ -30,8 +30,8 @@ def key_text(value) -> str | None:
 
 
 def order_buckets(buckets: list[Bucket], specs: list[DimensionSpec]) -> list[Bucket]:
-    """Time dimensions ascending, category dimensions by n descending then
-    key; nulls last. Same input, same order."""
+    """Time dimensions ascending, bands by their key as a number, category
+    dimensions by n descending then key; nulls last. Same input, same order."""
 
     def sort_key(bucket: Bucket):
         parts = []
@@ -39,6 +39,8 @@ def order_buckets(buckets: list[Bucket], specs: list[DimensionSpec]) -> list[Buc
             key = bucket.key[i]
             if spec.kind == "time":
                 parts.append((key is None, key or ""))
+            elif spec.ordered:
+                parts.append((key is None, float(key or 0)))
             else:
                 parts.append((key is None, -bucket.n, key or ""))
         return parts

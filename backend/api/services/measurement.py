@@ -42,6 +42,15 @@ from sqlmodel import col, delete, select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 BATCH_SIZE = 50_000
+# The time a reading covers: the period of a sample with an end time, else the
+# time to the next reading of its series. Read from `measurement` alone.
+SPAN_SQL = """coalesce(end_ts - start_ts, lead(ts) OVER (
+    PARTITION BY space_id, instrument_id, parameter ORDER BY ts) - ts)"""
+# The time step of a dataset and parameter, in seconds: the median span of
+# the subquery `m`, zero spans (repeated timestamps) left out.
+TIME_STEP_SQL = """ceil(extract(epoch FROM
+    percentile_disc(0.5) WITHIN GROUP (ORDER BY m.span)
+    FILTER (WHERE m.span > interval '0')))::int"""
 # every file has these
 REQUIRED_COLUMNS = (
     "data_type",
@@ -542,19 +551,25 @@ class MeasurementService:
                 await pg.copy_records_to_table(table, records=batch, columns=columns)
 
     async def _summarize(self, dataset_id: int, missing: dict[str, int]) -> None:
-        """Derive `dataset_parameter` from the loaded rows, in one statement."""
+        """Derive `dataset_parameter` from the loaded rows, in one statement,
+        with the time step of SPAN_SQL and TIME_STEP_SQL."""
         async with AsyncSession(self.engine) as session:
             await session.exec(
                 text(
-                    """
+                    f"""
                     INSERT INTO dataset_parameter
                         (dataset_id, parameter, unit, n_records, n_missing,
-                         first_at, last_at, n_buildings, n_spaces)
+                         first_at, last_at, n_buildings, n_spaces, time_step)
                     SELECT m.dataset_id, m.parameter, p.unit, count(*), 0,
                            min(m.ts), max(m.ts),
-                           count(DISTINCT m.building_id), count(DISTINCT m.space_id)
-                    FROM measurement m JOIN parameter p ON p.slug = m.parameter
-                    WHERE m.dataset_id = :id
+                           count(DISTINCT m.building_id), count(DISTINCT m.space_id),
+                           {TIME_STEP_SQL}
+                    FROM (
+                        SELECT dataset_id, parameter, ts, building_id, space_id,
+                               {SPAN_SQL} AS span
+                        FROM measurement
+                        WHERE dataset_id = :id
+                    ) m JOIN parameter p ON p.slug = m.parameter
                     GROUP BY m.dataset_id, m.parameter, p.unit
                     """
                 ).bindparams(id=dataset_id)
@@ -566,6 +581,42 @@ class MeasurementService:
                         " WHERE dataset_id = :id AND parameter = :slug"
                     ).bindparams(n=n, id=dataset_id, slug=slug)
                 )
+            await session.commit()
+
+    async def datasets_without_time_step(self) -> list[int]:
+        """The datasets with a `dataset_parameter` row and no time step: those
+        loaded before the column existed, and those without the readings to
+        compute one (a single reading, or none in `measurement`)."""
+        async with AsyncSession(self.engine) as session:
+            rows = await session.exec(
+                text(
+                    "SELECT DISTINCT dataset_id FROM dataset_parameter"
+                    " WHERE time_step IS NULL ORDER BY 1"
+                )
+            )
+            return list(rows.scalars())
+
+    async def fill_time_steps(self, dataset_id: int) -> None:
+        """Set the time steps of a dataset from its readings, as `_summarize`
+        does at data upload, in one transaction (scripts/fill_time_steps.py)."""
+        async with AsyncSession(self.engine) as session:
+            await session.exec(
+                text(
+                    f"""
+                    UPDATE dataset_parameter dp SET time_step = s.time_step
+                    FROM (
+                        SELECT m.parameter, {TIME_STEP_SQL} AS time_step
+                        FROM (
+                            SELECT parameter, {SPAN_SQL} AS span
+                            FROM measurement
+                            WHERE dataset_id = :id
+                        ) m
+                        GROUP BY m.parameter
+                    ) s
+                    WHERE dp.dataset_id = :id AND dp.parameter = s.parameter
+                    """
+                ).bindparams(id=dataset_id)
+            )
             await session.commit()
 
     async def _finish(

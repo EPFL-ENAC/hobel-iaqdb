@@ -230,7 +230,7 @@ export interface UploadResult {
 
 // ---- Explore charts API (/stats/*), mirrors backend api/models/explore.py
 
-export type ExploreEntity = 'studies' | 'buildings' | 'spaces' | 'datasets';
+export type ExploreEntity = 'studies' | 'buildings' | 'spaces' | 'datasets' | 'instruments';
 /** `space`: one mean per (dataset, space) over the period, for long-term references */
 export type ExploreGrain = 'day' | 'hour' | 'raw' | 'space';
 export type ExploreSource = 'metadata' | 'measurements' | 'relationships';

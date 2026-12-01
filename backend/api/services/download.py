@@ -33,7 +33,12 @@ from api.models.explore import ExploreQuery
 from api.models.measurement import DatasetParameter, Parameter
 from api.services.explore.envelope import check_parameters
 from api.services.explore.facts import Fact
-from api.services.explore.filters import apply_criteria, criteria_of, parse_filter
+from api.services.explore.filters import (
+    apply_criteria,
+    apply_dataset_criteria,
+    criteria_of,
+    parse_filter,
+)
 from api.services.s3 import s3_client
 from fastapi import HTTPException
 from sqlalchemy import func, or_, text
@@ -165,7 +170,7 @@ def datasets_statement(selection: DownloadSelection):
         statement = statement.where(col(dp.first_at) < selection.to)
     criteria = criteria_of(filter)
     if "dataset" in criteria:
-        statement = apply_criteria(statement, Dataset, criteria["dataset"])
+        statement = apply_dataset_criteria(statement, criteria["dataset"])
     if "study" in criteria:
         statement = apply_criteria(statement, Study, criteria["study"])
     return statement

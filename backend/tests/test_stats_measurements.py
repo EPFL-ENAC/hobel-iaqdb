@@ -354,6 +354,33 @@ async def test_raw_cap_and_unknown_parameter(
     assert response.status_code == 422
 
 
+async def test_raw_cap_reads_the_time_resolution(
+    client, session, clean_db, tmp_path, monkeypatch
+):
+    """Regression: the raw cap refused `$dataset.time_resolution` as an
+    unknown field of Dataset. It counts the readings of the band only."""
+    fx = await loaded_fixture(session, clean_db, tmp_path)
+    # D1 reads co2 and air_temperature every 10 minutes, D2 pm2_5 every hour
+    ten_minutes = {
+        slug: sum(len(p) for p in series_of(fx, slug))
+        for slug in ("co2", "air_temperature")
+    }
+    monkeypatch.setattr("api.services.explore.facts.RAW_CAP", sum(ten_minutes.values()))
+
+    async def count(filter: dict | None = None):
+        params = {"agg": "count", "by": "parameter", "grain": "raw"}
+        if filter is not None:
+            params["filter"] = json.dumps({"$dataset": filter})
+        return await client.get("/stats/measurements", params=params)
+
+    response = await count()
+    assert response.status_code == 422 and "above the cap" in response.text
+    response = await count({"time_resolution": "300"})
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert {b["key"][0]: b["n_records"] for b in body["buckets"]} == ten_minutes
+
+
 async def test_query_plans_use_the_parameter_time_index(session, clean_db, tmp_path):
     await loaded_fixture(session, clean_db, tmp_path)
     from sqlalchemy import text

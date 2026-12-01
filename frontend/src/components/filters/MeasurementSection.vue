@@ -15,12 +15,16 @@
       <FacetChips v-model="draft.study_ids" :options="matchingStudies" :limit="studySearch ? Infinity : 5" />
     </div>
     <div>
-      <div class="filter-section__heading">{{ heading('filter_dialog.instrument_grade', grades.filled.value) }}</div>
+      <div class="filter-section__heading" :title="t('explore_figures.filled_definition')">
+        {{ withCaption(t('filter_dialog.instrument_grade'), gradesFilled.caption.value) }}
+      </div>
       <FacetChips v-model="draft.instrument_grades" :options="gradeOptions" />
       <p class="filter-section__note">{{ t('filter_dialog.instrument_note') }}</p>
     </div>
     <div>
-      <div class="filter-section__heading">{{ heading('filter_dialog.placement', placements.filled.value) }}</div>
+      <div class="filter-section__heading" :title="t('explore_figures.filled_definition')">
+        {{ withCaption(t('filter_dialog.placement'), placementsFilled.caption.value) }}
+      </div>
       <FacetList
         v-model="draft.placements"
         :options="placementOptions"
@@ -36,26 +40,26 @@
 /** How it was measured: the study, the grade of the instruments and where they sampled. */
 import FacetChips from '@/components/filters/FacetChips.vue';
 import FacetList from '@/components/filters/FacetList.vue';
-import { sentence, toOptions, withNotReported } from '@/components/filters/facets';
+import { sentence, toOptions, withCaption, withNotReported } from '@/components/filters/facets';
 import { keyLabel } from '@/components/plots/charts';
 import { FILTER_DRAFT } from '@/composables/useFilterDraft';
-import { useChartFormat } from '@/composables/useChartFormat';
 import { useFacetCounts } from '@/composables/useFacetCounts';
+import { useFilledCount } from '@/composables/useFilledCount';
 
 const { t } = useI18n();
-const { formatShare } = useChartFormat();
 const draft = inject(FILTER_DRAFT)!;
 
 const studies = useFacetCounts(draft, { by: ['study'], own: ['study_ids'] });
 const grades = useFacetCounts(draft, { by: ['instrument_grade'], own: ['instrument_grades'] });
 const placements = useFacetCounts(draft, { by: ['placement'], own: ['placements'] });
+const gradesFilled = useFilledCount(draft, {
+  entity: 'instruments',
+  field: 'equipment_grade_rating',
+  own: ['instrument_grades'],
+});
+const placementsFilled = useFilledCount(draft, { entity: 'instruments', field: 'placement', own: ['placements'] });
 
 const studySearch = ref<string | null>('');
-
-/** "Instrument grade · 88 % filled" */
-function heading(key: string, filled: number | null): string {
-  return filled === null ? t(key) : `${t(key)} · ${t('filter_dialog.filled', { share: formatShare(filled) })}`;
-}
 
 const notReportedLabel = computed(() => t('filter_dialog.not_reported'));
 
