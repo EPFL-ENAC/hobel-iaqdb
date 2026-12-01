@@ -1,6 +1,7 @@
 <template>
   <q-btn
     outline
+    no-caps
     size="sm"
     padding="xs sm"
     :icon="outlinedFileDownload"
@@ -9,6 +10,10 @@
     :loading="!!dataExport?.loading"
     :aria-label="tooltip"
   >
+    <template v-if="dataExport">
+      <span class="q-ml-xs text-caption">{{ t('figure_image.image_and_data') }}</span>
+      <q-icon name="arrow_drop_down" size="16px" />
+    </template>
     <q-tooltip>{{ tooltip }}</q-tooltip>
     <q-menu auto-close anchor="bottom right" self="top right">
       <q-list dense class="image-menu__list">
