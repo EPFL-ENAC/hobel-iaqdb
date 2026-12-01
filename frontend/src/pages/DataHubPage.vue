@@ -21,7 +21,6 @@
         <maplibre-map
           v-show="mapStore.showMap"
           position
-          geocoder
           :zoom="2"
           :max-zoom="8"
           @map:loaded="onMapLoaded"
@@ -41,6 +40,7 @@ import StudyList from '@/components/StudyList.vue';
 import { exploreFilter, exploreRange } from '@/api/explore';
 import { useExploreRequest } from '@/composables/useExploreQuery';
 import { notifyError } from '@/utils/notify';
+import { createMapSearch } from '@/utils/map-search';
 import type { Map } from 'maplibre-gl';
 
 const tab = ref('map');
@@ -89,6 +89,11 @@ watch(
 );
 
 function onMapLoaded(map: Map) {
+  // a study it finds also opens its details, a city or a country only moves the map
+  const search = createMapSearch(mapStore.shownBuildings, (hit) => {
+    if (hit.studyId) mapStore.openStudy(hit.studyId);
+  });
+  map.addControl(search, 'top-left');
   void mapStore.initLayers(map).then(filterMap);
 }
 

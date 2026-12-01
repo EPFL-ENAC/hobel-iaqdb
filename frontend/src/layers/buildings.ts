@@ -224,6 +224,11 @@ export class BuildingsLayerManager extends LayerManager {
     return divContainer;
   }
 
+  /** The building features the map shows now: all of them, less the ones the filters remove. */
+  shownFeatures(): Feature[] {
+    return (this.filteredData ?? this.buildingsData)?.features ?? [];
+  }
+
   filter(map: Map, keep: FeatureFilter): void {
     if (!this.buildingsData) return;
 

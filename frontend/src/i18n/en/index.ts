@@ -5,6 +5,12 @@ export default {
     'climate-zones': 'Climate zones',
     'show_climate-zones': 'Show climate zones',
   },
+  map_search: {
+    placeholder: 'Study, city or country',
+    study: 'Study',
+    city: 'City',
+    country: 'Country',
+  },
   user: {
     welcome: 'Welcome, {name}.',
     welcome_admin: 'Welcome, {name}. You are an administrator user.',

@@ -15,8 +15,9 @@ export const useMapStore = defineStore('map', () => {
   const map = ref<Map>();
   const showMap = ref(true);
 
+  const buildingsLayer = new BuildingsLayerManager(onStudySelected);
   const layerManagers = [
-    new BuildingsLayerManager(onStudySelected),
+    buildingsLayer,
     new ClimateZonesLayerManager(),
   ];
 
@@ -29,8 +30,21 @@ export const useMapStore = defineStore('map', () => {
     if (catalogStore.showStudyDetails && catalogStore.study?.identifier === id) {
       catalogStore.showStudyDetails = false;
     } else {
-      void catalogStore.loadStudy(id).then(() => catalogStore.showStudyDetails = true);
+      openStudy(id);
     }
+  }
+
+  /**
+   * Show the details of a study.
+   * @param id the study identifier
+   */
+  function openStudy(id: string) {
+    void catalogStore.loadStudy(id).then(() => catalogStore.showStudyDetails = true);
+  }
+
+  /** The building features the map shows now, after the filters. */
+  function shownBuildings() {
+    return buildingsLayer.shownFeatures();
   }
 
   /**
@@ -107,5 +121,7 @@ export const useMapStore = defineStore('map', () => {
     initLayers,
     getLayerManager,
     findLayer,
+    openStudy,
+    shownBuildings,
   };
 });
