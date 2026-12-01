@@ -160,8 +160,8 @@ async function download(format: (typeof FORMATS)[number]): Promise<void> {
 </script>
 
 <style scoped lang="scss">
-// at the right end of the eyebrow's line, or under the card's dropdowns; its
-// corners as round as theirs
+// at the right end of the eyebrow's line, the card's top right; its corners as
+// round as the dropdowns'
 .image-menu {
   flex: none;
   margin-left: auto;

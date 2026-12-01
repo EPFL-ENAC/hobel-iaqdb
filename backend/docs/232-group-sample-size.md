@@ -49,7 +49,7 @@ The counts come from the rows of the statistics, so they agree with them. `count
 | `day` | 76 ms | 88 ms |
 | `hour` | 0.72 s | 0.90 s |
 
-A separate count query on `measurement_day` takes 66 ms at every grain, which is less at `hour`. But at `grain=raw` with a `qualifier`, its datasets differ from those of the statistics. The other aggregations do not get the counts: `count` feeds the menus, which need no sample size.
+A separate count query on `measurement_day` takes 66 ms at every grain, which is less at `hour`. But at `grain=raw` with a `qualifier`, its datasets differ from those of the statistics. The `count` buckets do not get the counts: they feed the menus, which need no sample size. The `exceedance` buckets got the counts later, with `n_buildings`, for the exceedance chart (`232-exceedance-by-segment.md`).
 
 On the dev database, for PM2.5, a minimum of 3 spaces hides 5 of 24 countries and about 35 cities, and no building type.
 
@@ -64,4 +64,4 @@ On the dev database, for PM2.5, a minimum of 3 spaces hides 5 of 24 countries an
 
 ## Tests
 
-`tests/test_stats_measurements.py` checks `n_datasets`, `n_spaces`, `enough` and `meta.min_spaces` at every grain. It also checks a group of one space and the cutoff with a patched minimum. The `count` and `exceedance` buckets must have no counts.
+`tests/test_stats_measurements.py` checks `n_datasets`, `n_spaces`, `enough` and `meta.min_spaces` at every grain. It also checks a group of one space and the cutoff with a patched minimum. The `count` buckets must have no counts.

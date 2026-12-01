@@ -1,7 +1,7 @@
 <template>
   <article class="chart-card" :class="{ 'chart-card--split': $slots.panel }">
-    <!-- a card without dropdowns: its first line, across the whole card, ends with the download -->
-    <div v-if="!underMenus()" class="chart-card__top">
+    <!-- the first line, across the whole card, ends with the download: at the card's top right -->
+    <div class="chart-card__top">
       <div class="chart-card__eyebrow">{{ eyebrow }}</div>
       <ImageMenu :eyebrow="eyebrow" :title="title" :note="note" :parts="parts" :image="image" :data-export="dataExport" />
     </div>
@@ -33,7 +33,7 @@
           />
         </div>
       </header>
-      <!-- what the figure plots, said as a sentence of menus under the title -->
+      <!-- the menus that pick what the figure plots, e.g. its pollutant: under the text, on every card -->
       <div v-if="$slots.controls" class="chart-card__controls">
         <slot name="controls" />
         <!-- the note as a tooltip at the end of the controls: the heading keeps one height -->
@@ -93,8 +93,6 @@ interface Props {
   footerBlank?: boolean;
   /** what the figure adds to its image, e.g. its ECharts chart or its legend */
   image?: FigureImage;
-  /** the menus at the right of the title hold dropdowns: the download goes under them */
-  dropdowns?: boolean;
   /** the figure shows readings: its footer links to the note on how their time steps are combined */
   timeNote?: boolean;
   /**
@@ -104,45 +102,13 @@ interface Props {
   noteTip?: boolean;
 }
 
-const props = withDefaults(defineProps<Props>(), {
+withDefaults(defineProps<Props>(), {
   note: '',
   footerBlank: false,
   image: () => ({}),
-  dropdowns: true,
   timeNote: false,
   noteTip: false,
 });
-const slots = useSlots();
-
-/** the download under the dropdowns, else at the end of the eyebrow's line */
-function underMenus(): boolean {
-  return !!slots.actions && props.dropdowns;
-}
-
-const header = useTemplateRef<HTMLElement>('header');
-const heading = useTemplateRef<HTMLElement>('heading');
-const side = useTemplateRef<HTMLElement>('side');
-/**
- * the menus wrapped under the title, on a narrow card: the download goes up to
- * the eyebrow's line. A wrap changes the height of the header, so its size is
- * enough to watch. The download in the eyebrow's line only widens the heading:
- * the menus stay wrapped, they cannot flip back and forth.
- */
-const wrapped = ref(false);
-let observer: ResizeObserver | undefined;
-
-onMounted(() => {
-  const [box, start, end] = [header.value, heading.value, side.value];
-  // a card without menus has nothing to wrap
-  if (!box || !start || !end) return;
-  observer = new ResizeObserver(() => {
-    wrapped.value = end.offsetTop > start.offsetTop;
-  });
-  observer.observe(box);
-});
-
-onBeforeUnmount(() => observer?.disconnect());
-
 /** the drawings of the parts the card holds, in the order they set up */
 const parts: Draw[] = [];
 provide(IMAGE_PARTS, {
@@ -175,20 +141,8 @@ provide(DATA_EXPORT, (action) => {
   }
 }
 
-// the heading on the left, the menus on the right; on narrow cards the
-// menus wrap under the title
 .chart-card__header {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 16px 32px;
   margin-bottom: 40px;
-}
-
-// alone on its line, the heading takes the card's width: the download ends the eyebrow's line
-.chart-card__heading {
-  flex-grow: 1;
 }
 
 .chart-card__controls {
@@ -199,29 +153,6 @@ provide(DATA_EXPORT, (action) => {
   margin: -16px 0 32px;
   font-size: 0.9375rem;
   color: $grey-7;
-}
-
-.chart-card__side {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 16px;
-
-  @media (max-width: $breakpoint-xs-max) {
-    width: 100%;
-  }
-}
-
-.chart-card__actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 16px;
-
-  // under the title on a phone: the menus take the card's width
-  @media (max-width: $breakpoint-xs-max) {
-    width: 100%;
-  }
 }
 
 .chart-card__lead {

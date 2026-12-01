@@ -1,8 +1,8 @@
 ---
 status: accepted
 issue: 232
-last_updated: 2026-11-30
-summary: Two new dimensions, hemisphere and season. The monthly pattern chart gets an "All years" view, a season grouping and a split by climate group or hemisphere. It gives the datasets behind each point and notes the lines that mix climates or hemispheres.
+last_updated: 2026-12-01
+summary: Two new dimensions, hemisphere and season. The monthly pattern chart gets an "All years" view, a season grouping and an optional split by climate group or hemisphere. It gives the datasets behind each point and notes the lines that mix climates or hemispheres.
 ---
 
 # Monthly pattern by climate and hemisphere
@@ -46,16 +46,16 @@ The chart gets two more menus. The menus are now these:
 
 | Menu | Choices | Default |
 | --- | --- | --- |
-| Pollutant | the pollutants with a reference | as before |
-| Year | "All years", then each year with data | "All years" |
+| Pollutant | the pollutants with a reference, measured in 3 spaces or more | as before |
+| Year | "All years", then each year with 3 spaces or more | "All years" |
 | Group by | months, seasons | months |
-| Split by | climate group, hemisphere, none | climate group |
+| Split by | none, climate group, hemisphere | none |
 
 "All years" groups the days by `month_of_year` or by `season`, over the whole period of the filters. A single year groups them by `month` or by `season`. A click on a month of a single year shows its days, as before. The other views have no drill.
 
 "All years" is the default because a single year shows only the datasets of that year. The busiest year of CO2 holds less than half of the datasets.
 
-Climate group is the default split because of R8. The season grouping aligns the two hemispheres, so a hemisphere split is a choice and not the default.
+The chart starts with one line, with no split. The reader picks the split by climate group for R8, or by hemisphere. The first version split by climate group by default. The team found one line easier to read first.
 
 Each line is one group of the split, with one color per key. The unknown group is grey. With one line, the chart keeps the middle-half band. With more than one line, it shows the medians only. The share bars under the lines stand side by side, one per line.
 
@@ -64,6 +64,16 @@ The tooltip gives, for each line, the median, the middle half, the datasets and 
 ### Small samples
 
 A point with fewer than 3 spaces is not shown. The chart uses the `enough` flag of the stats buckets (`232-group-sample-size.md`). The note tells how many points are hidden. A line without a point left is not shown.
+
+The menus leave out the choices with no point to show:
+
+- A `stats` request by `parameter` at `day` grain gives the spaces of each pollutant under the filters. The pollutant menu offers only the pollutants with `enough` true.
+- The year request is now `stats` by `year`, not `count`. The year menu offers only the years with `enough` true.
+- If the filters leave no pollutant with a reference and enough spaces, the chart says so in place of the lines. The message is "Under these filters, no pollutant with a reference is measured in 3 spaces or more."
+
+A test by season or by month offers the same pollutants on the dev data, but it costs more. On the dev data of 2026-12-01, 12 of the 38 pollutants with a reference have enough spaces. The request for all pollutants takes 0.3 s. The year request takes 10 to 64 ms, against 8 to 33 ms for the count. The dev data has years up to 2093, from wrong dates. These years have too few spaces, so the year menu no longer offers them.
+
+A view can still have no point left, for example a split by climate group where each group has fewer than 3 spaces. Then the chart shows the count of hidden points in place of the lines, as before.
 
 ### Mixed lines
 

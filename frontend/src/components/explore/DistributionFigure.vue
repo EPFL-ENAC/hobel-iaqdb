@@ -1,6 +1,6 @@
 <template>
   <ChartCard :eyebrow="eyebrowText" :title="title" :note="note" :image="image" time-note>
-    <template #actions>
+    <template #controls>
       <FigureMenu
         v-if="parameterOptions.length > 1"
         :label="t('explore_figures.distribution.pollutant')"

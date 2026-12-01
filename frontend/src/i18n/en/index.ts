@@ -531,9 +531,34 @@ export default {
       reading:
         'One row is one {level}: the spread of {means}. Box: the middle half. Whiskers: the 5th to 95th percentile. Tick: the median.',
     },
+    /** the share of periods above the reference per group of four building segments (#232) */
+    exceedance: {
+      eyebrow: 'Exceedance by building segment',
+      title: 'Where levels exceed the reference most',
+      pollutant: 'Pollutant',
+      segment: 'Segment',
+      segments: {
+        building_type: 'Building type',
+        construction_decade: 'Construction period',
+        ventilation_type: 'Ventilation type',
+        climate_group: 'Climate group',
+      },
+      above: { hour: 'Hours above', day: 'Days above', space: 'Spaces above' },
+      decade: '{year}s',
+      all: 'All',
+      all_hint: 'All the data under the filters, unknown groups included',
+      tip: '{share} of {count} {periods} above {value}',
+      unknown: 'No {segment} for {share} of the {periods}',
+      none: 'Under these filters, no group has {min} spaces or more for a pollutant with a reference.',
+      reading:
+        'One bar is one group: the share of all its {periods} above the reference, worst first. The first bar, in dark, is all the data under the filters.',
+      hidden:
+        'Not shown, with fewer than {min} spaces: {groups}. | Not shown, each with fewer than {min} spaces: {groups}.',
+    },
     pattern: {
       eyebrow: 'Monthly pattern',
       title: 'How levels move through the year',
+      none: 'Under these filters, no pollutant with a reference is measured in {min} spaces or more.',
       pollutant: 'Pollutant',
       year: 'Year',
       all_years: 'All years',
@@ -715,6 +740,7 @@ export default {
       climate_group: 'climate group | climate groups',
       climate_zone: 'climate zone | climate zones',
       building_type: 'building type | building types',
+      construction_decade: 'construction period | construction periods',
       ventilation: 'ventilation status | ventilation statuses',
       ventilation_type: 'ventilation type | ventilation types',
       space_type: 'space type | space types',

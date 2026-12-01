@@ -57,37 +57,42 @@ async def test_stats_by_country_at_each_grain(client, session, clean_db, tmp_pat
             )
 
 
-async def test_stats_give_the_sample_of_each_group(
+async def test_groups_give_their_sample(
     client, session, clean_db, tmp_path, monkeypatch
 ):
-    """#232: the datasets and spaces behind each group, and whether the
-    spaces reach the minimum. CO2 is in S1 and S2 of D1, PM2.5 in S3 of D2."""
+    """#232: the datasets, buildings and spaces behind each group of the stats
+    and the exceedance, and whether the spaces reach the minimum. CO2 is in
+    S1 and S2 of D1 in B1, PM2.5 in S3 of D2 in B2."""
     await loaded_fixture(session, clean_db, tmp_path)
 
-    async def stats(**params) -> dict:
+    async def get(agg: str = "stats", **params) -> dict:
+        threshold = {"threshold": 600} if agg == "exceedance" else {}
         response = await client.get(
-            "/stats/measurements", params={"agg": "stats", **params}
+            "/stats/measurements", params={"agg": agg, **threshold, **params}
         )
         assert response.status_code == 200, response.text
         return response.json()
 
-    for grain in ("day", "hour", "raw", "space"):
-        body = await stats(by="country", parameters="co2", grain=grain)
-        assert body["meta"]["min_spaces"] == 3
-        bucket = body["buckets"][0]
-        sample = (bucket["n_datasets"], bucket["n_spaces"], bucket["enough"])
-        assert sample == (1, 2, False), grain
-    bucket = (await stats(parameters="co2,pm2_5"))["buckets"][0]
-    assert (bucket["n_datasets"], bucket["n_spaces"], bucket["enough"]) == (2, 3, True)
+    def sample(bucket: dict) -> tuple:
+        names = ("n_datasets", "n_buildings", "n_spaces", "enough")
+        return tuple(bucket[name] for name in names)
+
+    for agg in ("stats", "exceedance"):
+        for grain in ("day", "hour", "raw", "space"):
+            body = await get(agg, by="country", parameters="co2", grain=grain)
+            assert body["meta"]["min_spaces"] == 3
+            assert sample(body["buckets"][0]) == (1, 1, 2, False), (agg, grain)
+        bucket = (await get(agg, parameters="co2,pm2_5"))["buckets"][0]
+        assert sample(bucket) == (2, 2, 3, True), agg
     # readings of no known space count in no space
-    body = await stats(by="space_type", parameters="co2")
+    body = await get(by="space_type", parameters="co2")
     assert {b["key"][0]: b["n_spaces"] for b in body["buckets"]} == {
         "office": 1,
         "meeting room": 1,
         None: 0,
     }
     # the filter and the period narrow the sample with the statistics
-    body = await stats(
+    body = await get(
         parameters="co2", filter=json.dumps({"$space": {"type": "office"}})
     )
     assert body["buckets"][0]["n_spaces"] == 1
@@ -95,22 +100,15 @@ async def test_stats_give_the_sample_of_each_group(
     # the cutoff is the constant, and the answer gives it
     cache.clear()
     monkeypatch.setattr("api.services.explore.measurements.MIN_GROUP_SPACES", 2)
-    body = await stats(by="country", parameters="co2")
+    body = await get(by="country", parameters="co2")
     assert body["meta"]["min_spaces"] == 2
     assert body["buckets"][0]["enough"] is True
 
-    # the other aggregations have no sample
-    for params in (
-        {"agg": "count", "by": "country"},
-        {"agg": "exceedance", "by": "country", "threshold": 600},
-    ):
-        response = await client.get(
-            "/stats/measurements", params={**params, "parameters": "co2"}
-        )
-        body = response.json()
-        assert "min_spaces" not in body["meta"]
-        for name in ("n_datasets", "n_spaces", "enough"):
-            assert name not in body["buckets"][0], (params["agg"], name)
+    # a count has no sample
+    body = await get("count", by="country", parameters="co2")
+    assert "min_spaces" not in body["meta"]
+    for name in ("n_datasets", "n_buildings", "n_spaces", "enough"):
+        assert name not in body["buckets"][0], name
 
 
 async def test_hemisphere_and_season(client, session, clean_db, tmp_path):

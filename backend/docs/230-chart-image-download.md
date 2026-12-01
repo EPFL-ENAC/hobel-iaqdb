@@ -1,8 +1,8 @@
 ---
 status: accepted
 issue: 230
-last_updated: 2026-11-26
-summary: Each Explore chart has a download button at the end of its eyebrow line, or under its dropdown menus. It saves the chart as a PNG or SVG file. The footer of the file gives the filters, the units, the reference, the versions, the date and how to cite. The image is drawn again as SVG from the data of the card, with no new package.
+last_updated: 2026-12-01
+summary: Each Explore chart has a download button at the end of its eyebrow line, at the top right of the card. It saves the chart as a PNG or SVG file. The footer of the file gives the filters, the units, the reference, the versions, the date and how to cite. The image is drawn again as SVG from the data of the card, with no new package.
 ---
 
 # 230: Download a chart as an image
@@ -15,7 +15,9 @@ People put Explore charts in reports and slides. Today they take a screenshot. A
 
 ## Decision
 
-Each chart card has a small download button, with an outlined icon, at the right end of its eyebrow line. The eyebrow line is the first line of the card, for example "Relationship · Carbon dioxide × ventilation". If a card has dropdown menus at the right of its title, the button is under these menus, at the right end. The button opens a menu with two items: PNG image and SVG image.
+Each chart card has a small download button, with an outlined icon, at the right end of its eyebrow line. The eyebrow line is the first line of the card, for example "Relationship · Carbon dioxide × ventilation". The button opens a menu with two items: PNG image and SVG image.
+
+Until 2026-12-01, a card with dropdown menus at the right of its title had the button under these menus. Issue #232 moved the menus of every card under its title and its note, and the button to the eyebrow line of every card.
 
 The file is a new drawing, not a copy of the screen. The image is 1000 px wide. From top to bottom, it has these parts:
 

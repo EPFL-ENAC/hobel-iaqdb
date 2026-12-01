@@ -1,13 +1,6 @@
 <template>
-  <ChartCard
-    :eyebrow="eyebrowText"
-    :title="title"
-    :note="note"
-    :image="image"
-    :dropdowns="parameterOptions.length > 1"
-    time-note
-  >
-    <template #actions>
+  <ChartCard :eyebrow="eyebrowText" :title="title" :note="note" :image="image" time-note>
+    <template #controls>
       <FigureMenu
         v-if="parameterOptions.length > 1"
         :label="t('explore_figures.groups.pollutant')"

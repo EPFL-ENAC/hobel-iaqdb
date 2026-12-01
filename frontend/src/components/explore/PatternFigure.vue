@@ -1,6 +1,6 @@
 <template>
   <ChartCard :eyebrow="eyebrowText" :title="title" :note="note" :image="image" time-note>
-    <template #actions>
+    <template #controls>
       <FigureMenu
         v-if="parameterOptions.length > 1"
         :label="t('explore_figures.pattern.pollutant')"
@@ -157,16 +157,29 @@ const { t, locale } = useI18n();
 const { formatValue, formatShare, describeReference, describeSample, describeHidden, withPollutants } =
   useChartFormat();
 const filtersStore = useFiltersStore();
+const exploreStore = useExploreStore();
 
-const parameters = useParameterChoice({ withBenchmark: true });
+/** the spaces of each pollutant: one with fewer than the minimum has no point to show (#232) */
+const sampleRequest = useExploreRequest('measurements');
+/** the pollutants measured in enough spaces; null until known */
+const sampled = computed(() => {
+  const buckets = sampleRequest.result.value?.buckets;
+  return buckets ? new Set(buckets.flatMap((b) => (b.enough && b.key[0] ? [b.key[0]] : []))) : null;
+});
+/** pollutants with a reference were measured, but each in too few spaces */
+const tooSmall = computed(
+  () => !!sampleRequest.result.value?.buckets.some((b) => !!exploreStore.defaultBenchmarkOf(b.key[0] ?? null)),
+);
+
+const parameters = useParameterChoice({ withBenchmark: true, among: sampled });
 const { parameter, parameterOptions, noDataMessage } = parameters;
 /** the pollutant shown, said in the eyebrow: the menu is there only when there is a choice */
 const eyebrowText = computed(() => withPollutants(props.eyebrow, parameter.value ? [parameter.value] : []));
 /** all years by calendar month or season, or one year; null without a pollutant */
 const year = ref<number | 'all' | null>(null);
 const grouping = ref<'month' | 'season'>('month');
-/** by climate group first: not all climates have four seasons (#232) */
-const split = ref<PatternSplit>('climate_group');
+/** one line first: the reader splits it by climate group or hemisphere */
+const split = ref<PatternSplit>('none');
 const view = ref<View>(EMPTY);
 
 const yearsRequest = useExploreRequest('measurements');
@@ -186,19 +199,22 @@ const drilled = computed(() => stack.value.length > 1);
 
 const loading = computed(
   () =>
+    sampleRequest.loading.value ||
     yearsRequest.loading.value ||
     statsRequest.loading.value ||
     exceedanceRequest.loading.value ||
     mixRequest.loading.value,
 );
 /** without its years, the figure cannot offer one to show */
-const error = computed(() => statsRequest.error.value || yearsRequest.error.value);
+const error = computed(() => statsRequest.error.value || yearsRequest.error.value || sampleRequest.error.value);
 /** the points hidden as too small (#232), in one line */
 const hiddenText = computed(() => {
   const count = view.value.hidden;
   return describeHidden(count, t('explore_figures.pattern.point', count), statsRequest.result.value?.meta.min_spaces);
 });
 const emptyMessage = computed(() => {
+  if (!parameter.value && tooSmall.value)
+    return t('explore_figures.pattern.none', { min: sampleRequest.result.value?.meta.min_spaces });
   if (!parameter.value || !benchmark.value || year.value === null) return noDataMessage.value;
   if (statsRequest.empty.value) return noDataMessage.value;
   // every point too small, or none in a period of the level
@@ -210,10 +226,14 @@ const hint = computed(() =>
   current.value?.by === 'month' && view.value.lines.length ? t('explore_figures.hint_drill') : '',
 );
 
+/** the years with enough spaces for the pollutant: a year with fewer has no point to show */
+function yearsOf(result: ExploreResult | null): number[] {
+  return (result?.buckets || []).flatMap((b) => (b.enough && b.key[0] ? [Number(b.key[0].slice(0, 4))] : []));
+}
+
 const yearOptions = computed(() => [
   { value: 'all' as const, label: t('explore_figures.pattern.all_years') },
-  ...(yearsRequest.result.value?.buckets || [])
-    .flatMap((b) => (b.key[0] ? [Number(b.key[0].slice(0, 4))] : []))
+  ...yearsOf(yearsRequest.result.value)
     .sort((a, b) => b - a)
     .map((y) => ({ value: y, label: String(y) })),
 ]);
@@ -221,14 +241,22 @@ const groupingOptions = computed(() =>
   (['month', 'season'] as const).map((value) => ({ value, label: t(`explore_figures.pattern.groupings.${value}`) })),
 );
 const splitOptions = computed(() =>
-  (['climate_group', 'hemisphere', 'none'] as const).map((value) => ({
+  (['none', 'climate_group', 'hemisphere'] as const).map((value) => ({
     value,
     label: t(`explore_figures.pattern.splits.${value}`),
   })),
 );
 
-/** Settle the pollutant, then the year, then load: on mount and when the filters are applied. */
+/** The spaces of each pollutant, then the pollutant, then the year, then load: on mount and when the filters are applied. */
 async function refresh(): Promise<void> {
+  await sampleRequest.load({
+    filter: exploreFilter(),
+    ...exploreRange(),
+    agg: 'stats',
+    by: ['parameter'],
+    grain: 'day',
+    ...(exploreStore.parameters.length ? { parameters: [...exploreStore.parameters] } : {}),
+  });
   await parameters.refresh();
   await reloadYears();
 }
@@ -265,7 +293,7 @@ function onReference(b: ExploreBenchmark): void {
   void rebuild();
 }
 
-/** The years with data for the pollutant: keeps the year if still offered, else all years. */
+/** The years with enough spaces for the pollutant: keeps the year if still offered, else all years. */
 async function reloadYears(): Promise<void> {
   if (!parameter.value) {
     await yearsRequest.load(null);
@@ -275,13 +303,13 @@ async function reloadYears(): Promise<void> {
   const value = await yearsRequest.load({
     filter: exploreFilter(),
     ...exploreRange(),
-    agg: 'count',
+    agg: 'stats',
     by: ['year'],
     parameters: [parameter.value],
     grain: 'day',
   });
   if (!value) return;
-  const years = value.buckets.flatMap((b) => (b.key[0] ? [Number(b.key[0].slice(0, 4))] : []));
+  const years = yearsOf(value);
   if (year.value === null || (year.value !== 'all' && !years.includes(year.value))) year.value = 'all';
   return restart();
 }

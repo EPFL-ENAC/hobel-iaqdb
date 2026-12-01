@@ -185,12 +185,13 @@ class Bucket(BaseModel):
     fit: Fit | None = None
     points: list[tuple[float, float]] | None = None
     sampled: bool | None = None
-    # stats (#232): the datasets behind n
+    # stats and exceedance (#232): the datasets and buildings behind n
     n_datasets: int | None = None
+    n_buildings: int | None = None
     # relationships: the spaces behind n, and whether n and n_spaces reach the
     # minimum sample size for a correlation; below it there is no r and no fit.
-    # stats (#232): the spaces behind n, and whether they reach the minimum
-    # for a group; below it the bucket keeps its numbers
+    # stats and exceedance (#232): the spaces behind n, and whether they reach
+    # the minimum for a group; below it the bucket keeps its numbers
     n_spaces: int | None = None
     enough: bool | None = None
     # relationships (#229): the studies behind n, and the r within each study,
@@ -214,7 +215,7 @@ class Meta(BaseModel):
     n_records: int | None = None
     version: int
     available_parameters: list[str] | None = None
-    # stats (#232): the spaces a bucket needs for `enough`
+    # stats and exceedance (#232): the spaces a bucket needs for `enough`
     min_spaces: int | None = None
 
 
