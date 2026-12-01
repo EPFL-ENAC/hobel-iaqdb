@@ -3,7 +3,7 @@
     <!-- a card without dropdowns: its first line, across the whole card, ends with the download -->
     <div v-if="!underMenus()" class="chart-card__top">
       <div class="chart-card__eyebrow">{{ eyebrow }}</div>
-      <ImageMenu :eyebrow="eyebrow" :title="title" :note="note" :parts="parts" :image="image" />
+      <ImageMenu :eyebrow="eyebrow" :title="title" :note="note" :parts="parts" :image="image" :data-export="dataExport" />
     </div>
     <div class="chart-card__lead">
       <header ref="header" class="chart-card__header">
@@ -12,7 +12,7 @@
                if they wrap under the title, the download ends the eyebrow's line -->
           <div v-if="underMenus()" class="chart-card__top">
             <div class="chart-card__eyebrow">{{ eyebrow }}</div>
-            <ImageMenu v-if="wrapped" :eyebrow="eyebrow" :title="title" :note="note" :parts="parts" :image="image" />
+            <ImageMenu v-if="wrapped" :eyebrow="eyebrow" :title="title" :note="note" :parts="parts" :image="image" :data-export="dataExport" />
           </div>
           <h3 class="chart-card__title">{{ title }}</h3>
           <p v-if="note && !noteTip" class="chart-card__note">{{ note }}</p>
@@ -29,6 +29,7 @@
             :note="note"
             :parts="parts"
             :image="image"
+            :data-export="dataExport"
           />
         </div>
       </header>
@@ -79,7 +80,7 @@
  */
 import ImageMenu from '@/components/explore/ImageMenu.vue';
 import TimeNoteLink from '@/components/explore/TimeNoteLink.vue';
-import { IMAGE_PARTS, type Draw, type FigureImage } from '@/components/explore/figureImage';
+import { DATA_EXPORT, IMAGE_PARTS, type DataExport, type Draw, type FigureImage } from '@/components/explore/figureImage';
 
 interface Props {
   /** what is counted, e.g. "Datasets by country" */
@@ -149,6 +150,12 @@ provide(IMAGE_PARTS, {
     parts.push(draw);
     return () => parts.splice(parts.indexOf(draw), 1);
   },
+});
+
+/** the download of the underlying data a part of the card attaches to the menu, if any */
+const dataExport = ref<DataExport | null>(null);
+provide(DATA_EXPORT, (action) => {
+  dataExport.value = action;
 });
 </script>
 

@@ -681,6 +681,9 @@ export default {
   },
   figure_image: {
     download: 'Download image',
+    download_with_data: 'Download image or data',
+    chart_image: 'Chart image',
+    underlying_data: 'Underlying data',
     png: 'PNG image',
     svg: 'SVG image',
     failed: 'The image could not be made.',
@@ -707,7 +710,9 @@ export default {
     included_datasets: 'Included datasets ({count})',
     excluded_datasets: 'Excluded by embargo ({count})',
     dataset_records: '{count} records',
-    relationship_button: 'Download observations',
+    relationship_item: 'Matched observations (.zip)',
+    relationship_caption: 'CSV + README + metadata',
+    relationship_caption_count: '{count} observations · CSV + README + metadata',
     relationship_too_large:
       'This chart has too many matched observations for a direct download. Request the archive by email below.',
     relationship_title: 'Matched observations: {x} vs {y}',

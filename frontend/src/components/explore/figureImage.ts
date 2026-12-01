@@ -47,6 +47,16 @@ export interface ImageParts {
 /** a dialog provides null: the copies of a part in "Show all" draw nothing */
 export const IMAGE_PARTS: InjectionKey<ImageParts | null> = Symbol('image-parts');
 
+/** underlying data download attached to a figure's export menu */
+export interface DataExport {
+  label: string;
+  caption: string;
+  loading: boolean;
+  download: () => void;
+}
+
+export const DATA_EXPORT: InjectionKey<(action: DataExport | null) => void> = Symbol('data-export');
+
 /** draws a part into the image of the card it sits in */
 export function useImagePart(draw: Draw): void {
   const parts = inject(IMAGE_PARTS, null);
