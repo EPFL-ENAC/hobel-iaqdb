@@ -21,11 +21,11 @@ function nonEmpty(values: string[] | null | undefined): string[] | undefined {
   return values && values.length ? [...values].sort() : undefined;
 }
 
-export function studyCriteria(filters: FilterFields = useFiltersStore()) {
+function studyCriteria(filters: FilterFields) {
   return { identifier: nonEmpty(filters.study_ids) };
 }
 
-export function buildingCriteria(filters: FilterFields = useFiltersStore()) {
+function buildingCriteria(filters: FilterFields) {
   const constructionYears = withRange(
     [filters.construction_years.min, filters.construction_years.max],
     [DEFAULT_CONSTRUCTION_YEARS.min, DEFAULT_CONSTRUCTION_YEARS.max],
@@ -55,29 +55,16 @@ export function buildingCriteria(filters: FilterFields = useFiltersStore()) {
   };
 }
 
-export function spaceCriteria(filters: FilterFields = useFiltersStore()) {
-  return { mechanical_ventilation_type: nonEmpty(filters.mechanical_ventilation_types) };
-}
-
-/**
- * Explore only: the data hub has no control to show or clear the space type,
- * the space use or the air filtration, so its lists (/catalog/*) take none.
- */
-export function exploreSpaceCriteria(filters: FilterFields = useFiltersStore()) {
+function spaceCriteria(filters: FilterFields) {
   return {
-    ...spaceCriteria(filters),
+    mechanical_ventilation_type: nonEmpty(filters.mechanical_ventilation_types),
     type: nonEmpty(filters.space_types),
     occupancy: nonEmpty(filters.occupancies),
     air_filtration: nonEmpty(filters.air_filtrations),
   };
 }
 
-/**
- * Explore only, like `exploreSpaceCriteria`: the data hub has no control to
- * show or clear the instrument grade or the sampling location, so its lists
- * (/catalog/*) take none.
- */
-export function instrumentCriteria(filters: FilterFields = useFiltersStore()) {
+function instrumentCriteria(filters: FilterFields) {
   return {
     equipment_grade_rating: nonEmpty(filters.instrument_grades),
     placement: nonEmpty(filters.placements),
@@ -89,7 +76,7 @@ export function exploreFilter(filters: FilterFields = useFiltersStore()): Explor
   return {
     ...studyCriteria(filters),
     $building: buildingCriteria(filters),
-    $space: exploreSpaceCriteria(filters),
+    $space: spaceCriteria(filters),
     $instrument: instrumentCriteria(filters),
   };
 }

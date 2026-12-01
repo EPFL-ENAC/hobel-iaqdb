@@ -20,7 +20,6 @@
     "ExtractPropTypes": true,
     "ExtractPublicPropTypes": true,
     "FilterFields": true,
-    "FilterParams": true,
     "InjectionKey": true,
     "LayerSelection": true,
     "MaybeRef": true,

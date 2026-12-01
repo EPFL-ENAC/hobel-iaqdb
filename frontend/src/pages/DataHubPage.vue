@@ -27,6 +27,7 @@
           @map:loaded="onMapLoaded"
           class="map"
         />
+        <climate-zones-control v-if="mapStore.showMap" />
         <study-list v-show="!mapStore.showMap" />
       </div>
     </div>
@@ -34,8 +35,12 @@
 </template>
 
 <script setup lang="ts">
+import ClimateZonesControl from '@/components/ClimateZonesControl.vue';
 import MaplibreMap from '@/components/MaplibreMap.vue';
 import StudyList from '@/components/StudyList.vue';
+import { exploreFilter, exploreRange } from '@/api/explore';
+import { useExploreRequest } from '@/composables/useExploreQuery';
+import { notifyError } from '@/utils/notify';
 import type { Map } from 'maplibre-gl';
 
 const tab = ref('map');
@@ -43,6 +48,8 @@ const tab = ref('map');
 const { t } = useI18n();
 const mapStore = useMapStore();
 const filtersStore = useFiltersStore();
+const exploreStore = useExploreStore();
+const buildingsRequest = useExploreRequest('metadata');
 
 onMounted(() => {
   if (!mapStore.showMap) {
@@ -57,24 +64,36 @@ onMounted(() => {
   }
 });
 
+/** Show on the map the buildings the applied filters keep: the ones the filter bar and the charts count. */
+async function filterMap() {
+  const parameters = exploreStore.parameters.length ? { parameters: [...exploreStore.parameters] } : {};
+  const result = await buildingsRequest.load({
+    entity: 'buildings',
+    by: ['building'],
+    filter: exploreFilter(),
+    ...exploreRange(),
+    ...parameters,
+  });
+  if (!result) {
+    // null: a later load took over, or the request failed. A failure shows, the map keeps its buildings.
+    if (buildingsRequest.error.value) notifyError(new Error(buildingsRequest.error.value));
+    return;
+  }
+  const ids = new Set(result.buckets.map((bucket) => bucket.key[0]));
+  mapStore.applyFilters((building) => ids.has(building?.id));
+}
+
 watch(
   () => filtersStore.updates,
-  () => {
-    mapStore.applyFilters(filtersStore.asParams());
-  },
+  () => void filterMap(),
 );
 
 function onMapLoaded(map: Map) {
-  void mapStore.initLayers(map).then(() => {
-    mapStore.applyFilters(filtersStore.asParams());
-  });
+  void mapStore.initLayers(map).then(filterMap);
 }
 
 function onTabChange(newTab: string) {
   mapStore.showMap = newTab === 'map';
-  //if (showMap.value) {
-  //  mapStore.applyFilters(filtersStore.asParams());
-  //}
 }
 </script>
 

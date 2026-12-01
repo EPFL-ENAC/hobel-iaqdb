@@ -193,6 +193,25 @@ async def test_buildings_and_spaces_count_by_their_own_readings(
     }
 
 
+async def test_buildings_by_id_follow_the_filters(client, session, clean_db, tmp_path):
+    # the data hub map shows the buildings of these buckets
+    fx = await loaded_fixture(session, clean_db, tmp_path)
+    b1, b2 = str(fx.buildings["B1"]), str(fx.buildings["B2"])
+
+    async def ids(**params) -> set:
+        response = await client.get(
+            "/stats/metadata",
+            params={"entity": "buildings", "by": "building", **params},
+        )
+        assert response.status_code == 200
+        return {b["key"][0] for b in response.json()["buckets"]}
+
+    assert await ids() == {b1, b2}
+    assert await ids(filter=json.dumps({"$building": {"country": "CH"}})) == {b1}
+    # only S3 in B2 has pm2_5
+    assert await ids(parameters="pm2_5") == {b2}
+
+
 async def test_statistics_only_pollutant_counts_every_space_of_the_study(
     client, session, clean_db, tmp_path
 ):

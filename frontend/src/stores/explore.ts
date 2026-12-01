@@ -87,7 +87,7 @@ export const useExploreStore = defineStore(
     function loadStudyNames(): Promise<void> {
       if (!studyNamesPending)
         studyNamesPending = useCatalogStore()
-          .loadStudySummaries(0, 1000, false)
+          .loadStudySummaries(0, 1000)
           .then((res) => {
             studyNames.value = new Map(
               res.data.map((s) => [s.identifier, s.name]),

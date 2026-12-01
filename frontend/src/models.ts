@@ -60,10 +60,6 @@ interface ListResult {
   limit: number | undefined;
 }
 
-export interface BuildingsResult extends ListResult {
-  data: Building[];
-}
-
 export interface Study extends DBModel {
   identifier: string;
   name: string;
@@ -135,10 +131,6 @@ export interface Space extends DBModel {
   dampness?: string | undefined;
   mold?: string | undefined;
   detergents?: string | undefined;
-}
-
-export interface SpacesResult extends ListResult {
-  data: Space[];
 }
 
 export interface Instrument extends DBModel {

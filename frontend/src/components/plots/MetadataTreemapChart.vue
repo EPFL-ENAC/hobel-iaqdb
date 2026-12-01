@@ -45,16 +45,22 @@ interface Props {
 }
 
 const props = defineProps<Props>();
+const emit = defineEmits<{
+  /** whether the chart shows something: its data, "no data" or an error */
+  'update:ready': [ready: boolean];
+}>();
 const { t } = useI18n();
-const mapStore = useMapStore();
+const filtersStore = useFiltersStore();
+const exploreStore = useExploreStore();
 
 const chart = shallowRef(null);
 const option = ref<EChartsOption>({});
 
-// re-query whenever the map filters are applied
+// re-query whenever the filters are applied; only the entities with the selected pollutants count
 const params = computed<ExploreParams>(() => {
-  void mapStore.filtersApplied;
-  return { entity: props.entity, by: [props.by], filter: exploreFilter(), ...exploreRange() };
+  void filtersStore.updates;
+  const parameters = exploreStore.parameters.length ? { parameters: [...exploreStore.parameters] } : {};
+  return { entity: props.entity, by: [props.by], filter: exploreFilter(), ...exploreRange(), ...parameters };
 });
 const { result, loading, error, empty } = useExploreQuery('metadata', () => params.value);
 
@@ -62,28 +68,39 @@ const gradientArray = computed(() =>
   new Gradient().setColorGradient(props.colors[0], props.colors[1]).setMidpoint(Math.max(props.options.length, 10)).getColors(),
 );
 
-watch(result, (value) => {
-  if (!value) {
-    option.value = {};
-    return;
-  }
-  const [series] = toSeries(value);
-  option.value = {
-    tooltip: { trigger: 'item' },
-    series: [
-      {
-        type: 'treemap',
-        height: '90%',
-        width: '90%',
-        data: (series?.data || []).map((point) => ({
-          name: point.key === null ? t('plots.unknown') : props.options.find((opt) => opt.value === point.key)?.label || point.key,
-          value: point.value,
-        })),
-        label: { show: true, formatter: '{b}' },
-        breadcrumb: { show: false },
-      },
-    ],
-    color: gradientArray.value,
-  };
-});
+// immediate: a cached result is there before this watcher, and it draws too
+watch(
+  result,
+  (value) => {
+    if (!value) {
+      option.value = {};
+      return;
+    }
+    const [series] = toSeries(value);
+    option.value = {
+      tooltip: { trigger: 'item' },
+      series: [
+        {
+          type: 'treemap',
+          height: '90%',
+          width: '90%',
+          data: (series?.data || []).map((point) => ({
+            name:
+              point.key === null
+                ? t('plots.unknown')
+                : props.options.find((opt) => opt.value === point.key)?.label || point.key,
+            value: point.value,
+          })),
+          label: { show: true, formatter: '{b}' },
+          breadcrumb: { show: false },
+        },
+      ],
+      color: gradientArray.value,
+    };
+  },
+  { immediate: true },
+);
+
+const ready = computed(() => !!error.value || empty.value || !!option.value.series);
+watch(ready, (value) => emit('update:ready', value), { immediate: true });
 </script>

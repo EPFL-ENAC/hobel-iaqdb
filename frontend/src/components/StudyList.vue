@@ -47,12 +47,16 @@
 </template>
 
 <script setup lang="ts">
-import type { Study, StudiesResult } from '@/models';
+import type { Study } from '@/models';
 import type { TableRequestProps } from '@/components/models';
+import { exploreFilter, exploreRange } from '@/api/explore';
+import { useExploreRequest } from '@/composables/useExploreQuery';
 
 const { t } = useI18n();
 const catalogStore = useCatalogStore();
 const filtersStore = useFiltersStore();
+const exploreStore = useExploreStore();
+const studiesRequest = useExploreRequest('metadata');
 const router = useRouter();
 
 const tableRef = ref();
@@ -87,26 +91,45 @@ function truncateText(text: string, maxLength: number) {
   return text.slice(0, maxLength) + '...';
 }
 
-function onRequest(props: TableRequestProps) {
+/** The identifiers of the studies the applied filters keep: the ones the filter bar and the charts count. */
+async function filteredStudies(): Promise<string[] | null> {
+  const parameters = exploreStore.parameters.length ? { parameters: [...exploreStore.parameters] } : {};
+  const result = await studiesRequest.load({
+    entity: 'studies',
+    by: ['study'],
+    filter: exploreFilter(),
+    ...exploreRange(),
+    ...parameters,
+  });
+  if (!result) return null;
+  return result.buckets.flatMap((bucket) => (bucket.key[0] ? [bucket.key[0]] : []));
+}
+
+async function onRequest(props: TableRequestProps) {
   const { page, rowsPerPage, sortBy, descending } = props.pagination;
 
   const skip = (page - 1) * rowsPerPage;
   const limit = rowsPerPage;
   loading.value = true;
 
-  void catalogStore.loadStudies(skip, limit).then((result: StudiesResult) => {
-    rows.value = result.data;
-    pagination.value.rowsNumber = result.total;
+  const identifiers = await filteredStudies();
+  // a later request took over, or the explore request failed
+  if (identifiers === null) {
+    loading.value = studiesRequest.loading.value;
+    return;
+  }
+  const result = identifiers.length ? await catalogStore.loadStudies(skip, limit, identifiers) : { data: [], total: 0 };
+  rows.value = result.data;
+  pagination.value.rowsNumber = result.total;
 
-    // don't forget to update local pagination object
-    pagination.value.page = page;
-    pagination.value.rowsPerPage = rowsPerPage;
-    pagination.value.sortBy = sortBy;
-    pagination.value.descending = descending;
+  // don't forget to update local pagination object
+  pagination.value.page = page;
+  pagination.value.rowsPerPage = rowsPerPage;
+  pagination.value.sortBy = sortBy;
+  pagination.value.descending = descending;
 
-    // ...and turn of loading indicator
-    loading.value = false;
-  });
+  // ...and turn of loading indicator
+  loading.value = false;
 }
 
 function onRowClick(val: Study) {

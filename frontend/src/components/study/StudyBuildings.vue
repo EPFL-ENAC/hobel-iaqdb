@@ -154,11 +154,8 @@ const columms = computed(() => {
 
 function onMapLoaded(map: Map) {
   void mapStore.initLayers(map).then(() => {
-    if (catalogStore.study?.identifier) {
-      mapStore.applyFilters({
-        study_ids: [catalogStore.study?.identifier],
-      });
-    }
+    const identifier = catalogStore.study?.identifier;
+    if (identifier) mapStore.applyFilters((building) => building?.study_id === identifier);
   });
 }
 
