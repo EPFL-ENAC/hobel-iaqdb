@@ -32,3 +32,5 @@ Inside the `repeatable_read` export snapshot, `build_archive()` reads the curren
 - Every row includes `study_id`, `dataset`, `building_id`, `space_id`, `x_variable`/`x_value`, `y_variable`/`y_value`/`y_unit`, plus all `Building` metadata columns derived dynamically from the SQLModel schema (`building_*`).
 - Embargoed studies are excluded using the same `EMBARGOED_STUDIES` query as raw downloads.
 - Direct downloads are capped at `500,000` rows (`RELATIONSHIP_DIRECT_LIMIT`). Selections above the cap return `413`, and `RelationshipDownload.vue` opens `DownloadDialog` prefilled with the chart's `(x, y)` selection so the same ZIP is built via the background email queue.
+
+The matched-observation export is reached from the chart's unified download menu (`ImageMenu.vue`, under "Underlying data", with the observation count as its caption) rather than from the card footer.

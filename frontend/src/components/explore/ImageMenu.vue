@@ -6,14 +6,36 @@
     :icon="outlinedFileDownload"
     color="grey-8"
     class="image-menu"
-    :aria-label="t('figure_image.download')"
+    :loading="!!dataExport?.loading"
+    :aria-label="tooltip"
   >
-    <q-tooltip>{{ t('figure_image.download') }}</q-tooltip>
+    <q-tooltip>{{ tooltip }}</q-tooltip>
     <q-menu auto-close anchor="bottom right" self="top right">
       <q-list dense class="image-menu__list">
+        <q-item-label v-if="dataExport" header class="text-caption text-uppercase text-grey-7 q-pt-sm q-pb-xs">
+          {{ t('figure_image.chart_image') }}
+        </q-item-label>
         <q-item v-for="format in FORMATS" :key="format" clickable @click="download(format)">
+          <q-item-section side class="q-pr-sm">
+            <q-icon :name="FORMAT_ICONS[format]" size="18px" color="grey-8" />
+          </q-item-section>
           <q-item-section>{{ t(`figure_image.${format}`) }}</q-item-section>
         </q-item>
+        <template v-if="dataExport">
+          <q-separator class="q-my-xs" />
+          <q-item-label header class="text-caption text-uppercase text-grey-7 q-pt-sm q-pb-xs">
+            {{ t('figure_image.underlying_data') }}
+          </q-item-label>
+          <q-item clickable :disable="dataExport.loading" @click="dataExport.download()">
+            <q-item-section side top class="q-pr-sm q-pt-xs">
+              <q-icon :name="outlinedFolderZip" size="18px" color="grey-8" />
+            </q-item-section>
+            <q-item-section>
+              <q-item-label>{{ dataExport.label }}</q-item-label>
+              <q-item-label caption>{{ dataExport.caption }}</q-item-label>
+            </q-item-section>
+          </q-item>
+        </template>
       </q-list>
     </q-menu>
   </q-btn>
@@ -23,16 +45,23 @@
 /**
  * The download menu of a figure: the card's heading, its chart drawn again
  * as SVG and a footer saying what the figure shows and where it comes from,
- * as an SVG file or a PNG file.
+ * as an SVG file or a PNG file. Under "Underlying data", the observations
+ * behind the chart, when the figure attaches their download.
  */
 import { useQuasar } from 'quasar';
-import { outlinedFileDownload } from '@quasar/extras/material-icons-outlined';
+import {
+  outlinedDesignServices,
+  outlinedFileDownload,
+  outlinedFolderZip,
+  outlinedImage,
+} from '@quasar/extras/material-icons-outlined';
 import {
   CONTENT_WIDTH,
   composeImage,
   fileName,
   save,
   toPng,
+  type DataExport,
   type Draw,
   type FigureImage,
 } from '@/components/explore/figureImage';
@@ -47,6 +76,8 @@ const props = defineProps<{
   /** the drawings of the parts the card holds, in their order */
   parts: Draw[];
   image: FigureImage;
+  /** the observations behind the chart, under "Underlying data", when the figure has them */
+  dataExport?: DataExport | null | undefined;
 }>();
 const { t, locale } = useI18n();
 const $q = useQuasar();
@@ -55,6 +86,15 @@ const { values } = useFilterSummary();
 const { describeReference } = useChartFormat();
 
 const FORMATS = ['png', 'svg'] as const;
+
+/** the icon of each format: a picture, a drawing kept as vectors */
+const FORMAT_ICONS: Record<(typeof FORMATS)[number], string> = {
+  png: outlinedImage,
+  svg: outlinedDesignServices,
+};
+
+/** what the button does: it also downloads the observations when the figure has them */
+const tooltip = computed(() => (props.dataExport ? t('figure_image.download_with_data') : t('figure_image.download')));
 
 /** what the figure shows and where it comes from, a line each */
 function footer(date: Date): string[] {

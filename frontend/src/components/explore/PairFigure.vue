@@ -90,9 +90,8 @@
           <e-charts autoresize :init-options="initOptions" :option="option" :update-options="updateOptions" />
         </FigureFrame>
       </div>
-      <template #footer>
-        <RelationshipDownload v-if="x && y && !emptyMessage" :x="x" :y="y" />
-      </template>
+      <!-- its download sits in the card's export menu, its dialog here, so it opens once the menu closes -->
+      <RelationshipDownload v-if="x && y && !emptyMessage" :x="x" :y="y" :count="observationCount" />
     </ChartCard>
   </div>
 </template>
@@ -189,6 +188,12 @@ const methodOptions = computed<{ value: Method; label: string }[]>(() => [
 const splitShown = computed(() => pairsRequest.result.value?.meta.dimensions[0] ?? null);
 /** all the pairs, without a split */
 const bucket = computed(() => (splitShown.value ? null : (pairsRequest.result.value?.buckets[0] ?? null)));
+
+/** the hourly pairs behind the chart, all of them or the split's */
+const observationCount = computed(() => {
+  const buckets = pairsRequest.result.value?.buckets ?? [];
+  return buckets.length ? buckets.reduce((sum, b) => sum + b.n, 0) : undefined;
+});
 const pairTitle = computed(() => `${shortParameterName(x.value ?? '')} × ${shortParameterName(y.value ?? '')}`);
 
 /** the method, or why there is no r */
