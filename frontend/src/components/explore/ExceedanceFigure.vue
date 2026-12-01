@@ -254,7 +254,7 @@ interface Column {
 /** its name, the share above the reference, then the sample behind it */
 function tipOf(name: string, bucket: ExploreBucket): string {
   return [
-    `<b>${name}</b>`,
+    `<b>${name.replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`)}</b>`,
     describeAbove(bucket),
     `<span style="color:${MUTED}">${describeSample(bucket)}</span>`,
   ].join('<br/>');
