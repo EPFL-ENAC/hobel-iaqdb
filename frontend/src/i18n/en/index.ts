@@ -682,6 +682,7 @@ export default {
   figure_image: {
     download: 'Download image',
     download_with_data: 'Download image or data',
+    image_and_data: 'Image & data',
     chart_image: 'Chart image',
     underlying_data: 'Underlying data',
     png: 'PNG image',
