@@ -365,9 +365,7 @@ async def test_raw_cap_reads_the_time_resolution(
         slug: sum(len(p) for p in series_of(fx, slug))
         for slug in ("co2", "air_temperature")
     }
-    monkeypatch.setattr(
-        "api.services.explore.facts.RAW_CAP", sum(ten_minutes.values())
-    )
+    monkeypatch.setattr("api.services.explore.facts.RAW_CAP", sum(ten_minutes.values()))
 
     async def count(filter: dict | None = None):
         params = {"agg": "count", "by": "parameter", "grain": "raw"}

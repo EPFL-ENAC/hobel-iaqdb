@@ -351,6 +351,13 @@ async def test_instrument_availability_follows_the_filters(
         "present": 1,
         "total": 2,
     }
+    # D2's pm2_5 series overlaps the range, but I2's only reading (the
+    # 2023-03-07 sample) falls after it: I2 does not count
+    before_sample = {"from": "2023-03-01", "to": "2023-03-07"}
+    assert (await availability(**before_sample))["placement"] == {
+        "present": 1,
+        "total": 1,
+    }
     # a range after every reading leaves no instrument
     assert (await availability(**{"from": "2030-01-01"}))["placement"] == {
         "present": 0,

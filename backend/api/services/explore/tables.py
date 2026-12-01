@@ -48,21 +48,23 @@ GRAIN_TABLES = {
 }
 
 
-def instrument_links():
+def instrument_links(from_=None, to=None):
     """The instruments behind the readings: one row per study, dataset,
-    building, space, instrument and parameter of `measurement_day`. The
-    catalog links an instrument to its study only, so this is the exact
-    link from an instrument to the places and the series it measured."""
+    building, space, instrument and parameter of `measurement_day`, within
+    [from_, to) when given. The catalog links an instrument to its study
+    only, so this is the exact link from an instrument to the places and the
+    series it measured."""
     day = measurement_day
-    return (
-        select(
-            day.c.study_id,
-            day.c.dataset_id,
-            day.c.building_id,
-            day.c.space_id,
-            day.c.instrument_id,
-            day.c.parameter,
-        )
-        .distinct()
-        .subquery("instrument_link")
-    )
+    links = select(
+        day.c.study_id,
+        day.c.dataset_id,
+        day.c.building_id,
+        day.c.space_id,
+        day.c.instrument_id,
+        day.c.parameter,
+    ).distinct()
+    if from_:
+        links = links.where(day.c.day >= from_)
+    if to:
+        links = links.where(day.c.day < to)
+    return links.subquery("instrument_link")

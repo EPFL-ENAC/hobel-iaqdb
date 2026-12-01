@@ -45,12 +45,12 @@ IDENTITY_FIELDS = {
 }
 
 
-def metadata_frame(entity: str) -> Frame:
+def metadata_frame(entity: str, query: ExploreQuery) -> Frame:
     """Join paths from each root entity to the others (study is the hub).
     Instruments join through `instrument_links`: an entity counts for an
     instrument only if it holds readings of that instrument."""
     if entity == "instruments":
-        return _instrument_frame()
+        return _instrument_frame(query)
     parameter = (
         DatasetParameter,
         col(DatasetParameter.dataset_id) == col(Dataset.id),
@@ -101,10 +101,12 @@ def metadata_frame(entity: str) -> Frame:
     return frame
 
 
-def _instrument_frame() -> Frame:
+def _instrument_frame(query: ExploreQuery) -> Frame:
     """From an instrument to the study that lists it, and through its readings
-    to the datasets, buildings, spaces and pollutants it measured."""
-    links = instrument_links()
+    to the datasets, buildings, spaces and pollutants it measured. With a
+    range, only its readings within it link it: a series that overlaps the
+    range does not count an instrument whose own readings all fall outside."""
+    links = instrument_links(query.from_, query.to)
     measured = ("instrument_link",)
     available = {
         "instrument_link": (links, links.c.instrument_id == col(Instrument.id), ()),
@@ -167,22 +169,25 @@ def _measured_within(frame: Frame, statement, query: ExploreQuery):
 
 def _own_readings(frame: Frame, query: ExploreQuery):
     """The condition that the building or space has readings of its own of the
-    joined `dataset_parameter` row, within the range, or that the row's
-    dataset has no daily readings of it at all. Outer joins on the distinct
-    triples, not a correlated EXISTS: under an OR the planner runs one per row."""
+    joined `dataset_parameter` row, within the range, or that the row names no
+    building or space at all (`n_buildings`, `n_spaces`: statistics, or
+    readings linked to none). An outer join on the distinct triples, not a
+    correlated EXISTS: under an OR the planner runs one per row.
+    ponytail: one scan of `measurement_day` when no range or `parameters`
+    bound it (cached per catalog version); a stored (owner, dataset,
+    parameter) table refreshed at load if it gets slow."""
     dp = frame.use("parameter")
     day = measurement_day
-    owner = day.c.building_id if query.entity == "buildings" else day.c.space_id
+    buildings = query.entity == "buildings"
+    owner = day.c.building_id if buildings else day.c.space_id
     own = select(owner.label("owner_id"), day.c.dataset_id, day.c.parameter).distinct()
     if query.from_:
         own = own.where(day.c.day >= query.from_)
     if query.to:
         own = own.where(day.c.day < query.to)
+    if query.parameters:
+        own = own.where(day.c.parameter.in_(query.parameters))
     own = own.subquery("own_readings")
-    # every pair with daily readings, whatever the range: the others are statistics only
-    daily = (
-        select(day.c.dataset_id, day.c.parameter).distinct().subquery("daily_readings")
-    )
     frame.available["own_readings"] = (
         own,
         and_(
@@ -192,14 +197,9 @@ def _own_readings(frame: Frame, query: ExploreQuery):
         ),
         ("parameter",),
     )
-    frame.available["daily_readings"] = (
-        daily,
-        and_(daily.c.dataset_id == dp.dataset_id, daily.c.parameter == dp.parameter),
-        ("parameter",),
-    )
     own = frame.use("own_readings")
-    daily = frame.use("daily_readings")
-    return or_(own.c.owner_id.isnot(None), daily.c.dataset_id.is_(None))
+    named = col(dp.n_buildings) if buildings else col(dp.n_spaces)
+    return or_(own.c.owner_id.isnot(None), named == 0)
 
 
 class MetadataService:
@@ -236,7 +236,7 @@ class MetadataService:
 
     async def _count(self, query: ExploreQuery, filter: dict):
         specs = resolve(query.by, None)
-        frame = metadata_frame(query.entity)
+        frame = metadata_frame(query.entity, query)
         frame.parameter = None
         root = ROOTS[query.entity]
         keys = []
@@ -265,7 +265,7 @@ class MetadataService:
         unknown = [f for f in fields if f not in root.model_fields]
         if unknown:
             raise HTTPException(status_code=422, detail=f"unknown fields {unknown}")
-        frame = metadata_frame(query.entity)
+        frame = metadata_frame(query.entity, query)
         statement = select(
             func.count(func.distinct(root.id)),
             *[
