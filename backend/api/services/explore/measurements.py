@@ -30,6 +30,35 @@ from sqlmodel.ext.asyncio.session import AsyncSession
 
 AGGS = ("coverage", "count", "stats", "exceedance")
 PERCENTILES = literal_column("ARRAY[0.05, 0.25, 0.5, 0.75, 0.95]")
+# below this a group is a room or two (#232): its bucket keeps its numbers
+# but gets `enough` false, and the charts hide it
+MIN_GROUP_SPACES = 3
+# the aggregations whose buckets give the sample behind them (#232)
+SAMPLED = ("stats", "exceedance")
+
+
+def _sample(fact: Fact) -> list:
+    """The datasets, buildings and spaces behind a bucket, from its rows. A
+    building whose readings in the bucket have no space counts as one space,
+    so that a study with building-level monitors is a sample too. A reading
+    with neither a building nor a space counts in no space."""
+    buildings = func.count(fact.c.building_id.distinct())
+    with_spaces = buildings.filter(fact.c.space_id.isnot(None))
+    return [
+        func.count(fact.c.dataset_id.distinct()),
+        buildings,
+        func.count(fact.c.space_id.distinct()) + buildings - with_spaces,
+    ]
+
+
+def _with_sample(bucket: Bucket, sample) -> None:
+    """Set the counts of `_sample` on a bucket, and whether its spaces reach
+    the minimum for a group."""
+    n_datasets, n_buildings, n_spaces = sample
+    bucket.n_datasets = int(n_datasets)
+    bucket.n_buildings = int(n_buildings)
+    bucket.n_spaces = int(n_spaces)
+    bucket.enough = n_spaces >= MIN_GROUP_SPACES
 
 
 class MeasurementQueryService:
@@ -61,6 +90,7 @@ class MeasurementQueryService:
             to=query.to,
             n=0,
             version=version,
+            min_spaces=MIN_GROUP_SPACES if agg in SAMPLED else None,
         )
         return await finish(self.session, query, filter, meta, buckets, specs)
 
@@ -87,9 +117,10 @@ class MeasurementQueryService:
                 raise HTTPException(
                     status_code=422, detail="exceedance needs threshold"
                 )
-            return [func.count().filter(value > query.threshold)]
+            return [func.count().filter(value > query.threshold), *_sample(fact)]
         # stats: at day/hour/space these are statistics of bucket means,
-        # weighted mean excepted; at raw, of the readings themselves
+        # weighted mean excepted; at raw, of the readings themselves. Then
+        # the sample behind them, from the same rows
         mean = (
             func.sum(value * fact.n) / func.sum(fact.n)
             if fact.n is not None
@@ -101,6 +132,7 @@ class MeasurementQueryService:
             func.min(value),
             func.max(value),
             func.percentile_cont(PERCENTILES).within_group(value),
+            *_sample(fact),
         ]
 
     def _bucket(self, agg: str, query: ExploreQuery, width: int, row) -> Bucket:
@@ -112,8 +144,10 @@ class MeasurementQueryService:
             bucket.exceedance = Exceedance(
                 threshold=query.threshold, n_above=n_above, share=n_above / n
             )
+            _with_sample(bucket, row[width + 3 : width + 6])
         if agg == "stats":
             mean, sd, lo, hi, percentiles = row[width + 2 : width + 7]
+            _with_sample(bucket, row[width + 7 : width + 10])
             bucket.stats = Stats(
                 mean=number(mean),
                 sd=number(sd),

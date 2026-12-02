@@ -1,7 +1,7 @@
 <template>
   <div ref="root">
     <ChartCard :eyebrow="eyebrow" :title="title" :note="note" :image="image" time-note>
-      <template #actions>
+      <template #controls>
         <span class="figure-field">
           <span class="pair-figure__label">{{ t('explore_figures.correlation.method') }}</span>
           <FigureToggle :model-value="method" :options="methodOptions" @update:model-value="onMethod" />

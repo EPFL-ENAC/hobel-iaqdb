@@ -43,6 +43,13 @@ export const FIGURE_REST = '#d9d9d9';
 export const FIGURE_CHECK = '#2e6b75';
 /** too sparse to rely on */
 export const FIGURE_GAP = '#e5392b';
+/**
+ * Lines of several groups, in this order (#232): a group keeps its colour
+ * whatever the others shown. Checked for colour-blind separation on white.
+ */
+export const SERIES_COLORS = ['#257de0', '#f47230', '#00b894', '#f2a600', '#ee7fac'];
+/** the line of an unknown group */
+export const SERIES_UNKNOWN = '#9e9e9e';
 
 /**
  * A plot's grid: the axes, their labels and their titles inside the margins.

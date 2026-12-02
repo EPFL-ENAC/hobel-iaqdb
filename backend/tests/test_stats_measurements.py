@@ -2,7 +2,10 @@ import json
 from datetime import datetime
 
 import pytest
-from api.models.catalog import Instrument
+from api.models.catalog import Building, Instrument
+from api.services.explore.cache import cache
+from api.services.explore.seasons import season_year_of
+from sqlalchemy import literal
 from sqlmodel import select
 from tests.expected import series_of, stats_of
 from tests.fixtures import daily, hourly, mean
@@ -54,6 +57,124 @@ async def test_stats_by_country_at_each_grain(client, session, clean_db, tmp_pat
                 grain,
                 name,
             )
+
+
+async def test_groups_give_their_sample(
+    client, session, clean_db, tmp_path, monkeypatch
+):
+    """#232: the datasets, buildings and spaces behind each group of the stats
+    and the exceedance, and whether the spaces reach the minimum. CO2 is in
+    S1 and S2 of D1 in B1, PM2.5 in S3 of D2 in B2."""
+    await loaded_fixture(session, clean_db, tmp_path)
+
+    async def get(agg: str = "stats", **params) -> dict:
+        threshold = {"threshold": 600} if agg == "exceedance" else {}
+        response = await client.get(
+            "/stats/measurements", params={"agg": agg, **threshold, **params}
+        )
+        assert response.status_code == 200, response.text
+        return response.json()
+
+    def sample(bucket: dict) -> tuple:
+        names = ("n_datasets", "n_buildings", "n_spaces", "enough")
+        return tuple(bucket[name] for name in names)
+
+    for agg in ("stats", "exceedance"):
+        for grain in ("day", "hour", "raw", "space"):
+            body = await get(agg, by="country", parameters="co2", grain=grain)
+            assert body["meta"]["min_spaces"] == 3
+            assert sample(body["buckets"][0]) == (1, 1, 2, False), (agg, grain)
+        bucket = (await get(agg, parameters="co2,pm2_5"))["buckets"][0]
+        assert sample(bucket) == (2, 2, 3, True), agg
+    # a building whose readings have no known space counts as one space (the
+    # reading of S9 in B1), but not in a group where B1 has spaces: the
+    # country above has 2
+    for grain in ("day", "hour", "raw", "space"):
+        body = await get(by="space_type", parameters="co2", grain=grain)
+        assert {b["key"][0]: b["n_spaces"] for b in body["buckets"]} == {
+            "office": 1,
+            "meeting room": 1,
+            None: 1,
+        }, grain
+    # the filter and the period narrow the sample with the statistics
+    body = await get(
+        parameters="co2", filter=json.dumps({"$space": {"type": "office"}})
+    )
+    assert body["buckets"][0]["n_spaces"] == 1
+
+    # the cutoff is the constant, and the answer gives it
+    cache.clear()
+    monkeypatch.setattr("api.services.explore.measurements.MIN_GROUP_SPACES", 2)
+    body = await get(by="country", parameters="co2")
+    assert body["meta"]["min_spaces"] == 2
+    assert body["buckets"][0]["enough"] is True
+    # a group of readings with no space reaches it through its building
+    cache.clear()
+    monkeypatch.setattr("api.services.explore.measurements.MIN_GROUP_SPACES", 1)
+    body = await get(by="space_type", parameters="co2")
+    assert all(b["enough"] for b in body["buckets"])
+
+    # a count has no sample
+    body = await get("count", by="country", parameters="co2")
+    assert "min_spaces" not in body["meta"]
+    for name in ("n_datasets", "n_buildings", "n_spaces", "enough"):
+        assert name not in body["buckets"][0], name
+
+
+async def test_hemisphere_and_season(client, session, clean_db, tmp_path):
+    """#232: the hemisphere from the latitude, else from the country; the
+    season of the March readings flips with it. CO2 is in B1, PM2.5 in B2."""
+    fx = await loaded_fixture(session, clean_db, tmp_path)
+
+    async def keys(by: str, parameter: str) -> set:
+        cache.clear()
+        response = await client.get(
+            "/stats/measurements",
+            params={"agg": "count", "by": by, "parameters": parameter},
+        )
+        assert response.status_code == 200, response.text
+        return {tuple(b["key"]) for b in response.json()["buckets"]}
+
+    async def move(building: str, **fields) -> None:
+        row = await session.get(Building, fx.buildings[building])
+        for name, value in fields.items():
+            setattr(row, name, value)
+        await session.commit()
+
+    # CH and DE, no latitude
+    assert await keys("hemisphere,season", "co2,pm2_5") == {("north", "spring")}
+    # the latitude wins over the country
+    await move("B1", lat=-33.9)
+    await move("B2", country="AU")
+    assert await keys("hemisphere,season", "co2") == {("south", "autumn")}
+    assert await keys("hemisphere,season", "pm2_5") == {("south", "autumn")}
+    await move("B1", lat=47.4, country="AU")
+    assert await keys("hemisphere,season", "co2") == {("north", "spring")}
+    # neither: no hemisphere, so no season
+    await move("B2", country=None)
+    assert await keys("hemisphere,season", "pm2_5") == {(None, None)}
+    # the season follows the month of each reading
+    assert await keys("season", "co2") == {("spring",)}
+
+
+async def test_season_year(client, session, clean_db, tmp_path):
+    """#232: the year of the season view runs from 1 December to 30 November,
+    named by the year it ends in. The fixture's readings are of March 2023."""
+    await loaded_fixture(session, clean_db, tmp_path)
+    response = await client.get(
+        "/stats/measurements",
+        params={"agg": "count", "by": "season_year", "parameters": "co2"},
+    )
+    assert response.status_code == 200, response.text
+    assert [b["key"] for b in response.json()["buckets"]] == [["2023"]]
+    for day, year in (
+        (datetime(2022, 11, 30), 2022),
+        (datetime(2022, 12, 1), 2023),
+        (datetime(2023, 11, 30, 23), 2023),
+        (datetime(2023, 12, 31), 2024),
+    ):
+        got = (await session.exec(select(season_year_of(literal(day))))).one()
+        assert int(got) == year, day
 
 
 async def test_time_window_and_time_dimensions(client, session, clean_db, tmp_path):

@@ -531,22 +531,65 @@ export default {
       reading:
         'One row is one {level}: the spread of {means}. Box: the middle half. Whiskers: the 5th to 95th percentile. Tick: the median.',
     },
+    /** the share of periods above the reference per group of four building segments (#232) */
+    exceedance: {
+      eyebrow: 'Exceedance by building segment',
+      title: 'Where levels exceed the reference most',
+      pollutant: 'Pollutant',
+      segment: 'Segment',
+      segments: {
+        building_type: 'Building type',
+        construction_decade: 'Construction period',
+        ventilation_type: 'Ventilation type',
+        climate_group: 'Climate group',
+      },
+      above: { hour: 'Hours above', day: 'Days above', space: 'Spaces above' },
+      decade: '{year}s',
+      all: 'All',
+      all_hint: 'All the data under the filters, unknown groups included',
+      tip: '{share} of {count} {periods} above {value}',
+      unknown: 'No {segment} for {share} of the {periods}',
+      none: 'Under these filters, no group has {min} spaces or more for a pollutant with a reference.',
+      reading:
+        'One bar is one group: the share of all its {periods} above the reference, worst first. The first bar, in dark, is all the data under the filters.',
+      hidden:
+        'Not shown, with fewer than {min} spaces: {groups}. | Not shown, each with fewer than {min} spaces: {groups}.',
+    },
     pattern: {
       eyebrow: 'Monthly pattern',
       title: 'How levels move through the year',
+      none: 'Under these filters, no pollutant with a reference is measured in {min} spaces or more.',
       pollutant: 'Pollutant',
       year: 'Year',
+      all_years: 'All years',
+      group_by: 'Group by',
+      groupings: { month: 'Months', season: 'Seasons' },
+      split_by: 'Split by',
+      splits: { climate_group: 'Climate group', hemisphere: 'Hemisphere', none: 'None' },
+      hemispheres: { north: 'Northern hemisphere', south: 'Southern hemisphere' },
+      seasons: { winter: 'Winter', spring: 'Spring', summer: 'Summer', autumn: 'Autumn' },
+      unknown: { climate_group: 'Unknown climate', hemisphere: 'Unknown hemisphere' },
       reference: 'Reference {value}',
       share_above: 'Share of {periods} above {value}',
       tip_above: '{share} of {periods} above {value}',
       no_share_long_term: 'No share per month: a long-term reference compares with one mean per space over the whole period',
-      median: 'Median',
-      middle: 'Middle half',
+      tip_levels: 'median (middle half)',
       back: 'Back to {year}',
-      reading_month:
-        'One point is one month: the median of the daily means of every space measured in it. The band is their middle half.',
-      reading_day:
-        'One point is one day: the median of the daily means of every space measured that day. The band is their middle half.',
+      reading_month: 'One point is one month: the median of the daily means of every space measured in it.',
+      reading_day: 'One point is one day: the median of the daily means of every space measured that day.',
+      reading_month_of_year:
+        'One point is one calendar month over all the years: the median of the daily means of every space measured in it.',
+      reading_season:
+        'One point is one season, as the hemisphere of each building has it: the median of the daily means of every space measured in it. A building without a latitude or a country has no season.',
+      reading_band: 'The band is their middle half.',
+      season_year: 'The year {year} runs from 1 December {previous} to 30 November {year}, so that each season is whole.',
+      point: 'point | points',
+      the_line: 'the line',
+      line_name: '“{name}”',
+      mixed_hemispheres:
+        'Both hemispheres in {lines}: the same calendar month falls in opposite seasons. Group by season to line them up.',
+      mixed_climates:
+        'Several climate groups in {lines}: their seasons differ. Split by climate group to tell them apart.',
     },
     metadata_availability: {
       eyebrow: 'Metadata availability',
@@ -647,6 +690,12 @@ export default {
     counted_reading: 'One bar is one {level}: the number of {entities} in it.',
     counted_overlap: 'A {entity} that covers several {levels} counts in each of them.',
     reference_line: 'The red line is the reference.',
+    /** the groups below the minimum sample size (#232) */
+    hidden_groups:
+      'Not shown: 1 {level} with fewer than {min} spaces. | Not shown: {count} {level}, each with fewer than {min} spaces.',
+    /** how the backend counts the spaces of a group (#232) */
+    space_rule: 'A building whose readings have no space counts as one space.',
+    group_sample: '{datasets} · {spaces}',
     caveat:
       'A gap between groups is not due to the {level} alone: the groups also differ in other ways, such as season, occupancy and the study that measured them.',
     /** what the levels of a figure are means of, by the grain of the reference */
@@ -694,6 +743,7 @@ export default {
       climate_group: 'climate group | climate groups',
       climate_zone: 'climate zone | climate zones',
       building_type: 'building type | building types',
+      construction_decade: 'construction period | construction periods',
       ventilation: 'ventilation status | ventilation statuses',
       ventilation_type: 'ventilation type | ventilation types',
       space_type: 'space type | space types',

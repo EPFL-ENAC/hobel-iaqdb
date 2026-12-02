@@ -99,6 +99,11 @@
         :eyebrow="t('explore_figures.distribution.eyebrow')"
         :title="t('explore_figures.distribution.title')"
       />
+      <ExceedanceFigure
+        v-if="exploreStore.schema"
+        :eyebrow="t('explore_figures.exceedance.eyebrow')"
+        :title="t('explore_figures.exceedance.title')"
+      />
       <PatternFigure
         v-if="exploreStore.schema"
         :eyebrow="t('explore_figures.pattern.eyebrow')"
@@ -154,6 +159,7 @@ import PeriodFigure from '@/components/explore/PeriodFigure.vue';
 import MonthlyFigure from '@/components/explore/MonthlyFigure.vue';
 import AvailabilityFigure from '@/components/explore/AvailabilityFigure.vue';
 import DistributionFigure from '@/components/explore/DistributionFigure.vue';
+import ExceedanceFigure from '@/components/explore/ExceedanceFigure.vue';
 import PatternFigure from '@/components/explore/PatternFigure.vue';
 import GroupFigure from '@/components/explore/GroupFigure.vue';
 import RelationshipFigure from '@/components/explore/RelationshipFigure.vue';

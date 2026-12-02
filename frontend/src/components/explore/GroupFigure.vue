@@ -1,13 +1,6 @@
 <template>
-  <ChartCard
-    :eyebrow="eyebrowText"
-    :title="title"
-    :note="note"
-    :image="image"
-    :dropdowns="parameterOptions.length > 1"
-    time-note
-  >
-    <template #actions>
+  <ChartCard :eyebrow="eyebrowText" :title="title" :note="note" :image="image" time-note>
+    <template #controls>
       <FigureMenu
         v-if="parameterOptions.length > 1"
         :label="t('explore_figures.groups.pollutant')"
@@ -98,28 +91,21 @@ interface Props {
   limit?: number;
 }
 
-/** The groups of one dimension of the path, or the datasets of one group. */
+/**
+ * The groups of one dimension of the path, or the datasets of one group. The
+ * stats buckets give the datasets and spaces of each group (#232).
+ */
 interface Level {
   /** the dimension of the groups, null for the datasets */
   by: string | null;
   stats: ExploreParams;
-  /**
-   * the measured datasets per group, for the labels: the same rows as the
-   * levels, so a group's count is what its drill lists; none at the datasets level
-   */
-  counts: ExploreParams | null;
   datasets: boolean;
-}
-
-interface Loaded {
-  stats: ExploreResult;
-  counts: ExploreResult | null;
 }
 
 const props = withDefaults(defineProps<Props>(), { limit: 5 });
 const i18n = useI18n();
 const { t } = i18n;
-const { formatValue } = useChartFormat();
+const { formatValue, describeSample, describeHidden } = useChartFormat();
 const router = useRouter();
 const filtersStore = useFiltersStore();
 const exploreStore = useExploreStore();
@@ -138,35 +124,29 @@ const { parameter, parameterOptions, parameterLabel, noDataMessage } = parameter
 const showAll = ref(false);
 
 const statsRequest = useExploreRequest('measurements');
-const countsRequest = useExploreRequest('measurements');
-const shown = shallowRef<{ level: Level; loaded: Loaded } | null>(null);
+const shown = shallowRef<{ level: Level; loaded: ExploreResult } | null>(null);
 
 /** the dimension of the first level, the one the pollutant must be known in */
 const first = computed(() => props.path[0] ?? '');
 
-const { stack, current, show, popTo } = useDrillStack<Level, Loaded>({
-  fetch: async (level) => {
-    const [stats, counts] = await Promise.all([
-      statsRequest.load(level?.stats ?? null),
-      countsRequest.load(level?.counts ?? null),
-    ]);
-    return stats ? { stats, counts } : null;
-  },
+const { stack, current, show, popTo } = useDrillStack<Level, ExploreResult>({
+  fetch: (level) => statsRequest.load(level?.stats ?? null),
   paint: (level, loaded) => {
     shown.value = { level, loaded };
     // the datasets are keyed by id: their names come from the catalog
-    if (level.datasets)
-      void exploreStore.loadDatasetNames(loaded.stats.buckets.flatMap((b) => (b.key[1] ? [b.key[1]] : [])));
+    if (level.datasets) void exploreStore.loadDatasetNames(loaded.buckets.flatMap((b) => (b.key[1] ? [b.key[1]] : [])));
   },
   clear: () => (shown.value = null),
 });
 
-const loading = computed(() => statsRequest.loading.value || countsRequest.loading.value);
-/** the figure stands on the levels; the counts only add to it */
+const loading = computed(() => statsRequest.loading.value);
 const error = computed(() => statsRequest.error.value);
-const emptyMessage = computed(() =>
-  !parameter.value || statsRequest.empty.value || (shown.value && !rows.value.length) ? noDataMessage.value : '',
-);
+const emptyMessage = computed(() => {
+  if (!parameter.value || statsRequest.empty.value) return noDataMessage.value;
+  if (!shown.value || rows.value.length) return '';
+  // every group is below the minimum sample size: the figure says so in its place
+  return hiddenText.value || noDataMessage.value;
+});
 
 const eyebrowText = computed(() =>
   t('explore_figures.groups.eyebrow', {
@@ -260,15 +240,6 @@ function restart(): Promise<void> {
         filter: exploreFilter(),
         ...exploreRange(),
       },
-      // the datasets are the same at every grain: the daily rows are the lightest to count
-      counts: {
-        agg: 'count',
-        by: [first.value, 'dataset'],
-        parameters: [slug],
-        grain: 'day',
-        filter: exploreFilter(),
-        ...exploreRange(),
-      },
       datasets: false,
     },
   ]);
@@ -281,7 +252,7 @@ function restart(): Promise<void> {
 function onSelect(row: RangeRow): void {
   const level = current.value;
   if (!level) return;
-  if (level.datasets || !level.by || !level.counts) {
+  if (level.datasets || !level.by) {
     const study = row.key.split('/')[0];
     if (study) void router.push({ path: '/study', query: { id: study } });
     return;
@@ -291,18 +262,14 @@ function onSelect(row: RangeRow): void {
   const stats = refine(level.stats, dimension, row.key);
   const next = props.path[props.path.indexOf(level.by) + 1];
   if (next && exploreStore.dimension(next)) {
-    const counts = refine(level.counts, dimension, row.key);
-    void show([
-      ...stack.value,
-      { by: next, stats: { ...stats, by: [next] }, counts: { ...counts, by: [next, 'dataset'] }, datasets: false },
-    ]);
+    void show([...stack.value, { by: next, stats: { ...stats, by: [next] }, datasets: false }]);
     return;
   }
   stats.by = ['study', 'dataset'];
-  void show([...stack.value, { by: null, stats, counts: null, datasets: true }]);
+  void show([...stack.value, { by: null, stats, datasets: true }]);
 }
 
-const unit = computed(() => shown.value?.loaded.stats.meta.unit || '');
+const unit = computed(() => shown.value?.loaded.meta.unit || '');
 /** the grain of the levels shown, which can lag the reference while a new set loads */
 const shownGrain = computed(() => shown.value?.level.stats.grain ?? 'day');
 /** what a bucket counts: hours, days or spaces */
@@ -311,8 +278,34 @@ const periods = computed(() => t(`explore_figures.distribution.periods.${shownGr
 const axisName = computed(() => withUnitName(t(`explore_figures.mean_axis.${shownGrain.value}`), unit.value));
 
 /**
+ * The buckets with levels to show. At a group level these are the known
+ * groups that reach the minimum sample size, and `hidden` counts the known
+ * groups below it (#232). The datasets level leaves none out, so a click on
+ * a group lists all its datasets.
+ */
+const kept = computed(() => {
+  const value = shown.value;
+  if (!value) return { buckets: [], hidden: 0 };
+  const buckets = value.loaded.buckets.filter((bucket) => bucket.stats);
+  if (value.level.datasets) return { buckets, hidden: 0 };
+  // an unknown group is no kind of ventilation, climate or building
+  const known = buckets.filter((bucket) => bucket.key[0] && !isUnknownKey(bucket.key[0]));
+  const enough = known.filter((bucket) => bucket.enough);
+  return { buckets: enough, hidden: known.length - enough.length };
+});
+
+/** "Not shown: 2 climate zones, each with fewer than 3 spaces." */
+const hiddenText = computed(() => {
+  const value = shown.value;
+  if (!value) return '';
+  const count = kept.value.hidden;
+  return describeHidden(count, levelName(value.level.by, count), value.loaded.meta.min_spaces);
+});
+
+/**
  * What one row is, then that a gap between the groups has more causes than
  * the one grouped by; the datasets differ in everything, so not said there.
+ * Last, the groups left out.
  */
 const note = computed(() => {
   const level = shown.value?.level;
@@ -323,6 +316,7 @@ const note = computed(() => {
   ];
   if (reference.value !== null) parts.push(t('explore_figures.reference_line'));
   if (!level.datasets) parts.push(t('explore_figures.caveat', { level: name }));
+  if (hiddenText.value) parts.push(hiddenText.value);
   return parts.join(' ');
 });
 
@@ -330,19 +324,11 @@ function withUnit(value: number): string {
   return unit.value ? `${formatValue(value)} ${unit.value}` : formatValue(value);
 }
 
-/** one row per known group, or per dataset, highest median first */
+/** one row per group shown, or per dataset, highest median first */
 const rows = computed<RangeRow[]>(() => {
-  const value = shown.value;
-  if (!value) return [];
-  const { level, loaded } = value;
-  // a bucket per group and dataset: the group's count is its number of buckets
-  const counts = new Map<string | null, number>();
-  for (const b of loaded.counts?.buckets || []) {
-    if (!b.key[1]) continue;
-    const group = b.key[0] ?? null;
-    counts.set(group, (counts.get(group) ?? 0) + 1);
-  }
-  return loaded.stats.buckets
+  const level = shown.value?.level;
+  if (!level) return [];
+  return kept.value.buckets
     .flatMap((bucket) => {
       const stats = bucket.stats;
       if (!stats) return [];
@@ -356,16 +342,15 @@ const rows = computed<RangeRow[]>(() => {
         if (!dataset) return [];
         key = `${study ?? ''}/${dataset}`;
         label = keyLabel('dataset', dataset);
-        sublabel = study ? keyLabel('study', study) : '';
+        // a dataset is one dataset: its spaces, then its study
+        const spaces = bucket.n_spaces === undefined ? '' : t('spaces_with_count', bucket.n_spaces);
+        sublabel = [spaces, study ? keyLabel('study', study) : ''].filter(Boolean).join(' · ');
         clickable = !!study;
       } else {
-        const group = bucket.key[0];
-        // an unknown group is no kind of ventilation, climate or building
-        if (!group || isUnknownKey(group)) return [];
-        const count = counts.get(group);
+        const group = bucket.key[0] ?? '';
         key = group;
         label = keyLabel(level.by ?? first.value, group);
-        sublabel = count === undefined ? '' : t('datasets_with_count', count);
+        sublabel = describeSample(bucket);
       }
       return [
         {
@@ -391,7 +376,7 @@ const rows = computed<RangeRow[]>(() => {
 const hasMore = computed(() => rows.value.length > props.limit);
 const visible = computed(() => rows.value.slice(0, props.limit));
 
-/** one scale for the card and the dialog: every range and the reference in view */
+/** one scale for the card and the dialog: every range shown and the reference in view */
 const ticks = computed(() => {
   const values = rows.value.flatMap((row) => [row.low, row.high]);
   if (reference.value !== null) values.push(reference.value);
