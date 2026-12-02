@@ -16,7 +16,7 @@ from api.models.explore import (
     StudyFit,
     Within,
 )
-from api.services.explore.dimensions import resolve
+from api.services.explore.dimensions import Frame, resolve
 from api.services.explore.envelope import (
     check_parameters,
     common_unit,
@@ -340,18 +340,24 @@ class RelationshipService:
         space): one point per space, y fitted on x over all spaces."""
         entity, attr = query.x.split(".")
         sub = self._per_space(grain, query, filter)
-        joined = sub.join(Space, col(Space.id) == sub.c.space_id).outerjoin(
-            Building, col(Building.id) == sub.c.building_id
+        # x and the dimensions on the point's own space and building, built as
+        # on a fact: derived ones (hemisphere, bands, climate group) too
+        frame = Frame(
+            "per_space",
+            sub,
+            {
+                "space": (Space, col(Space.id) == sub.c.space_id, ()),
+                "building": (Building, col(Building.id) == sub.c.building_id, ()),
+            },
         )
-        # dimensions on the point's own space and building
-        keys = []
         for spec in specs:
-            if spec.entity not in ("space", "building"):
+            if spec.entity not in METRIC_MODELS:
                 raise HTTPException(
                     status_code=422, detail=f"'{spec.key}' cannot group metric pairs"
                 )
-            keys.append(getattr(METRIC_MODELS[spec.entity], attr_of(spec)))
-        x, y = col(getattr(METRIC_MODELS[entity], attr)), sub.c.y
+        keys = [spec.column(frame) for spec in specs]
+        x, y = col(getattr(frame.use(entity), attr)), sub.c.y
+        joined = frame.select_from
         rows = paired_rows(keys, x, y, sub.c.space_id, sub.c.study_id, query.method)
         rows = rows.select_from(joined).where(x.isnot(None)).subquery("paired")
         width = len(keys)
@@ -600,8 +606,3 @@ class RelationshipService:
                 .group_by(by_study([], ranked.c.study_id))
             )
         return union_all(*cells)
-
-
-def attr_of(spec) -> str:
-    """Catalog column behind a space/building dimension (its filter path)."""
-    return spec.filter_path.split(".", 1)[1]

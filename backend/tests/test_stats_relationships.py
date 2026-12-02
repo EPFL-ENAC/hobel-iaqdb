@@ -711,6 +711,35 @@ async def test_pairs_split_by_ventilation(client, session, clean_db, tmp_path):
             assert [s["study"] for s in bucket["within"]["studies"]] == [study]
 
 
+
+async def test_metric_pairs_by_derived_dimensions(client, session, clean_db, tmp_path):
+    """A dimension with no catalog column of its own (hemisphere, climate
+    group, bands) groups the metric pairs as it groups the facts: B1 holds
+    study A, B3 of study B has no zone, year or altitude."""
+    fx = await with_study_b(session, clean_db, tmp_path)
+    study_b = tuple(DENSITY_B)
+    cases = {
+        "hemisphere": {("north",): STUDY_A + study_b},
+        "climate_group": {("C",): STUDY_A, (None,): study_b},
+        "construction_decade": {("1990",): STUDY_A, (None,): study_b},
+        "altitude_band": {("250",): STUDY_A, (None,): study_b},
+    }
+    params = {"agg": "pairs", "x": "space.occupancy_density", "y": "co2"}
+    for by, spaces_of in cases.items():
+        response = await client.get(
+            "/stats/relationships", params={**params, "by": by}
+        )
+        assert response.status_code == 200, response.text
+        buckets = {tuple(b["key"]): b for b in response.json()["buckets"]}
+        assert set(buckets) == set(spaces_of), by
+        for key, spaces in spaces_of.items():
+            assert_points(buckets[key]["points"], density_points(fx, spaces))
+    # one point per space: no time to group it by
+    response = await client.get(
+        "/stats/relationships", params={**params, "by": "season"}
+    )
+    assert response.status_code == 422
+
 async def test_pairs_sampled_per_bucket(
     client, session, clean_db, tmp_path, monkeypatch
 ):
