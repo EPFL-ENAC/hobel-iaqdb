@@ -1,28 +1,21 @@
 <template>
-  <q-toolbar class="bg-warning">
-    <div>
-      <q-icon name="warning" class="on-left q-mb-xs" />Note: this is a
-      preliminary version. A lot of functionalities are mocked, to
-      experiment/propose what could be the final user interface. Make any
-      suggestions at:
-      <a
-        href="https://github.com/EPFL-ENAC/hobel-iaqdb/issues"
-        target="_blank"
-        class="text-bold epfl"
-        >HOBEL IAQDB project <q-icon name="arrow_outward" /></a
-      >.
-    </div>
-  </q-toolbar>
+  <!--
+    <q-toolbar class="bg-warning">
+      <div>
+        <q-icon name="warning" class="on-left q-mb-xs" />Note: this is a
+        preliminary version. A lot of functionalities are mocked, to
+        experiment/propose what could be the final user interface. Make any
+        suggestions at:
+        <a
+          href="https://github.com/EPFL-ENAC/hobel-iaqdb/issues"
+          target="_blank"
+          class="text-bold epfl"
+          >HOBEL IAQDB project <q-icon name="arrow_outward" /></a
+        >.
+      </div>
+    </q-toolbar>
+  -->
   <q-toolbar>
-    <q-btn
-      v-if="$q.screen.lt.md && !noMenu"
-      flat
-      dense
-      round
-      icon="menu"
-      class="on-left"
-      @click="toggleLeftDrawer"
-    />
     <a href="https://epfl.ch" target="_blank" class="q-mt-sm">
       <img src="/EPFL_logo.png" :style="`height: ${$q.screen.lt.md ? '15px' : '25px'}`" />
     </a>
@@ -126,7 +119,7 @@
       <span class="text-logo q-mb-xs" :style="`font-size: ${$q.screen.lt.md ? '1.3em' : '2.3em'}`">HOBEL</span>
     </a>
     <q-btn
-      v-if="$q.screen.lt.md && !noMenu && route.path === '/data-hub'"
+      v-if="$q.screen.lt.md && route.path === '/data-hub'"
       flat
       dense
       round
@@ -162,14 +155,7 @@ import essentialLinks from '@/assets/links.json';
 import EssentialLink from '@/components/EssentialLink.vue';
 import SimpleDialog from '@/components/SimpleDialog.vue';
 
-interface Props {
-  noMenu?: boolean;
-}
-
-withDefaults(defineProps<Props>(), {
-  noMenu: false,
-});
-const emit = defineEmits(['toggle-left', 'toggle-right']);
+const emit = defineEmits(['toggle-right']);
 
 const $q = useQuasar();
 const { t } = useI18n();
@@ -187,10 +173,6 @@ onMounted(() => {
     settingsStore.saveSettings({ intro_shown: true });
   }
 });
-
-function toggleLeftDrawer() {
-  emit('toggle-left');
-}
 
 function toggleRightDrawer() {
   emit('toggle-right');

@@ -541,6 +541,11 @@ export const countryOptions = sortByLabel([
   { value: 'ZW', label: 'Zimbabwe' },
 ]);
 
+/** The name of a country, from its code. */
+export function countryLabel(code: string) {
+  return countryOptions.find((option) => option.value === code)?.label || code;
+}
+
 export const licenseOptions = [
   {
     value: 'CC0',

@@ -44,7 +44,11 @@ const routes: RouteRecordRaw[] = [
       {
         path: '/data-hub',
         name: 'data-hub',
-        component: () => import('@/pages/DataHubPage.vue'),
+        // the same filter bar as explore, both pages show the same filtered data, after the page's views
+        components: {
+          default: () => import('@/pages/DataHubPage.vue'),
+          bar: () => import('@/components/DataHubBar.vue'),
+        },
       },
     ],
   },

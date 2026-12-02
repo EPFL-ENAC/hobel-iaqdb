@@ -6,7 +6,8 @@
     <div v-else>
       <q-toolbar class="q-pa-none">
         <q-toolbar-title>{{ catalogStore.study?.name }}</q-toolbar-title>
-        <q-btn no-caps icon-right="open_in_new" color="primary" size="sm" :label="t('more_details')" @click="onMoreDetails"/>
+        <!-- no "open in new" icon: the details open in a dialog, on this page -->
+        <q-btn unelevated no-caps color="primary" size="sm" :label="t('more_details')" @click="onMoreDetails" />
       </q-toolbar>
       <q-separator class="q-mb-md" />
       <study-details />

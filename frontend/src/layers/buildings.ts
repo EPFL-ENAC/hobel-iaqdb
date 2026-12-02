@@ -1,13 +1,7 @@
 import { type Map, Popup, type GeoJSONSource, type MapMouseEvent } from 'maplibre-gl';
-import type {
-  Feature,
-  FeatureCollection,
-  GeoJsonProperties,
-  Geometry,
-} from 'geojson';
+import type { Feature, FeatureCollection } from 'geojson';
 import Spiderfy, { type SpiderfyOptions } from '@nazka/map-gl-js-spiderfy';
-import { LayerManager } from '@/layers/models';
-import type { FilterParams } from '@/stores/filters';
+import { LayerManager, type FeatureFilter } from '@/layers/models';
 import { baseUrl } from '@/boot/api';
 import { truncateString } from '@/utils/strings';
 import { t } from '@/boot/i18n';
@@ -16,7 +10,7 @@ import { Screen } from 'quasar';
 
 const GEOJSON_URL = `${baseUrl}/map/buildings`;
 const isSmallScreen = Screen.lt.md;
-export class BuildingsLayerManager extends LayerManager<FilterParams> {
+export class BuildingsLayerManager extends LayerManager {
   buildingsData: FeatureCollection | null = null;
   filteredData: FeatureCollection | null = null;
   spiderfy: Spiderfy | null = null;
@@ -56,7 +50,23 @@ export class BuildingsLayerManager extends LayerManager<FilterParams> {
       cluster: true,
     });
 
-     map.addLayer({
+    // a cluster: a white disc with its count in EPFL red ($primary), lifted from the light map by a soft
+    // shadow: a larger, blurred, faint black circle under it, a little lower, as the EPFL menus' shadow
+    map.addLayer({
+      id: 'buildings-clusters-shadow',
+      type: 'circle',
+      source: 'buildings',
+      filter: ['has', 'point_count'],
+      paint: {
+        'circle-radius': 25,
+        'circle-blur': 0.4,
+        'circle-color': '#000000',
+        'circle-opacity': 0.1,
+        'circle-translate': [0, 1],
+      },
+    });
+
+    map.addLayer({
       id: 'buildings-clusters',
       type: 'symbol',
       source: 'buildings',
@@ -64,11 +74,12 @@ export class BuildingsLayerManager extends LayerManager<FilterParams> {
       layout: {
         'icon-image': 'marker-icon',
         'icon-allow-overlap': true,
-        'icon-size': 2, //['case', ['has', 'point_count'], 2, 1],
+        // 25px circle.png at 1.6: about 40px, room for a 3-digit count
+        'icon-size': 1.6,
       },
       paint: {
-        'icon-color': '#f2c037',
-      }
+        'icon-color': '#ffffff',
+      },
     });
 
     map.addLayer({
@@ -78,7 +89,10 @@ export class BuildingsLayerManager extends LayerManager<FilterParams> {
       layout: {
         'text-field': '{point_count_abbreviated}',
         'text-font': ['Roboto Regular'],
-        'text-size': 12,
+        'text-size': 14,
+      },
+      paint: {
+        'text-color': '#ff0000',
       },
     });
 
@@ -158,6 +172,7 @@ export class BuildingsLayerManager extends LayerManager<FilterParams> {
   setVisible(map: Map, visible: boolean): void {
     const visibility = visible ? 'visible' : 'none';
     [
+      'buildings-clusters-shadow',
       'buildings-clusters',
       'buildings-cluster-count',
       'buildings-unclustered-point',
@@ -230,84 +245,15 @@ export class BuildingsLayerManager extends LayerManager<FilterParams> {
     return divContainer;
   }
 
-  filter(map: Map, filter: FilterParams): void {
+  /** The building features the map shows now: all of them, less the ones the filters remove. */
+  shownFeatures(): Feature[] {
+    return (this.filteredData ?? this.buildingsData)?.features ?? [];
+  }
+
+  filter(map: Map, keep: FeatureFilter): void {
     if (!this.buildingsData) return;
 
-    const filteredFeatures = this.buildingsData.features.filter(
-      (feature: Feature<Geometry, GeoJsonProperties>) => {
-        let filtered = true;
-        if (filtered && filter.construction_years) {
-          filtered =
-            feature.properties?.construction_year >= filter.construction_years[0] &&
-            feature.properties?.construction_year <= filter.construction_years[1];
-        }
-        if (filtered && filter.altitudes) {
-          filtered =
-            feature.properties?.altitude >= filter.altitudes[0] &&
-            feature.properties?.altitude <= filter.altitudes[1];
-        }
-        if (filtered && filter.countries && filter.countries.length) {
-          filtered = filter.countries.includes(
-            feature.properties?.country,
-          );
-        }
-        if (filtered && filter.cities && filter.cities.length) {
-          filtered = filter.cities.includes(
-            `${feature.properties?.city}, ${feature.properties?.country}`,
-          );
-        }
-        if (filtered && filter.climate_zones && filter.climate_zones.length) {
-          filtered = filter.climate_zones.includes(
-            feature.properties?.climate_zone,
-          );
-        }
-        if (filtered && filter.study_ids && filter.study_ids.length) {
-          filtered = filter.study_ids.includes(
-            feature.properties?.study_id,
-          );
-        }
-        if (filtered && filter.building_types && filter.building_types.length) {
-          filtered = filter.building_types.includes(
-            feature.properties?.building_type,
-          );
-        }
-        if (filtered && filter.age_groups && filter.age_groups.length) {
-          filtered = filter.age_groups.includes(
-            feature.properties?.age_group,
-          );
-        }
-        if (filtered && filter.socioeconomic_status && filter.socioeconomic_status.length) {
-          filtered = filter.socioeconomic_status.includes(
-            feature.properties?.socioeconomic_status,
-          );
-        }
-        if (filtered && filter.outdoor_envs && filter.outdoor_envs.length) {
-          filtered = filter.outdoor_envs.includes(
-            feature.properties?.outdoor_env,
-          );
-        }
-        if (filtered && filter.mechanical_ventilation) {
-          filtered = filter.mechanical_ventilation === feature.properties?.mechanical_ventilation;
-        }
-        if (filtered && filter.mechanical_ventilation_types && filter.mechanical_ventilation_types.length) {
-          filtered =
-            filter.mechanical_ventilation_types.filter((vent) =>
-              feature.properties?.mechanical_ventilation_types.includes(vent),
-            ).length > 0;
-        }
-        if (
-          filtered &&
-          filter.study_ids &&
-          filter.study_ids.length &&
-          feature.properties?.study_id !== undefined
-        ) {
-          filtered = filter.study_ids.includes(
-            feature.properties.study_id,
-          );
-        }
-        return filtered;
-      },
-    );
+    const filteredFeatures = this.buildingsData.features.filter((feature) => keep(feature.properties));
     this.filteredData = {
       ...this.buildingsData,
       features: filteredFeatures,

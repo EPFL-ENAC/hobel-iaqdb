@@ -2,7 +2,7 @@ import { defineStore } from 'pinia';
 import { BuildingsLayerManager } from '@/layers/buildings';
 import { ClimateZonesLayerManager } from '@/layers/climate_zones';
 import type { Map } from 'maplibre-gl';
-import type { FilterParams } from '@/stores/filters';
+import type { FeatureFilter } from '@/layers/models';
 
 export type LayerSelection = {
   id: string;
@@ -13,11 +13,11 @@ export const useMapStore = defineStore('map', () => {
   const catalogStore = useCatalogStore();
   
   const map = ref<Map>();
-  const filtersApplied = ref<number>(0);
   const showMap = ref(true);
 
+  const buildingsLayer = new BuildingsLayerManager(onStudySelected);
   const layerManagers = [
-    new BuildingsLayerManager(onStudySelected),
+    buildingsLayer,
     new ClimateZonesLayerManager(),
   ];
 
@@ -30,8 +30,21 @@ export const useMapStore = defineStore('map', () => {
     if (catalogStore.showStudyDetails && catalogStore.study?.identifier === id) {
       catalogStore.showStudyDetails = false;
     } else {
-      void catalogStore.loadStudy(id).then(() => catalogStore.showStudyDetails = true);
+      openStudy(id);
     }
+  }
+
+  /**
+   * Show the details of a study.
+   * @param id the study identifier
+   */
+  function openStudy(id: string) {
+    void catalogStore.loadStudy(id).then(() => catalogStore.showStudyDetails = true);
+  }
+
+  /** The building features the map shows now, after the filters. */
+  function shownBuildings() {
+    return buildingsLayer.shownFeatures();
   }
 
   /**
@@ -57,20 +70,19 @@ export const useMapStore = defineStore('map', () => {
   }
 
   /**
-   * Apply the data filters to the layers.
-   * @param filters the data filters parameters
+   * Show only the features that pass the filter, on the visible layers.
+   * @param keep whether a feature shows, from its properties
    */
-  function applyFilters(filters: FilterParams) {
+  function applyFilters(keep: FeatureFilter) {
     if (!map.value) return;
     layerSelections.map((layer) => {
       if (map.value && layer.visible) {
         const manager = getLayerManager(layer.id);
         if (manager) {
-          manager.filter(map.value, filters);
+          manager.filter(map.value, keep);
         }
       }
     });
-    filtersApplied.value++;
   }
 
   /**
@@ -104,11 +116,12 @@ export const useMapStore = defineStore('map', () => {
     showMap,
     map,
     layerSelections,
-    filtersApplied,
     applyFilters,
     applyLayerVisibility,
     initLayers,
     getLayerManager,
     findLayer,
+    openStudy,
+    shownBuildings,
   };
 });

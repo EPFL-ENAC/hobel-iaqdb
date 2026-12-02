@@ -1,6 +1,7 @@
 <template>
   <q-table
     flat
+    class="data-table"
     :rows="rows"
     :columns="columns"
     v-model:pagination="pagination"

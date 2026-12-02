@@ -4,6 +4,30 @@ a {
   color: black;
 }
 
+/* EPFL buttons: the filled red ones lie flat, with square corners; a hover darkens the red, nothing else. The focus
+   layer stays in the button, unseen: a click moves the focus to it */
+.q-btn.bg-primary {
+  border-radius: 2px;
+  transition: background-color 0.15s ease-in-out;
+
+  &::before {
+    box-shadow: none;
+  }
+
+  > .q-focus-helper {
+    background: transparent !important;
+  }
+
+  &:hover {
+    background: #b51f1f !important;
+  }
+
+  &:focus-visible {
+    outline: 2px solid $primary;
+    outline-offset: 2px;
+  }
+}
+
 a.q-markdown--link,
 a.epfl {
   text-decoration: underline;
@@ -79,6 +103,112 @@ p:last-child {
   padding-right: 0;
 }
 
+/* Page tabs, in the EPFL manner: sentence case on the left, a line icon before the label, the active tab
+   in red with a thin red line under it, a color change on hover. Use with <q-tabs dense no-caps inline-label align="left" class="page-tabs">. */
+.page-tabs {
+  color: $grey-7;
+  border-bottom: 1px solid $grey-4;
+
+  .q-tabs__content {
+    gap: 0.5rem;
+  }
+
+  .q-tab {
+    padding: 0 1rem;
+    opacity: 1;
+    transition: color 0.15s ease-in-out;
+
+    &:hover {
+      color: $grey-10;
+    }
+
+    &--active,
+    &--active:hover {
+      color: $primary;
+    }
+
+    &:focus-visible .q-tab__content {
+      outline: 2px solid $grey-8;
+      outline-offset: 2px;
+    }
+  }
+
+  .q-tab__icon {
+    font-size: 1.25rem;
+  }
+
+  .q-tab__label {
+    font-size: 0.9375rem;
+    font-weight: 500;
+    line-height: 1.5;
+    letter-spacing: 0;
+  }
+
+  .q-tab__indicator {
+    height: 2px;
+    color: $primary;
+  }
+
+  // the color change says enough: no grey block, no ripple. The block stays in the page, unseen: a click moves
+  // the focus to it, so the tab shows no focus ring after a click
+  .q-tab.q-focusable > .q-focus-helper {
+    opacity: 0;
+  }
+
+  .q-ripple {
+    display: none;
+  }
+}
+
+/* Tables of records, in the EPFL manner: small uppercase column names over a dark rule, thin grey lines
+   between the rows, numbers in even figures, the sorted column dark. On a q-table or a plain <table>:
+   class="data-table". The study list is a grid, but it takes the same measures. */
+.data-table {
+  font-variant-numeric: tabular-nums;
+
+  thead tr th {
+    padding-top: 0.625rem;
+    padding-bottom: 0.625rem;
+    font-size: 0.75rem;
+    font-weight: 500;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: $grey-7;
+    border-bottom: 1px solid $grey-10;
+    transition: color 0.15s ease-in-out;
+
+    &.sortable:hover,
+    &.sorted {
+      color: $grey-10;
+    }
+  }
+
+  tbody tr td {
+    font-size: 0.875rem;
+    color: $grey-9;
+    border-color: $grey-3;
+  }
+
+  .q-table__bottom {
+    font-size: 0.8125rem;
+    color: $grey-7;
+  }
+}
+
+/* What a row opens in a data table: the record's details, quiet under it */
+.data-table__detail {
+  max-height: 20rem;
+  margin: 0;
+  padding: 0.75rem 1rem;
+  overflow: auto;
+  border: 1px solid $grey-4;
+  border-radius: 2px;
+  background: $grey-1;
+  font-size: 0.8125rem;
+  line-height: 1.5;
+  color: $grey-9;
+}
+
 .circle-letter {
   display: inline-flex;
   justify-content: center;
@@ -117,8 +247,21 @@ p:last-child {
 }
 
 .explore-container {
-  max-width: 1400px;
+  max-width: $page-width;
   margin: 0 auto;
+}
+
+/* The other pages' column: the explore sections' width and gutter, so that all pages line up */
+.page-column {
+  max-width: calc(#{$page-width} + 48px);
+  margin: 0 auto;
+  padding-left: 24px;
+  padding-right: 24px;
+
+  @media (max-width: $breakpoint-xs-max) {
+    padding-left: 16px;
+    padding-right: 16px;
+  }
 }
 
 /* The last line of an explore figure: a link on the left, a hint on the right */

@@ -1,6 +1,10 @@
 import type { Map } from 'maplibre-gl';
+import type { GeoJsonProperties } from 'geojson';
 
-export abstract class LayerManager<T> {
+/** Whether a feature of a layer shows, from its properties. */
+export type FeatureFilter = (properties: GeoJsonProperties) => boolean;
+
+export abstract class LayerManager {
   /**
    * Get the identifier of the managed layer.
    */
@@ -19,5 +23,5 @@ export abstract class LayerManager<T> {
   /**
    * Filter the layer.
    */
-  abstract filter(map: Map, filter: T): void;
+  abstract filter(map: Map, keep: FeatureFilter): void;
 }

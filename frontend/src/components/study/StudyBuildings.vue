@@ -13,6 +13,7 @@
     <q-table
       ref="tableRef"
       flat
+      class="data-table"
       responsive
       :rows="rows"
       :columns="columms"
@@ -38,7 +39,17 @@
       <template v-slot:body="props">
         <q-tr :props="props">
           <q-td auto-width>
-            <q-btn flat size="sm" color="accent" round dense @click="props.expand = !props.expand" :icon="props.expand ? 'remove' : 'add'" />
+            <q-btn
+              flat
+              round
+              dense
+              size="sm"
+              color="grey-8"
+              :icon="props.expand ? 'expand_less' : 'expand_more'"
+              :aria-expanded="props.expand"
+              :aria-label="props.expand ? t('study.hide_details') : t('study.show_details')"
+              @click="props.expand = !props.expand"
+            />
           </q-td>
           <q-td
             v-for="col in props.cols"
@@ -46,31 +57,22 @@
             :props="props"
           >
             <span v-if="col.name === 'climate_zone' && props.row.climate_zone" class="row items-center no-wrap q-gutter-x-xs">
-              <q-badge :label="col.value" />
+              <span>{{ col.value }}</span>
               <GlossaryTip :term="props.row.climate_zone" />
+            </span>
+            <span v-else-if="col.name === 'city'" :title="`${props.row.long}, ${props.row.lat}`">
+              {{ [props.row.city, countryLabel(props.row.country)].filter(Boolean).join(', ') }}
             </span>
             <template v-else>{{ col.value }}</template>
           </q-td>
         </q-tr>
         <q-tr v-show="props.expand" :props="props">
           <q-td colspan="100%">
-            <pre class="text-left">{{ props.row.spaces }}</pre>
+            <pre class="data-table__detail">{{ props.row.spaces }}</pre>
           </q-td>
         </q-tr>
       </template>
 
-      <template v-slot:body-cell-city="props">
-        <q-td :props="props">
-          <span :title="`${props.row.long}, ${props.row.lat}`">
-            {{ props.row.city }}, {{ props.row.country }}
-          </span>
-        </q-td>
-      </template>
-      <template v-slot:body-cell-climate_zone="props">
-        <q-td :props="props">
-          <q-badge :label="props.row.climate_zone" />
-        </q-td>
-      </template>
     </q-table>
   </div>
 </template>
@@ -80,7 +82,7 @@ import MaplibreMap from '@/components/MaplibreMap.vue';
 import GlossaryTip from '@/components/GlossaryTip.vue';
 import type { Map } from 'maplibre-gl';
 import type { Building, Space } from '@/models';
-import { outdoorEnvOptions, type OptionItem } from '@/utils/options';
+import { countryLabel, outdoorEnvOptions, type OptionItem } from '@/utils/options';
 import { formatClimateZone } from '@/utils/glossary';
 import { useStudyItemsTable } from '@/composables/useStudyItemsTable';
 
@@ -143,7 +145,7 @@ const columms = computed(() => {
     {
       name: 'spaces',
       label: t('spaces'),
-      align: 'left' as const,
+      align: 'right' as const,
       field: 'spaces',
       format: (v: Space[]) => {
         return v?.length || 0;
@@ -154,11 +156,8 @@ const columms = computed(() => {
 
 function onMapLoaded(map: Map) {
   void mapStore.initLayers(map).then(() => {
-    if (catalogStore.study?.identifier) {
-      mapStore.applyFilters({
-        study_ids: [catalogStore.study?.identifier],
-      });
-    }
+    const identifier = catalogStore.study?.identifier;
+    if (identifier) mapStore.applyFilters((building) => building?.study_id === identifier);
   });
 }
 

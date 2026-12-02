@@ -1,6 +1,7 @@
 <template>
   <q-table
     flat
+    class="data-table"
     :rows="rows"
     :columns="columns"
     v-model:pagination="pagination"
@@ -220,9 +221,12 @@ function onRequest(props: { pagination: Pagination }) {
 function loadStudyOptions() {
   // ponytail: first 1000 studies only, page the select if the catalog ever grows past it
   catalogStore
-    .loadStudySummaries(0, 1000, false)
+    .loadStudySummaries(0, 1000)
     .then((result) => {
-      studyOptions.value = result.data.map((s) => ({ label: `${s.identifier} - ${s.name}`, value: Number(s.id) }));
+      studyOptions.value = result.data.map((s) => ({
+        label: s.name ? `${s.identifier} - ${s.name}` : s.identifier,
+        value: Number(s.id),
+      }));
     })
     .catch(notifyError);
 }

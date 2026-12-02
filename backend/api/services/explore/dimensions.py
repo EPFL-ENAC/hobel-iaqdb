@@ -211,6 +211,8 @@ DIMENSIONS: dict[str, DimensionSpec] = {
     for d in (
         _category("study", "Study", "study", "identifier", "identifier", "dataset"),
         _category("dataset", "Dataset", "dataset", "id", "$dataset.id", None),
+        # the data hub map shows the buildings a filter keeps, by their id
+        _category("building", "Building", "building", "id", "$building.id", None),
         _category(
             "country", "Country", "building", "country", "$building.country", "city"
         ),
