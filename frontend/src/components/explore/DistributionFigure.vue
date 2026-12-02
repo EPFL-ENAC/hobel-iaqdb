@@ -133,6 +133,8 @@ const error = computed(() => statsRequest.error.value);
 const emptyMessage = computed(() => {
   if (!parameter.value || !benchmark.value) return noDataMessage.value;
   if (statsRequest.empty.value) return noDataMessage.value;
+  // the levels are not in yet: the spinner, not a message
+  if (statsRequest.loading.value || !statsRequest.result.value) return '';
   // every group is below the minimum sample size: the figure says so in its place,
   // or that there is no data when the only group left out is the unknown one
   return rows.value.length ? '' : hiddenText.value || noDataMessage.value;
