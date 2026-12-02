@@ -1,12 +1,16 @@
 <template>
   <section ref="top" class="study-list page-column">
+    <!-- the list's caption, over its header: the count as its title on the left, the search on the right -->
     <div class="study-list__toolbar">
+      <!-- none when nothing matches: the message under it says so -->
+      <h2 v-if="ready && sorted.length" class="study-list__count" aria-live="polite">{{ countLabel }}</h2>
       <q-input
         v-model="query"
         class="study-list__search"
         outlined
         dense
         clearable
+        color="grey-10"
         :debounce="150"
         :placeholder="t('study_list.search')"
         :aria-label="t('study_list.search')"
@@ -15,7 +19,6 @@
           <q-icon name="search" />
         </template>
       </q-input>
-      <div v-if="ready" class="study-list__count" aria-live="polite">{{ countLabel }}</div>
       <!-- in a narrow list the column headers are hidden: the sort is a menu -->
       <q-select
         v-model="sortChoice"
@@ -39,7 +42,7 @@
       <q-spinner-dots color="grey-6" size="40px" />
       <p>{{ t('study_list.loading') }}</p>
     </div>
-    <div v-else-if="!sorted.length" class="study-list__state">
+    <div v-else-if="!sorted.length" class="study-list__state" role="status">
       <template v-if="query">
         <p>{{ t('study_list.none_found', { query }) }}</p>
         <q-btn flat no-caps color="grey-10" :label="t('study_list.clear_search')" @click="query = ''" />
@@ -59,13 +62,13 @@
           @click="column.key && sortBy(column.key)"
         >
           {{ column.label }}
-          <q-icon v-if="column.key === sort.key" :name="sort.desc ? 'arrow_downward' : 'arrow_upward'" size="14px" />
+          <q-icon v-if="column.key" :name="arrow(column.key)" size="14px" class="study-list__arrow" />
         </button>
       </div>
 
       <ul class="study-list__rows">
         <li v-for="study in pageRows" :key="study.identifier" class="study-row" @click="onRowClick($event, study)">
-          <router-link :to="studyLink(study)" class="study-row__name">{{ study.name }}</router-link>
+          <router-link :to="studyLink(study)" class="study-row__name">{{ studyTitle(study) }}</router-link>
           <div class="study-row__facts">
             <div class="study-row__location" :title="placesTitle(study)">
               <span>{{ countriesText(study) }}</span>
@@ -217,11 +220,14 @@ const sorted = computed(() => {
 const pages = computed(() => Math.ceil(sorted.value.length / PER_PAGE));
 const pageRows = computed(() => sorted.value.slice((page.value - 1) * PER_PAGE, page.value * PER_PAGE));
 
-const countLabel = computed(() =>
-  matched.value.length === filtered.value.length
-    ? t('studies_with_count', filtered.value.length)
-    : t('study_list.count', { shown: matched.value.length, total: filtered.value.length }),
-);
+/** the list's title: how many studies it shows, and what keeps them, the filters or the search */
+const countLabel = computed(() => {
+  const count = matched.value.length;
+  const search = query.value?.trim();
+  const narrowed = filtered.value.length < studies.value.length;
+  if (search) return t(narrowed ? 'study_list.found_filtered' : 'study_list.found', { query: search, count }, count);
+  return t(narrowed ? 'study_list.filtered' : 'study_list.all', count);
+});
 
 onMounted(load);
 watch(() => filtersStore.updates, applyFilters);
@@ -267,8 +273,13 @@ function searchText(study: StudySummary) {
   return foldText([study.name, study.description, study.identifier, ...places].join(' '));
 }
 
+/** the study's name, or its identifier when it has none: a study may be published without a name */
+function studyTitle(study: StudySummary) {
+  return study.name || study.identifier;
+}
+
 function byName(a: StudySummary, b: StudySummary) {
-  return a.name.localeCompare(b.name, undefined, { sensitivity: 'base' });
+  return studyTitle(a).localeCompare(studyTitle(b), undefined, { sensitivity: 'base' });
 }
 
 function sortValue(study: StudySummary, key: Exclude<SortKey, 'name'>): number | null {
@@ -276,11 +287,21 @@ function sortValue(study: StudySummary, key: Exclude<SortKey, 'name'>): number |
   return key === 'buildings' ? study.buildings_count : study.datasets_count;
 }
 
+/** the order a first click on a column gives: names A to Z, years and counts largest first */
+function startsDesc(key: SortKey) {
+  return key !== 'name';
+}
+
 /** A click on a column header sorts by it; a second click turns the order around. */
 function sortBy(key: SortKey) {
-  // names read A to Z first, years and counts largest first
-  const desc = sort.value.key === key ? !sort.value.desc : key !== 'name';
+  const desc = sort.value.key === key ? !sort.value.desc : startsDesc(key);
   sort.value = { key, desc };
+}
+
+/** a column's arrow: the order of the list when sorted by it, else the order a click gives */
+function arrow(key: SortKey) {
+  const desc = sort.value.key === key ? sort.value.desc : startsDesc(key);
+  return desc ? 'arrow_downward' : 'arrow_upward';
 }
 
 function yearsText(study: StudySummary) {
@@ -331,26 +352,49 @@ function toTop() {
 .study-list {
   // the layout follows the width the list has, not the screen's: the drawers take their share
   container-type: inline-size;
-  padding-top: 24px;
+  padding-top: 32px;
   padding-bottom: 48px;
 }
 
+// the caption sits on the list: its title over the names, the search's right edge on the end of the header's rule
 .study-list__toolbar {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 12px 24px;
-  margin-bottom: 16px;
-}
-
-.study-list__search {
-  flex: 1 1 320px;
-  max-width: 520px;
+  margin-bottom: 20px;
 }
 
 .study-list__count {
-  font-size: 0.875rem;
-  color: $grey-8;
+  margin: 0;
+  padding-left: 12px;
+  font-size: 1.25rem;
+  font-weight: 500;
+  line-height: 1.3;
+  letter-spacing: normal;
+  color: $grey-10;
+}
+
+// as the selects: a square grey hairline, darker under the pointer, a dark hairline when focused, never a red frame
+.study-list__search {
+  flex: 0 1 400px;
+  margin-left: auto;
+
+  :deep(.q-field__control) {
+    border-radius: 2px;
+
+    &:before {
+      border-color: $grey-5;
+    }
+
+    &:hover:before {
+      border-color: $grey-8;
+    }
+  }
+
+  &.q-field--highlighted :deep(.q-field__control:after) {
+    border-width: 1px;
+  }
 }
 
 .study-list__sort {
@@ -377,6 +421,10 @@ function toTop() {
   padding: 0 12px;
 }
 
+.study-list__arrow {
+  visibility: hidden;
+}
+
 // the names of the columns over a dark rule, as in the other tables of records (.data-table)
 .study-list__head {
   grid-template-areas: 'name location years buildings datasets .';
@@ -397,11 +445,22 @@ function toTop() {
   text-transform: uppercase;
   color: $grey-7;
   cursor: pointer;
-  transition: color 0.15s ease-in-out;
 
   &:hover:enabled,
   &--active {
     color: $grey-10;
+  }
+
+  // the arrow of the order a click gives, under the pointer: lighter than the arrow of the order shown
+  &:hover:enabled .study-list__arrow {
+    visibility: visible;
+    color: $grey-6;
+  }
+
+  &--active .study-list__arrow,
+  &--active:hover:enabled .study-list__arrow {
+    visibility: visible;
+    color: inherit;
   }
 
   &:disabled {
@@ -443,11 +502,13 @@ function toTop() {
   padding-bottom: 16px;
   border-bottom: 1px solid $grey-3;
   cursor: pointer;
-  transition: background-color 0.15s ease-in-out;
 
-  // the row under the pointer: a light grey, its name and arrow red, as the EPFL links turn. Nothing moves.
-  &:hover {
-    background: $grey-1;
+  // the row under the pointer, or whose name has the keyboard's focus: a grey band with a red bar on its left edge,
+  // its name and arrow red, as the EPFL links turn. At once, without a fade, and nothing moves
+  &:hover,
+  &:has(.study-row__name:focus-visible) {
+    background: $grey-2;
+    box-shadow: inset 3px 0 0 $primary;
 
     .study-row__name,
     .study-row__go {
@@ -462,11 +523,10 @@ function toTop() {
   font-weight: 500;
   line-height: 1.4;
   color: $grey-10;
-  transition: color 0.15s ease-in-out;
 
+  // the row shows the focus
   &:focus-visible {
-    outline: 2px solid $grey-8;
-    outline-offset: 2px;
+    outline: none;
   }
 }
 
@@ -571,7 +631,6 @@ function toTop() {
   grid-area: go;
   margin-top: 1px;
   color: $grey-6;
-  transition: color 0.15s ease-in-out;
 }
 
 .study-list__pages {
@@ -589,6 +648,17 @@ function toTop() {
 @container (max-width: 760px) {
   .study-list__sort {
     display: block;
+  }
+
+  // the title on a line of its own, the search and the sort under it
+  .study-list__count {
+    flex-basis: 100%;
+    padding-left: 4px;
+  }
+
+  .study-list__search {
+    flex: 1 1 200px;
+    margin-left: 0;
   }
 
   .study-list__head {

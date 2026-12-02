@@ -53,11 +53,33 @@ const study = computed(() => catalogStore.study);
     "item1";
 }
 
-/* Medium and up: 2 columns */
+/* Medium and up: 2 columns. Two rows too, the tabs and their panel: the facts start with the panel, level with the
+   map, not with the tabs */
 @media (min-width: 1024px) {
   .grid {
     grid-template-columns: 2fr 1fr;
-    grid-template-areas: "item1 item2";
+    grid-template-rows: auto auto;
+    grid-template-areas:
+      "item1 ."
+      "item1 item2";
+    row-gap: 0;
+  }
+
+  // the tabs and their panel take the rows of this grid: the left column spans both, and so does the tabs' box in it
+  .item1,
+  .item1 > * {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: subgrid;
+  }
+
+  .item1 > * {
+    grid-row: span 2;
+  }
+
+  // the room the panel leaves above the map (a q-tab-panel's padding)
+  .item2 {
+    padding-top: 16px;
   }
 }
 

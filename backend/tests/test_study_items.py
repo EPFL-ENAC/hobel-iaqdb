@@ -46,3 +46,16 @@ async def test_study_summaries_carry_years_and_counts(session, client):
     (summary,) = res.json()["data"]
     assert (summary["start_year"], summary["end_year"]) == (2019, 2021)
     assert (summary["buildings_count"], summary["datasets_count"]) == (3, 2)
+
+
+async def test_study_summaries_of_a_study_without_buildings(session, client):
+    await make_catalog(session)
+    session.add(Study(identifier="study-b", name="Study B"))
+    await session.commit()
+    params = {"range": json.dumps([0, 9]), "sort": json.dumps(["identifier", "ASC"])}
+    res = await client.get("/catalog/study-summaries", params=params)
+    assert res.status_code == 200
+    a, b = res.json()["data"]
+    assert a["cities"] == ["Berlin, DE", "Zurich, CH"]
+    assert (b["buildings_count"], b["datasets_count"]) == (0, 0)
+    assert (b["countries"], b["cities"]) == ([], [])

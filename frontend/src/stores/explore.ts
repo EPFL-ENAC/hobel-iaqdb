@@ -90,7 +90,7 @@ export const useExploreStore = defineStore(
           .loadStudySummaries(0, 1000)
           .then((res) => {
             studyNames.value = new Map(
-              res.data.map((s) => [s.identifier, s.name]),
+              res.data.map((s) => [s.identifier, s.name || s.identifier]),
             );
           })
           .catch((err: unknown) => {

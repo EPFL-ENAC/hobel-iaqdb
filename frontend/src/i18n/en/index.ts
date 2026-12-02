@@ -13,7 +13,11 @@ export default {
   },
   study_list: {
     search: 'Search by name, topic, country or city',
-    count: '{shown} of {total} studies',
+    all: 'No studies | 1 study | All {count} studies',
+    filtered: 'No studies match your filters | 1 study matches your filters | {count} studies match your filters',
+    found: 'No studies match "{query}" | 1 study matches "{query}" | {count} studies match "{query}"',
+    found_filtered:
+      'No studies match "{query}" and your filters | 1 study matches "{query}" and your filters | {count} studies match "{query}" and your filters',
     study: 'Study',
     location: 'Location',
     years: 'Years',

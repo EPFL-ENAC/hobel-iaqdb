@@ -98,8 +98,8 @@ export interface StudiesResult extends ListResult {
 
 export interface StudySummary extends DBModel {
   identifier: string;
-  name: string;
-  description: string;
+  name: string | null;
+  description: string | null;
   color: string;
   countries: string[];
   cities: string[];

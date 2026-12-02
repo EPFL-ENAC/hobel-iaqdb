@@ -4,6 +4,7 @@ import MaplibreGeocoder, {
   type MaplibreGeocoderFeatureResults,
 } from '@maplibre/maplibre-gl-geocoder';
 import type { Feature } from 'geojson';
+import type { FitBoundsOptions } from 'maplibre-gl';
 import { t } from '@/boot/i18n';
 import { escapeHtml, foldText } from '@/utils/strings';
 import { countryLabel } from '@/utils/options';
@@ -24,8 +25,8 @@ interface Group {
   kind: MapSearchKind;
   label: string;
   studyId?: string;
-  /** the country name, for a city */
-  country?: string;
+  /** the country name, for a city: none when its buildings have no country */
+  country?: string | undefined;
   studies: Set<string>;
   countries: Set<string>;
   buildings: number;
@@ -49,9 +50,10 @@ function details(group: Group): string {
   if (group.kind === 'study') {
     const countries = [...group.countries].sort();
     const shown = countries.length > 3 ? [...countries.slice(0, 3), `+${countries.length - 3}`] : countries;
-    return [t('map_search.study'), shown.join(', '), buildings].join(' · ');
+    return [t('map_search.study'), shown.join(', '), buildings].filter(Boolean).join(' · ');
   }
-  if (group.kind === 'city') return [t('map_search.city'), group.country, studies, buildings].join(' · ');
+  if (group.kind === 'city')
+    return [t('map_search.city'), group.country, studies, buildings].filter(Boolean).join(' · ');
   return [t('map_search.country'), studies, buildings].join(' · ');
 }
 
@@ -73,7 +75,7 @@ export function searchBuildings(features: Feature[], query: string, limit: numbe
     lng: number,
     lat: number,
     studyId: string,
-    country: string,
+    country: string | undefined,
   ) => {
     let group = groups.get(key);
     if (!group) {
@@ -81,7 +83,7 @@ export function searchBuildings(features: Feature[], query: string, limit: numbe
       groups.set(key, group);
     }
     group.studies.add(studyId);
-    group.countries.add(country);
+    if (country) group.countries.add(country);
     group.buildings += 1;
     group.bbox = [
       Math.min(group.bbox[0], lng),
@@ -95,10 +97,11 @@ export function searchBuildings(features: Feature[], query: string, limit: numbe
     if (feature.geometry?.type !== 'Point' || !feature.properties) continue;
     const [lng, lat] = feature.geometry.coordinates as [number, number];
     const { study_id: studyId, study_name: studyName, city, country: code } = feature.properties;
-    const country = countryLabel(code);
+    // a building may have no country: it then adds none to its study's or its city's details
+    const country = code ? countryLabel(code) : undefined;
     add(`study:${studyId}`, { kind: 'study', label: studyName || studyId, studyId }, lng, lat, studyId, country);
     if (city) add(`city:${code}:${foldText(city)}`, { kind: 'city', label: city, country }, lng, lat, studyId, country);
-    if (code) add(`country:${code}`, { kind: 'country', label: country }, lng, lat, studyId, country);
+    if (country) add(`country:${code}`, { kind: 'country', label: country }, lng, lat, studyId, country);
   }
 
   const matches: { group: Group; rank: number }[] = [];
@@ -140,6 +143,14 @@ export function searchBuildings(features: Feature[], query: string, limit: numbe
 
 const LIMIT = 8;
 
+/**
+ * How the map moves to a result. Each result has a bounding box, so the geocoder hands these options to the map's
+ * fitBounds, though it types them as flyTo's. A result of one building, or of buildings at one point (geocoded from
+ * their city), has a box of no area: the map would zoom in as far as it goes. It stops at 15, a street's scale, where
+ * the buildings still cluster.
+ */
+const FIT_RESULT: FitBoundsOptions = { padding: 40, maxZoom: 15 };
+
 /** The study, city or country a result names, and what it holds, on two lines. */
 function renderResult(item: CarmenGeojsonFeature | { text: string }): string {
   const hit = 'properties' in item ? (item.properties as MapSearchHit | null) : null;
@@ -173,7 +184,7 @@ export function createMapSearch(
     limit: LIMIT,
     placeholder: t('map_search.placeholder'),
     render: renderResult,
-    flyTo: { padding: 40 },
+    flyTo: FIT_RESULT,
     marker: false,
     showResultMarkers: false,
     enableEventLogging: false,

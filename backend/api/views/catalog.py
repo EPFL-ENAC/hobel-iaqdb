@@ -14,7 +14,6 @@ from api.models.catalog import (
     Study,
     StudyRead,
     StudySummariesResult,
-    StudySummary,
 )
 from api.services.building import BuildingService
 from api.services.catalog_version import CatalogVersionService
@@ -23,7 +22,6 @@ from api.services.instrument import InstrumentService
 from api.services.publish import refresh_after_delete
 from api.services.space import SpaceService
 from api.services.study import StudyService
-from api.utils.colors import string_to_color
 from enacit4r_sql.utils.query import paramAsArray, paramAsDict
 from fastapi import APIRouter, BackgroundTasks, Depends, Query
 from sqlalchemy.ext.asyncio import AsyncEngine
@@ -49,48 +47,9 @@ async def get_study_summaries(
     range: str = Query(None),
     session: AsyncSession = Depends(get_session),
 ) -> StudySummariesResult:
-    """Get all study summaries"""
-    service = StudyService(session)
-    res = await service.find(
+    """Get the summaries of the studies: their places, years and counts"""
+    return await StudyService(session).find_summaries(
         paramAsDict(filter), paramAsArray(sort), paramAsArray(range)
-    )
-    if res is None:
-        return StudySummariesResult(studies=[])
-    # Make study summary from study
-    summaries = [
-        StudySummary(
-            id=study.id,
-            identifier=study.identifier,
-            name=study.name,
-            description=study.description,
-            countries=list(
-                set(
-                    [
-                        building.country
-                        for building in study.buildings
-                        if building.country
-                    ]
-                )
-            ),
-            cities=list(
-                set(
-                    [
-                        f"{building.city}, {building.country}"
-                        for building in study.buildings
-                        if building.city and building.country
-                    ]
-                )
-            ),
-            color=string_to_color(study.identifier),
-            start_year=study.start_year,
-            end_year=study.end_year,
-            buildings_count=len(study.buildings),
-            datasets_count=len(study.datasets),
-        )
-        for study in res.data
-    ]
-    return StudySummariesResult(
-        data=summaries, total=res.total, skip=res.skip, limit=res.limit
     )
 
 
