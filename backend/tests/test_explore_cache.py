@@ -1,0 +1,209 @@
+"""The explore cache across its tiers (docs/199-explore-load-performance.md):
+process memory, the `explore_cache` table, the computation, and the warm-up
+job that computes the stale rows again."""
+
+import gzip
+import json
+from datetime import datetime, timedelta, timezone
+
+import pytest
+from api.models.measurement import ExploreCacheEntry
+from api.services.catalog_version import CatalogVersionService
+from api.services.explore import warmup
+from api.services.explore.cache import cache, key_of
+from sqlalchemy import text
+from tests.fixtures import make_catalog
+from tests.test_stats_metadata import loaded_fixture
+
+BY_COUNTRY = {"entity": "buildings", "by": "country"}
+
+
+def source(response) -> str:
+    """Where the body came from, as Server-Timing tells it."""
+    return response.headers["server-timing"].split('desc="', 1)[1].split('"', 1)[0]
+
+
+async def table(session) -> dict[str, tuple]:
+    """(catalog_version, hits) per `by` of the stored metadata rows."""
+    rows = await session.exec(
+        text("SELECT params, catalog_version, hits FROM explore_cache")
+    )
+    return {",".join(p.get("by", [])): (v, h) for p, v, h in rows.all()}
+
+
+async def bump(session) -> None:
+    await CatalogVersionService(session).bump()
+    await session.commit()
+
+
+async def test_the_table_serves_after_a_restart(client, session):
+    await make_catalog(session)
+    first = await client.get("/stats/metadata", params=BY_COUNTRY)
+    assert first.status_code == 200, first.text
+    assert source(first) == "computed"
+    assert source(await client.get("/stats/metadata", params=BY_COUNTRY)) == "memory"
+    # a restart: the memory is gone, the table stays
+    cache.memory.clear()
+    again = await client.get("/stats/metadata", params=BY_COUNTRY)
+    assert source(again) == "table"
+    assert again.json() == first.json()
+    assert again.headers["etag"] == first.headers["etag"]
+    # the computation and the table read count, the memory read does not
+    assert await table(session) == {"country": (1, 2)}
+
+
+async def test_a_data_change_computes_again(client, session):
+    await make_catalog(session)
+    first = await client.get("/stats/metadata", params=BY_COUNTRY)
+    await bump(session)
+    second = await client.get("/stats/metadata", params=BY_COUNTRY)
+    assert source(second) == "computed"
+    assert second.json()["meta"]["version"] == 2
+    assert second.headers["etag"] != first.headers["etag"]
+    # one row per route and parameters, whatever the versions
+    assert await table(session) == {"country": (2, 2)}
+
+
+async def test_gzip_is_sent_as_stored(client, session):
+    await make_catalog(session)
+    compressed = await client.get(
+        "/stats/metadata", params=BY_COUNTRY, headers={"Accept-Encoding": "gzip"}
+    )
+    assert compressed.headers["content-encoding"] == "gzip"
+    assert "Accept-Encoding" in compressed.headers["vary"]
+    plain = await client.get(
+        "/stats/metadata", params=BY_COUNTRY, headers={"Accept-Encoding": "identity"}
+    )
+    assert "content-encoding" not in plain.headers
+    assert json.loads(plain.content) == compressed.json()
+    stored = await session.exec(text("SELECT body FROM explore_cache"))
+    assert json.loads(gzip.decompress(stored.one()[0])) == compressed.json()
+
+
+async def test_study_summaries_are_cached_and_revalidated(client, session):
+    await make_catalog(session)
+    first = await client.get("/catalog/study-summaries", params={"range": "[0,999]"})
+    assert first.status_code == 200, first.text
+    assert first.headers["cache-control"] == "no-cache"
+    body = first.json()
+    assert body["total"] == 1
+    # the catalog shape keeps its null fields
+    assert "description" in body["data"][0]
+    second = await client.get("/catalog/study-summaries", params={"range": "[0,999]"})
+    assert source(second) == "memory"
+    etag = first.headers["etag"]
+    cached = await client.get(
+        "/catalog/study-summaries",
+        params={"range": "[0,999]"},
+        headers={"If-None-Match": etag},
+    )
+    assert cached.status_code == 304
+    await bump(session)
+    changed = await client.get("/catalog/study-summaries", params={"range": "[0,999]"})
+    assert source(changed) == "computed"
+
+
+async def test_warm_up_computes_stale_rows_most_read_first(
+    client, session, clean_db, monkeypatch
+):
+    await make_catalog(session)
+    for by, reads in (("country", 1), ("building_type", 3), ("climate_group", 2)):
+        for _ in range(reads):
+            cache.memory.clear()
+            await client.get(
+                "/stats/metadata", params={"entity": "buildings", "by": by}
+            )
+    await bump(session)
+    computed = []
+    get = cache.get
+
+    async def recording(session, route, params, version, read=True):
+        computed.append(params["by"][0])
+        return await get(session, route, params, version, read)
+
+    monkeypatch.setattr(cache, "get", recording)
+    assert await warmup.warm(clean_db, budget=60) == 3
+    assert computed == ["building_type", "climate_group", "country"]
+    # fresh now, and the warm-up read nothing
+    assert await table(session) == {
+        "country": (2, 1),
+        "building_type": (2, 3),
+        "climate_group": (2, 2),
+    }
+    monkeypatch.undo()
+    cache.memory.clear()
+    served = await client.get("/stats/metadata", params=BY_COUNTRY)
+    assert source(served) == "table"
+    assert served.json()["meta"]["version"] == 2
+    # nothing stale is left: a second run computes nothing
+    assert await warmup.warm(clean_db, budget=60) == 0
+
+
+async def test_warm_up_drops_invalid_and_unread_rows(session, clean_db):
+    now = datetime.now(timezone.utc)
+
+    def row(route: str, params: dict, read_at: datetime) -> ExploreCacheEntry:
+        return ExploreCacheEntry(
+            key=key_of(route, params),
+            route=route,
+            params=params,
+            catalog_version=0,
+            code_version="old",
+            body=gzip.compress(b"{}"),
+            compute_ms=1.0,
+            read_at=read_at,
+            updated_at=read_at,
+        )
+
+    session.add_all(
+        [
+            # no longer a valid query
+            row("metadata", {"entity": "nope"}, now),
+            # a route that is gone
+            row("gone", {}, now),
+            # valid, but nobody read it for 40 days
+            row("schema", {}, now - timedelta(days=40)),
+        ]
+    )
+    await session.commit()
+    assert await warmup.warm(clean_db, budget=60) == 0
+    assert (await session.exec(text("SELECT count(*) FROM explore_cache"))).one() == (
+        0,
+    )
+
+
+async def test_warm_up_runs_in_one_process(session, clean_db):
+    await make_catalog(session)
+    async with clean_db.connect() as other:
+        await other.execute(text(f"SELECT pg_advisory_lock({warmup.LOCK})"))
+        # another process holds the lock: this one returns at once
+        assert await warmup.warm(clean_db, budget=60) == 0
+        await other.execute(text(f"SELECT pg_advisory_unlock({warmup.LOCK})"))
+
+
+@pytest.mark.parametrize(
+    "params",
+    [
+        {"agg": "pairs", "x": "space.occupancy_density", "y": "co2"},
+        {"agg": "partners", "x": "space.occupancy_density"},
+    ],
+)
+async def test_metric_queries_read_days_with_the_hourly_result(
+    client, session, clean_db, tmp_path, params
+):
+    """A metric query at grain hour reads `measurement_day`: the mean of each
+    space is the one of its raw readings."""
+    await loaded_fixture(session, clean_db, tmp_path)
+    hour = (await client.get("/stats/relationships", params=params)).json()
+    raw = await client.get("/stats/relationships", params={**params, "grain": "raw"})
+    raw = raw.json()
+    assert len(hour["buckets"]) == len(raw["buckets"]) > 0
+    for got, expected in zip(hour["buckets"], raw["buckets"]):
+        assert got["key"] == expected["key"]
+        assert got["n"] == expected["n"]
+        assert got.get("n_spaces") == expected.get("n_spaces")
+        for (gx, gy), (ex, ey) in zip(
+            got.get("points", []), expected.get("points", [])
+        ):
+            assert gx == pytest.approx(ex)
+            assert gy == pytest.approx(ey)

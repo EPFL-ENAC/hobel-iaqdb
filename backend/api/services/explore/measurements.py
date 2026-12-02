@@ -22,6 +22,7 @@ from api.services.explore.envelope import (
 )
 from api.services.explore.facts import Fact, SpaceFact, check_raw_cap
 from api.services.explore.filters import apply_joined_filter, parse_filter
+from api.services.explore.load import heavy
 from api.services.explore.tables import instrument_links
 from fastapi import HTTPException
 from sqlalchemy import and_, func, literal_column
@@ -102,7 +103,11 @@ class MeasurementQueryService:
         statement = select(*keys, func.count(), fact.records(), *measures)
         statement = fact.where(statement, query, filter, query.parameters)
         statement = statement.select_from(frame.select_from).group_by(*keys)
-        rows = (await self.session.exec(statement)).all()
+        # hourly and raw rows are many: one heavy slot. More sort memory for
+        # the percentiles gave no gain (0.89 s against 0.88 s, 2026-12-02).
+        scan = agg in ("stats", "exceedance") and grain in ("hour", "raw")
+        async with heavy(scan):
+            rows = (await self.session.exec(statement)).all()
         # without keys an empty scan still yields one row of count 0
         return [
             self._bucket(agg, query, len(keys), row) for row in rows if row[len(keys)]

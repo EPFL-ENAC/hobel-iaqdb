@@ -1,10 +1,7 @@
 <template>
   <q-page>
     <ExploreHero />
-    <ExploreChapter
-      :title="t('explore_chapters.collection.title')"
-      :lead="t('explore_chapters.collection.lead')"
-    >
+    <ExploreChapter :title="t('explore_chapters.collection.title')" :lead="t('explore_chapters.collection.lead')">
       <!-- the building types rank with the first two: as wide as they are -->
       <FigureGrid>
         <MetadataFigure
@@ -84,6 +81,7 @@
     <ExploreChapter
       :title="t('explore_chapters.completeness.title')"
       :lead="t('explore_chapters.completeness.lead')"
+      :ready="!!exploreStore.schema"
     >
       <AvailabilityFigure
         :eyebrow="t('explore_figures.metadata_availability.eyebrow')"
@@ -93,6 +91,7 @@
     <ExploreChapter
       :title="t('explore_chapters.reference.title')"
       :lead="t('explore_chapters.reference.lead')"
+      :ready="!!exploreStore.schema"
     >
       <DistributionFigure
         v-if="exploreStore.schema"
@@ -113,6 +112,7 @@
     <ExploreChapter
       :title="t('explore_chapters.relationships.title')"
       :lead="t('explore_chapters.relationships.lead')"
+      :ready="!!exploreStore.schema"
     >
       <FigureGrid :columns="3">
         <GroupFigure

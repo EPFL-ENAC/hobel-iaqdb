@@ -1,13 +1,23 @@
 ---
-status: draft
+status: accepted
 issue: 199
 last_updated: 2026-12-02
-summary: The Explore page sends 60 requests on first load, and the slowest take 5 to 40 s. A shared cache that a warm-up job fills after each deploy and data upload serves the default page in about 300 ms. Exact shortcuts and small summary tables make most requests after a filter change take less than 300 ms. Rank correlation and hourly percentiles need a product decision.
+summary: The Explore page sends 60 requests on first load, and the slowest took 5 to 40 s. Phases 0, 1, 2 and 5 are implemented. A shared cache in Postgres, which a warm-up job fills after each deploy and data upload, serves the default page in 219 ms after a restart and in 88 ms from memory. Summary tables for filter changes, rank correlation, percentiles and the timestamps of the data upload are still open.
 ---
 
 # Explore page load time
 
 Issue #199. This plan measures the requests of the Explore page, finds why some are slow, and gives a strategy in phases. The target is 300 ms for the page. Where 300 ms is not possible, the target is a large gain. No phase changes a result that the page shows, except where the section "Open decisions" says so.
+
+## Status
+
+On 2026-12-02, phases 0, 1, 2 and 5 are implemented. Where the code differs from the first version of this plan, the text of the phase now describes the code. The section "Measured results" gives the numbers before and after. These items are still open:
+
+- Phase 3, the summary tables for filter changes.
+- Phase 4, a decision on rank correlation and hourly percentiles.
+- The cache of the `Parameter` rows (phase 1, small fixes).
+- The check of HTTP/2 and of `--timeout-keep-alive=0` (phase 5, connections).
+- Phase 6, the timestamps of the data upload. It is a separate issue.
 
 ## Problem
 
@@ -114,9 +124,9 @@ The phases go in order of gain for each day of work. Each phase can ship alone.
 
 ## Phase 0: measurement
 
-Add the benchmark script to the repository as `backend/scripts/explore_bench.py`, with the list of requests in `backend/scripts/explore_requests.txt`. The script runs the requests one after the other, or in the waves of the page. A `--cold` flag adds the unused filter key, so that each request misses the cache.
+The benchmark script is `backend/api/scripts/explore_bench.py`. The list of requests is `backend/api/scripts/explore_requests.txt`. `make explore-bench` runs the script against a running backend. By default, the script sends the requests in the waves of the page. With `args="--mode seq"`, it sends them one after the other. With `args="--cold"`, it adds an unused filter key, so that each request misses every tier of the cache. The script connects without a proxy, because a proxy adds its own time to each connection.
 
-Add a `Server-Timing` header to the explore routes. It gives the database time and the source of the answer: memory, table or computed. The browser developer tools then show where the time goes.
+The explore routes send a `Server-Timing` header. It gives the source of the answer (memory, table or computed), the time to serve it, and the time that the computation took. The browser developer tools then show where the time goes.
 
 Run the script before and after each phase, and add the numbers to this file.
 
@@ -128,49 +138,54 @@ Run the script before and after each phase, and add the numbers to this file.
 
 The measurement shows it. For `space.floor_area` against CO2, the two grains give the same n of 789 spaces. The slope and r are equal to 15 digits. The 14 metric requests took 14.2 s at hour grain and 2.6 s at day grain, one after the other. Each request took 0.14 to 0.32 s.
 
-If the grain is `hour` or `day`, change `_per_space` to read `Fact("day")`. `SpaceFact` in `facts.py` already reads `measurement_day` and can serve. Keep the grain `raw` as it is, because `measurement_hour` leaves out the statistical rows. The answer keeps `grain: "space"`.
+If the grain is `hour` or `day`, `_per_space` reads `measurement_day`. The grain `raw` stays as it is, because `measurement_hour` leaves out the statistical rows. The answer keeps `grain: "space"`. A test compares the answer at the default grain with the answer at the grain `raw`.
 
 ### Limit on heavy queries
 
-Add an `asyncio.Semaphore` in the explore services for the heavy aggregates: `matrix`, `pairs`, `partners`, `partnered`, and `stats` at hour or raw grain. Start with a limit of 2, and tune it with the benchmark. The light requests then get the CPU and return in their time alone, 0.01 to 0.3 s. The heavy requests take about the same total time as before.
+`heavy()` in `api/services/explore/load.py` holds an `asyncio.Semaphore` with 2 slots for each process. These queries take a slot:
+
+- `matrix`, `pairs`, `partners` and `partnered`, if x is a parameter. If x is a space metric, the query reads `measurement_day` and is light, so it does not take a slot.
+- `stats` and `exceedance` at hour or raw grain.
+
+The light requests then get the CPU. The limit has a cost: in wave 2, the group statistics wait behind the matrix and the partners of CO2. They took 11.9 s in the wave, and about 1 s alone.
 
 The semaphore works in one process. The backend runs one worker today. If it runs more, use a Postgres advisory lock with a small number of slots.
 
 ### Sort memory for percentiles
 
-`_rows` already sets `SET LOCAL work_mem` for Spearman ranks (`SORT_MEMORY`). Do the same for `stats` at hour and raw grain, so that the 46 MB sort of `percentile_cont` stays in memory. The gain is small, about 10 to 30 percent (estimate). With the limit of 2 heavy queries and 2 workers each, the extra memory stays under about 400 MB.
+Not done. With more sort memory, the group statistics took 0.89 s, and 0.88 s without it. So `stats` keeps the default `work_mem`. Only the Spearman ranks of `_rows` get `SORT_MEMORY`, through `sort_memory()` in `load.py`.
 
 ### Compression
 
-Add `GZipMiddleware` with a minimum size of 1 KB in `api/main.py`. Make sure that the ingress in production does not compress the answers a second time.
+`GZipMiddleware` is not used. It removed the `Content-Length` header of the file routes, and a test of the file downloads failed. The explore cache stores each answer compressed with gzip and sends it with `Content-Encoding: gzip` (phase 2). So the explore answers and the study summaries are compressed without the middleware. The other routes stay uncompressed. The default page now receives 217 KiB instead of 1086 KiB. The ingress in production must pass the compressed answers on as they are.
 
 ### Small fixes
 
-- Cache `/catalog/study-summaries` with the explore cache, under the catalog version. It is the slowest request of the warm page: 295 ms of 360 ms.
-- Add `pool_pre_ping=True` to `create_async_engine` in `api/db.py`. During the measurement, the database closed a connection, and the next request returned an error 500.
-- Keep the `Parameter` rows of `check_parameters` (`envelope.py`) in memory for each catalog version. Today each request loads them all.
+- Done: `/catalog/study-summaries` uses the explore cache, under the catalog version. It was the slowest request of the warm page: 295 ms of 360 ms.
+- Done: `create_async_engine` in `api/db.py` has `pool_pre_ping=True`. During the measurement, the database closed a connection, and the next request returned an error 500.
+- Not done: keep the `Parameter` rows of `check_parameters` (`envelope.py`) in memory for each catalog version. Each computation loads them all. A cached answer does not load them, so the gain is now small.
 
 ### Gain of phase 1
 
-Wave 1 goes from 4.4 s to about 1 s (estimate). Waves 2 and 3 stay slow, because of the Spearman matrix and the partners of CO2 and PM2.5.
+Wave 1 went from 4.2 s to 0.99 s on a cold cache. Waves 2 and 3 stay slow, at 37.7 s and 7.4 s, because of the Spearman matrix and the partners of CO2 and PM2.5.
 
 ## Phase 2: shared cache and warm-up
 
 ### Cache table
 
-Add a table `explore_cache` with an Alembic migration:
+The migration `7d2f4b8c1e95` adds the table `explore_cache`:
 
 | Column | Type | Content |
 | --- | --- | --- |
-| `key` | text, primary key | the canonical key of the request, without the versions |
+| `key` | text, primary key | the sha1 of the route and its canonical parameters, without the versions |
 | `route` | text | for example `relationships` |
 | `params` | jsonb | the canonical query, to compute the answer again |
 | `catalog_version` | integer | the catalog version of the answer |
 | `code_version` | text | the version of the code that made the answer |
-| `etag` | text | a hash of the body |
 | `body` | bytea | the JSON answer, compressed with gzip |
-| `compute_ms` | integer | the time to compute the answer |
+| `compute_ms` | double precision | the time to compute the answer |
 | `hits` | integer | the number of reads |
+| `read_at` | timestamptz | the time of the last read |
 | `updated_at` | timestamptz | the time of the last write |
 
 `respond()` in `cache.py` looks for the answer in this order:
@@ -179,36 +194,38 @@ Add a table `explore_cache` with an Alembic migration:
 2. The row of `explore_cache` with this key and the current catalog and code versions.
 3. The service. `respond()` then writes the row with `INSERT ... ON CONFLICT (key) DO UPDATE`.
 
-The ETag comes from the row, so a 304 works across processes and restarts. If the browser accepts gzip, `respond()` sends the stored gzip body with `Content-Encoding: gzip`. Make sure that `GZipMiddleware` does not compress it again.
+The ETag is a hash of the key, the catalog version and the code version. So `respond()` answers 304 without a read of the table, across processes and restarts. If the browser accepts gzip, `respond()` sends the stored gzip body with `Content-Encoding: gzip`. If not, it sends the body uncompressed.
 
-The code version replaces `STARTED` in the key. In production, it is the image tag, from an environment variable. In development, it stays the start time of the process, so a reload empties the cache as today.
+The code version replaces `STARTED` of #129. It is the sha1 of the Python files under `backend/api`, without `api/scripts`, which the server does not import. A deploy or a reload that changes no Python file keeps the rows. `cache.clear()` adds a generation number to the code version, so each test starts with no valid row.
 
-Two processes can compute the same key at the same time. The answer stays correct, but the work is done twice. If this happens often, take `pg_advisory_xact_lock(hashtext(key))` before the computation.
+In one process, identical requests at the same time wait for one computation. Two processes can compute the same key at the same time. The answer stays correct, but the work is done twice. If this happens often, take `pg_advisory_xact_lock(hashtext(key))` before the computation.
 
 ### Warm-up job
 
 A warm-up job computes the answers before the first visit:
 
-1. The job starts in a FastAPI lifespan task at startup. It also reads the catalog version every minute. If the version changes, the job starts again. So it covers each way that the data changes.
-2. A Postgres advisory lock makes sure that only one process runs the job.
-3. The job reads the rows of `explore_cache` whose versions are not current, from most hits to least.
-4. It computes each answer again, one request at a time, and writes the row with the current versions.
-5. It stops after a time budget, for example 15 minutes.
-6. It deletes the rows that nobody read in the last 30 days.
+1. The job (`api/services/explore/warmup.py`) starts in a FastAPI lifespan task, if `EXPLORE_WARMUP` is true. It is true by default.
+2. Every minute, the job reads the catalog version. A data upload bumps the version many times, so the job waits until the version stays the same for 5 minutes. The first check comes one minute after the start and does not wait, because a deploy changes the code version and not the catalog version.
+3. A Postgres advisory lock lets only one process run the job.
+4. The job deletes the rows that nobody read in the last 30 days.
+5. It reads the rows whose versions are not current: most hits first, then the most recent read.
+6. It computes each answer again, one request at a time, and writes the row with the current versions. These computations do not count as reads.
+7. It deletes a row if its route is gone, or if its parameters no longer make a valid request.
+8. It stops after `EXPLORE_WARMUP_BUDGET` seconds, 900 by default. It also stops if the catalog version changes, and the next check starts again.
 
-The cache learns the requests that users send. No list of requests must stay in step with the frontend. When the table is empty, the job reads `backend/scripts/explore_requests.txt`, the list of the benchmark script. If the defaults of the page change, the first visitor computes the new requests, and the next warm-up keeps them.
+The cache learns the requests that users send. No list of requests must stay in step with the frontend. The job does not read the list of the benchmark script. On a new database, the table is empty, so the first visitor computes the answers, and the next warm-ups keep them.
 
-Today the 60 default requests take 57 s one after the other. After phase 1, they take about 45 s (estimate). The job sends one request at a time, so it does not overload the database.
+On 2026-12-02, the warm-up of the 59 distinct answers of the default page took 62.1 s, one request at a time. The Spearman matrix took 34.6 s of it.
 
 Between a data upload and the end of the warm-up, a visitor gets live answers as today. This plan does not serve the answers of the previous catalog version during that time.
 
 ### Browser cache
 
-`respond()` sends `Cache-Control: private, max-age=300` with the ETag today. Keep it. After 5 minutes, the browser asks again with the ETag, and the backend answers 304 from the table.
+The explore routes keep `Cache-Control: private, max-age=300` with the ETag. After 5 minutes, the browser asks again with the ETag, and the backend answers 304. The study summaries send `Cache-Control: no-cache`, because an administrator who changes a study must see the change at once. The browser asks each time, and the backend answers 304 if nothing changed.
 
 ### Gain of phase 2
 
-The warm test of 2026-12-02 gives the gain: 360 ms for the 60 requests, of which 295 ms for the study summaries. With the study summaries in the cache, the page takes about 100 ms (estimate). It stays fast after a restart, on each process, and after a data upload once the warm-up is done.
+After a restart, the 60 requests of the default page took 219 ms, with the answers from the table. With the answers in memory, they took 88 ms. Before, the page took 360 ms within 10 minutes of a visit, and 53 s after a restart. The page stays fast on each process, and after a data upload once the warm-up is done.
 
 ## Phase 3: summary tables
 
@@ -306,11 +323,15 @@ The recommendation is option A now. If users need faster filter changes, add opt
 
 ### Chapters on scroll
 
-`ExplorePage.vue` mounts the figures of the 4 chapters at once. Mount a chapter only after it comes near the screen. An `IntersectionObserver` with a margin of one screen height gives this moment. The relationships chapter then waits until the user scrolls to it. On a cold cache, the first chapters no longer share the database with its 27 requests.
+`ExplorePage.vue` mounted the figures of the 4 chapters at once. Now `ExploreChapter.vue` mounts the figures of a chapter only after the chapter comes within one screen height of the viewport. An `IntersectionObserver` gives this moment. The relationships chapter then waits until the user scrolls to it. On a cold cache, the first chapters no longer share the database with its 27 requests.
+
+Until its figures mount, a chapter holds one screen of height, so the next chapters stay out of range. The chapters after the first get `ready` when the schema arrives. Before that, the figures of the first chapter are not laid out, and the position of the next chapters is not final.
+
+The benchmark script sends all 60 requests, so it does not show this gain. A test in a browser is still to do.
 
 ### Connections
 
-Make sure that the production ingress serves HTTP/2 to the browser. On HTTP/1.1, the browser opens at most 6 connections to one host, so the 28 requests of wave 1 run in 5 rounds.
+Not done. Make sure that the production ingress serves HTTP/2 to the browser. On HTTP/1.1, the browser opens at most 6 connections to one host, so the 28 requests of wave 1 run in 5 rounds.
 
 Find out why `start.sh` sets `--timeout-keep-alive=0`. If nothing needs it, remove it, so that the ingress keeps its connections to the backend open.
 
@@ -347,22 +368,46 @@ All values with "estimate" come from the measurements above, not from a test of 
 | Phase 4, option C | same | same | about 2 s |
 | Phase 5 | the first chapters in about 1 s even on a cold cache | same | same |
 
+## Measured results
+
+The measurements ran on 2026-12-02 on the local stack of the section "Measurement", with `make explore-bench`. The page sends 60 requests. A cold run uses `--cold`.
+
+The first measurements of this plan went through a network proxy of the sandbox. With a warm cache, the proxy alone made wave 1 take about 3 s. The numbers below ran without the proxy. The column "Before" ran on the code before this change.
+
+| Case | Before | After phases 1 and 2 |
+| --- | --- | --- |
+| Default page, cold, in waves | 53.4 s | 46.0 s |
+| Wave 1, cold | 4.2 s | 0.99 s |
+| Wave 2, cold | 39.0 s | 37.7 s |
+| Wave 3, cold | 10.2 s | 7.4 s |
+| Default page, after a restart | 53.4 s, the memory is empty | 219 ms, from the table |
+| Default page, answers in memory | 360 ms | 88 ms, or 71 ms on 6 connections |
+| Data received | 1086 KiB | 217 KiB |
+
+One after the other on a cold cache, the Spearman matrix took 36.5 s and the partners of CO2 took 7.8 s. The changes do not touch these two queries. Each metric pair and metric partner took 0.15 to 0.5 s, and 0.6 to 2.1 s before.
+
+So the default page meets the target once the warm-up is done. The first visit after a data upload, before the warm-up ends, and a filter change still wait for the Spearman matrix. Phases 3 and 4 address them.
+
 ## Tests
 
 - Parity: each summary gets a test. The summaries are the day grain of the metrics, `measurement_month`, `explore_pair_month` and the sample of option C. The test runs the summary path and the live path on the test database (TimescaleDB on port 5433). It compares the buckets: the counts must be equal, and the floats must agree to a relative 1e-9. For option C, r must stay within the stated bound.
 - Cache: a new process reads an answer from the table. The ETag of the table gives a 304. A version bump gives a miss. The warm-up computes the rows in the order of their hits.
 - Benchmark: the script of phase 0, before and after each phase.
 
+`backend/tests/test_explore_cache.py` holds the cache tests, the warm-up tests and the parity test of the metric queries at day grain.
+
 ## Open decisions
 
 1. Rank correlation after a filter change: option A, B, C, D or E of phase 4. The recommendation is C.
 2. Hourly percentiles: option A, B or C of phase 4. The recommendation is A.
 3. One rule for several instruments in one space and hour. Today `_pairs` pairs each instrument of x with each instrument of y, and `_matrix` keeps the maximum. One rule makes the pair table simpler, but it changes some results.
-4. The time budget of the warm-up job.
+4. The time budget of the warm-up job. It is 900 s by default (`EXPLORE_WARMUP_BUDGET`). The default page needs about 62 s.
+5. The limit of 2 heavy queries. It makes the group statistics wait behind the matrix (phase 1). A third slot, or a separate slot for the matrix, lets them pass.
 
 ## Risks
 
-- If the code version does not change with the code, the cache table serves answers of the old code. The image tag changes with each deploy, so a deploy is safe. Development uses the start time of the process.
+- If the code version does not change with the code, the cache table serves answers of the old code. The code version is a hash of the Python files under `backend/api`, so a change of these files is safe. A new version of a library does not change the hash. If such an update changes an answer, delete the rows of `explore_cache`.
+- The warm-up job runs in the backend process. After each deploy and data upload, it uses the database for about one minute, one request at a time.
 - The summaries add time to the data upload. The build runs one dataset at a time, and only for the datasets that changed.
 - If a change touches a summary path and not its live path, the two can drift apart. The parity tests catch it.
 - The limit on heavy queries makes a heavy request wait in line. The warm cache serves most heavy requests, so few wait.

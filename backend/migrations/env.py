@@ -19,6 +19,7 @@ from api.models.measurement import (  # noqa: F401
     Benchmark,
     CatalogVersion,
     DatasetParameter,
+    ExploreCacheEntry,
     Parameter,
     measurement,
 )

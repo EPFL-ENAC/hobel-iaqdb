@@ -5,6 +5,7 @@ from logging import INFO, basicConfig
 from api.config import config
 from api.db import AsyncSession, get_engine, get_session
 from api.services.download import poll as poll_downloads
+from api.services.explore import warmup
 from api.services.parameter import ParameterService
 from api.views.catalog import router as catalog_router
 from api.views.contribute import router as contribute_router
@@ -28,8 +29,12 @@ async def lifespan(app: FastAPI):
         await session.commit()
     # every pod polls for download jobs: those left by dead pods, expiries
     poller = asyncio.create_task(poll_downloads(get_engine()))
+    tasks = [poller]
+    if config.EXPLORE_WARMUP:
+        tasks.append(asyncio.create_task(warmup.run(get_engine())))
     yield
-    poller.cancel()
+    for task in tasks:
+        task.cancel()
 
 
 app = FastAPI(root_path=config.PATH_PREFIX, lifespan=lifespan)

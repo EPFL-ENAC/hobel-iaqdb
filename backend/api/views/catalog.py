@@ -18,6 +18,7 @@ from api.models.catalog import (
 from api.services.building import BuildingService
 from api.services.catalog_version import CatalogVersionService
 from api.services.dataset import DatasetService
+from api.services.explore.cache import respond
 from api.services.instrument import InstrumentService
 from api.services.publish import refresh_after_delete
 from api.services.space import SpaceService
@@ -44,15 +45,19 @@ async def _published_data_changed(
 
 @router.get("/study-summaries", response_model=StudySummariesResult)
 async def get_study_summaries(
+    request: Request,
     filter: str = Query(None),
     sort: str = Query(None),
     range: str = Query(None),
     session: AsyncSession = Depends(get_session),
 ) -> StudySummariesResult:
-    """Get the summaries of the studies: their places, years and counts"""
-    return await StudyService(session).find_summaries(
-        paramAsDict(filter), paramAsArray(sort), paramAsArray(range)
-    )
+    """Get the summaries of the studies: their places, years and counts.
+    Every change of a published study bumps the catalog version: the
+    summaries are cached under it, as the explore responses are."""
+    version = await CatalogVersionService(session).get()
+    params = {"filter": filter, "sort": sort, "range": range}
+    params = {name: value for name, value in params.items() if value is not None}
+    return await respond(request, session, "study-summaries", params, version)
 
 
 @router.get("/studies", response_model=StudiesResult)
