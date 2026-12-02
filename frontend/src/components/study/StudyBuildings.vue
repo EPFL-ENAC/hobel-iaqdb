@@ -13,6 +13,7 @@
     <q-table
       ref="tableRef"
       flat
+      wrap-cells
       class="data-table"
       responsive
       :rows="rows"
@@ -37,7 +38,7 @@
       </template>
 
       <template v-slot:body="props">
-        <q-tr :props="props">
+        <q-tr :props="props" :class="{ 'data-table__row--open': props.expand }">
           <q-td auto-width>
             <q-btn
               flat
@@ -66,9 +67,15 @@
             <template v-else>{{ col.value }}</template>
           </q-td>
         </q-tr>
-        <q-tr v-show="props.expand" :props="props">
-          <q-td colspan="100%">
-            <pre class="data-table__detail">{{ props.row.spaces }}</pre>
+        <q-tr v-show="props.expand" :props="props" no-hover>
+          <q-td colspan="100%" class="data-table__drawer">
+            <study-item-detail
+              :fields="buildingFields(props.row)"
+              :title="t('spaces')"
+              :columns="spaceColumns"
+              :rows="props.row.spaces ?? []"
+              layout="cards"
+            />
           </q-td>
         </q-tr>
       </template>
@@ -80,9 +87,26 @@
 <script setup lang="ts">
 import MaplibreMap from '@/components/MaplibreMap.vue';
 import GlossaryTip from '@/components/GlossaryTip.vue';
+import StudyItemDetail from '@/components/study/StudyItemDetail.vue';
 import type { Map } from 'maplibre-gl';
 import type { Building, Space } from '@/models';
-import { countryLabel, outdoorEnvOptions, type OptionItem } from '@/utils/options';
+import type { DetailColumn, DetailField } from '@/components/models';
+import {
+  ageGroupOptions,
+  buildingTypeOptions,
+  coolingTypeOptions,
+  countryLabel,
+  heatingTypeOptions,
+  majorCombustionSourcesOptions,
+  mechanicalVentilationTypeOptions,
+  minorCombustionSourcesOptions,
+  occupancyOptions,
+  optionLabel,
+  outdoorEnvOptions,
+  socioeconomicStatusOptions,
+  spaceTypeOptions,
+  yesNoOptions,
+} from '@/utils/options';
 import { formatClimateZone } from '@/utils/glossary';
 import { useStudyItemsTable } from '@/composables/useStudyItemsTable';
 
@@ -129,9 +153,7 @@ const columms = computed(() => {
       align: 'left' as const,
       sortable: true,
       field: 'outdoor_env',
-      format: (v: string) => {
-        return outdoorEnvOptions.find((option: OptionItem) => option.value === v)?.label || v;
-      },
+      format: (v: string) => optionLabel(outdoorEnvOptions, v),
     },
     {
       name: 'construction_year',
@@ -153,6 +175,128 @@ const columms = computed(() => {
     },
   ];
 });
+
+// the building fields that are not table columns
+function buildingFields(building: Building): DetailField[] {
+  return [
+    { label: t('study.building.type'), value: optionLabel(buildingTypeOptions, building.type) },
+    { label: t('study.building.other_type'), value: building.other_type },
+    { label: t('study.building.other_outdoor_env'), value: building.other_outdoor_env },
+    { label: `${t('study.building.altitude')} (m)`, value: building.altitude },
+    { label: t('study.building.timezone'), value: building.timezone },
+    { label: t('study.building.renovation'), value: optionLabel(yesNoOptions, building.renovation) },
+    { label: t('study.building.renovation_details'), value: building.renovation_details },
+    { label: t('study.building.green_certified'), value: optionLabel(yesNoOptions, building.green_certified) },
+    {
+      label: t('study.building.certification_program'),
+      value: building.certifications
+        ?.map((cert) => [cert.program, cert.level].filter(Boolean).join(', '))
+        .join(' · '),
+    },
+    {
+      label: t('study.building.mechanical_ventilation'),
+      value: optionLabel(yesNoOptions, building.mechanical_ventilation),
+    },
+    { label: t('study.building.particle_filtration_system'), value: building.particle_filtration_system },
+    { label: t('study.building.particle_filtration_rating'), value: building.particle_filtration_rating },
+    { label: t('study.building.operable_windows'), value: optionLabel(yesNoOptions, building.operable_windows) },
+    { label: t('study.building.airtightness'), value: building.airtightness },
+    { label: t('study.building.smoking'), value: optionLabel(yesNoOptions, building.smoking) },
+    { label: t('study.building.age_group'), value: optionLabel(ageGroupOptions, building.age_group) },
+    {
+      label: t('study.building.socioeconomic_status'),
+      value: optionLabel(socioeconomicStatusOptions, building.socioeconomic_status),
+    },
+  ];
+}
+
+type YesNoField = 'air_filtration' | 'combustion_sources' | 'printers' | 'carpets' | 'pets' | 'dampness' | 'mold' | 'detergents';
+
+function yesNoColumn(name: YesNoField): DetailColumn<Space> {
+  return { name, label: t(`study.space.${name}`), value: (space) => optionLabel(yesNoOptions, space[name]) };
+}
+
+const spaceColumns = computed((): DetailColumn<Space>[] => [
+  { name: 'identifier', label: 'ID', value: (space) => space.identifier },
+  { name: 'type', label: t('study.space.type'), value: (space) => optionLabel(spaceTypeOptions, space.type) },
+  {
+    name: 'floor_area',
+    label: `${t('study.space.floor_area')} (m²)`,
+    value: (space) => space.floor_area,
+    align: 'right',
+  },
+  {
+    name: 'space_volume',
+    label: `${t('study.space.space_volume')} (m³)`,
+    value: (space) => space.space_volume,
+    align: 'right',
+  },
+  {
+    name: 'occupancy',
+    label: t('study.space.occupancy'),
+    value: (space) => optionLabel(occupancyOptions, space.occupancy),
+  },
+  {
+    name: 'occupancy_density',
+    label: `${t('study.space.occupancy_density')} (/m²)`,
+    value: (space) => space.occupancy_density,
+    align: 'right',
+  },
+  {
+    name: 'occupancy_number',
+    label: t('study.space.occupancy_number'),
+    value: (space) => space.occupancy_number,
+    align: 'right',
+  },
+  {
+    name: 'mechanical_ventilation_type',
+    label: t('study.space.mechanical_ventilation_type'),
+    value: (space) => optionLabel(mechanicalVentilationTypeOptions, space.mechanical_ventilation_type),
+  },
+  {
+    name: 'other_mechanical_ventilation_type',
+    label: t('study.space.other_mechanical_ventilation_type'),
+    value: (space) => space.other_mechanical_ventilation_type,
+  },
+  {
+    name: 'cooling_type',
+    label: t('study.space.cooling_type'),
+    value: (space) => optionLabel(coolingTypeOptions, space.cooling_type),
+  },
+  {
+    name: 'other_cooling_type',
+    label: t('study.space.other_cooling_type'),
+    value: (space) => space.other_cooling_type,
+  },
+  {
+    name: 'heating_type',
+    label: t('study.space.heating_type'),
+    value: (space) => optionLabel(heatingTypeOptions, space.heating_type),
+  },
+  {
+    name: 'other_heating_type',
+    label: t('study.space.other_heating_type'),
+    value: (space) => space.other_heating_type,
+  },
+  yesNoColumn('air_filtration'),
+  yesNoColumn('combustion_sources'),
+  {
+    name: 'major_combustion_sources',
+    label: t('study.space.major_combustion_sources'),
+    value: (space) => optionLabel(majorCombustionSourcesOptions, space.major_combustion_sources),
+  },
+  {
+    name: 'minor_combustion_sources',
+    label: t('study.space.minor_combustion_sources'),
+    value: (space) => optionLabel(minorCombustionSourcesOptions, space.minor_combustion_sources),
+  },
+  yesNoColumn('printers'),
+  yesNoColumn('carpets'),
+  yesNoColumn('pets'),
+  yesNoColumn('dampness'),
+  yesNoColumn('mold'),
+  yesNoColumn('detergents'),
+]);
 
 function onMapLoaded(map: Map) {
   void mapStore.initLayers(map).then(() => {

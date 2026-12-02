@@ -193,20 +193,22 @@ p:last-child {
     font-size: 0.8125rem;
     color: $grey-7;
   }
-}
 
-/* What a row opens in a data table: the record's details, quiet under it */
-.data-table__detail {
-  max-height: 20rem;
-  margin: 0;
-  padding: 0.75rem 1rem;
-  overflow: auto;
-  border: 1px solid $grey-4;
-  border-radius: 2px;
-  background: $grey-1;
-  font-size: 0.8125rem;
-  line-height: 1.5;
-  color: $grey-9;
+  /* An open row and what it opens: one grey block, set apart from the rows around it */
+  tbody tr.data-table__row--open > td {
+    background: $grey-2;
+    border-bottom-color: transparent;
+  }
+
+  tbody td.data-table__drawer {
+    padding: 0 16px 16px 56px;
+    background: $grey-2;
+    border-bottom: 1px solid $grey-4;
+
+    @media (max-width: $breakpoint-xs-max) {
+      padding-left: 16px;
+    }
+  }
 }
 
 .circle-letter {

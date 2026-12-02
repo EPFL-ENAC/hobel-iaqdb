@@ -3,6 +3,7 @@
     <q-table
       ref="tableRef"
       flat
+      wrap-cells
       class="data-table"
       responsive
       :rows="rows"
@@ -27,7 +28,7 @@
       </template>
 
       <template v-slot:body="props">
-        <q-tr :props="props">
+        <q-tr :props="props" :class="{ 'data-table__row--open': props.expand }">
           <q-td auto-width>
             <q-btn
               flat
@@ -49,9 +50,13 @@
             {{ col.value }}
           </q-td>
         </q-tr>
-        <q-tr v-show="props.expand" :props="props">
-          <q-td colspan="100%">
-            <pre class="data-table__detail">{{ props.row.parameters }}</pre>
+        <q-tr v-show="props.expand" :props="props" no-hover>
+          <q-td colspan="100%" class="data-table__drawer">
+            <study-item-detail
+              :title="t('study.instrument.parameters')"
+              :columns="parameterColumns"
+              :rows="props.row.parameters ?? []"
+            />
           </q-td>
         </q-tr>
       </template>
@@ -60,8 +65,10 @@
 </template>
 
 <script setup lang="ts">
+import StudyItemDetail from '@/components/study/StudyItemDetail.vue';
+import type { DetailColumn } from '@/components/models';
 import type { Instrument, InstrumentParameter } from '@/models';
-import { equipmentGradeOptions, placementOptions } from '@/utils/options';
+import { equipmentGradeOptions, optionLabel, physicalParameterOptions, placementOptions } from '@/utils/options';
 import { useStudyItemsTable } from '@/composables/useStudyItemsTable';
 
 const { t } = useI18n();
@@ -97,7 +104,7 @@ const columms = computed(() => {
       align: 'left' as const,
       sortable: true,
       field: 'equipment_grade_rating',
-      format: (val: string) => equipmentGradeOptions.find((opt) => opt.value === val)?.label || val,
+      format: (val: string) => optionLabel(equipmentGradeOptions, val),
     },
     {
       name: 'placement',
@@ -105,7 +112,7 @@ const columms = computed(() => {
       align: 'left' as const,
       sortable: true,
       field: 'placement',
-      format: (val: string) => placementOptions.find((opt) => opt.value === val)?.label || val,
+      format: (val: string) => optionLabel(placementOptions, val),
     },
     {
       name: 'parameters',
@@ -119,4 +126,18 @@ const columms = computed(() => {
   ];
 });
 
+const parameterColumns = computed((): DetailColumn<InstrumentParameter>[] => [
+  {
+    name: 'physical_parameter',
+    label: t('study.parameter.physical_parameter'),
+    value: (param) => optionLabel(physicalParameterOptions, param.physical_parameter),
+  },
+  { name: 'analysis_method', label: t('study.parameter.analysis_method'), value: (param) => param.analysis_method },
+  {
+    name: 'measurement_uncertainty',
+    label: t('study.parameter.measurement_uncertainty'),
+    value: (param) => param.measurement_uncertainty,
+  },
+  { name: 'note', label: t('study.parameter.note'), value: (param) => param.note },
+]);
 </script>
