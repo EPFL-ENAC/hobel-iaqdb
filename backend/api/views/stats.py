@@ -7,11 +7,8 @@ from typing import Annotated
 from api.db import AsyncSession, get_session
 from api.models.explore import ExploreQuery, ExploreResult, ExploreSchema
 from api.services.catalog_version import CatalogVersionService
-from api.services.explore.cache import canonical_key, respond
-from api.services.explore.measurements import MeasurementQueryService
-from api.services.explore.metadata import MetadataService
-from api.services.explore.relationships import RelationshipService
-from api.services.explore.schema import explore_schema
+from api.services.explore.cache import respond
+from api.services.explore.routes import explore_params
 from fastapi import APIRouter, Depends, Query, Request
 
 router = APIRouter()
@@ -22,8 +19,7 @@ async def get_schema(request: Request, session: AsyncSession = Depends(get_sessi
     """Dimensions, parameter dictionary with benchmarks, metrics and the
     catalog version; load once, long-cached."""
     version = await CatalogVersionService(session).get()
-    key = canonical_key("schema", None, version)
-    return await respond(request, key, lambda: explore_schema(session, version))
+    return await respond(request, session, "schema", {}, version)
 
 
 @router.get("/metadata", response_model=ExploreResult, response_model_exclude_none=True)
@@ -35,9 +31,8 @@ async def get_metadata(
     """Group-by over catalog rows: `agg=count` (default) counts distinct
     entities per key, `agg=availability` gives `{present, total}` per field."""
     version = await CatalogVersionService(session).get()
-    key = canonical_key("metadata", query, version)
-    service = MetadataService(session)
-    return await respond(request, key, lambda: service.query(query, version))
+    params = explore_params(query)
+    return await respond(request, session, "metadata", params, version)
 
 
 @router.get(
@@ -51,9 +46,8 @@ async def get_measurements(
     """Group-by over measurements at `grain` day (default), hour, raw or
     space (the long-term mean of each space): `agg=coverage|count|stats|exceedance`."""
     version = await CatalogVersionService(session).get()
-    key = canonical_key("measurements", query, version)
-    service = MeasurementQueryService(session)
-    return await respond(request, key, lambda: service.query(query, version))
+    params = explore_params(query)
+    return await respond(request, session, "measurements", params, version)
 
 
 @router.get(
@@ -67,6 +61,5 @@ async def get_relationships(
     """Pairwise queries over co-located, co-timed measurements:
     `agg=pairs` (x, y), `agg=matrix` (parameters) or `agg=partners` (x)."""
     version = await CatalogVersionService(session).get()
-    key = canonical_key("relationships", query, version)
-    service = RelationshipService(session)
-    return await respond(request, key, lambda: service.query(query, version))
+    params = explore_params(query)
+    return await respond(request, session, "relationships", params, version)

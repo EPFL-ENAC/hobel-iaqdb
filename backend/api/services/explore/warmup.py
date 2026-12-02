@@ -1,0 +1,117 @@
+"""Warm-up job of the explore cache (docs/199-explore-load-performance.md).
+
+After a data change or a deploy, the rows of `explore_cache` are stale. Every
+POLL seconds the job reads the catalog version. When the version stayed the
+same for SETTLE seconds (a data upload bumps it many times), the job computes
+the stale rows again: most read first, one at a time, for the budget at most.
+A Postgres advisory lock lets one process run it at a time, whatever the
+number of pods. Rows that nobody read for UNREAD go."""
+
+import asyncio
+import logging
+import time
+from datetime import timedelta
+
+from api.config import config
+from api.models.measurement import ExploreCacheEntry
+from api.services.catalog_version import CatalogVersionService
+from api.services.explore.cache import cache, key_of
+from api.services.explore.routes import ROUTES
+from fastapi import HTTPException
+from pydantic import ValidationError
+from sqlalchemy import delete, func, or_, text
+from sqlalchemy.ext.asyncio import AsyncEngine
+from sqlmodel import col, select
+from sqlmodel.ext.asyncio.session import AsyncSession
+
+logger = logging.getLogger(__name__)
+
+# key of the advisory lock: the issue number, in a range no other lock uses
+LOCK = 199_000_001
+POLL = 60
+SETTLE = 300
+UNREAD = timedelta(days=30)
+
+
+async def run(engine: AsyncEngine) -> None:
+    """Check forever; the lifespan cancels the task. The first check warms at
+    once: a deploy changes the code version, not the catalog version."""
+    seen: tuple[int, float] | None = None
+    while True:
+        await asyncio.sleep(POLL)
+        try:
+            async with AsyncSession(engine) as session:
+                version = await CatalogVersionService(session).get()
+            now = time.monotonic()
+            if seen is None:
+                seen = (version, now - SETTLE)
+            elif seen[0] != version:
+                seen = (version, now)
+            if now - seen[1] >= SETTLE:
+                await warm(engine, config.EXPLORE_WARMUP_BUDGET)
+        except Exception:
+            logger.exception("explore cache warm-up failed")
+
+
+async def warm(engine: AsyncEngine, budget: float) -> int:
+    """Compute the stale rows again, most read first, for `budget` seconds:
+    the number of rows computed. 0 at once if another process runs it."""
+    async with engine.connect() as conn:
+        # no transaction stays open while the job computes
+        conn = await conn.execution_options(isolation_level="AUTOCOMMIT")
+        lock = {"key": LOCK}
+        locked = await conn.execute(text("SELECT pg_try_advisory_lock(:key)"), lock)
+        if not locked.scalar():
+            return 0
+        try:
+            return await _warm(engine, budget)
+        finally:
+            await conn.execute(text("SELECT pg_advisory_unlock(:key)"), lock)
+
+
+async def _warm(engine: AsyncEngine, budget: float) -> int:
+    deadline = time.monotonic() + budget
+    table = ExploreCacheEntry
+    async with AsyncSession(engine) as session:
+        await session.exec(
+            delete(table).where(col(table.read_at) < func.now() - UNREAD)
+        )
+        version = await CatalogVersionService(session).get()
+        code = cache.code_version
+        stale = (
+            await session.exec(
+                select(table.key, table.route, table.params)
+                .where(
+                    or_(
+                        col(table.catalog_version) != version,
+                        col(table.code_version) != code,
+                    )
+                )
+                .order_by(col(table.hits).desc(), col(table.read_at).desc())
+            )
+        ).all()
+        await session.commit()
+    done = 0
+    for key, route, params in stale:
+        if time.monotonic() > deadline:
+            break
+        async with AsyncSession(engine, expire_on_commit=False) as session:
+            if await CatalogVersionService(session).get() != version:
+                # a newer change: the next check starts over
+                break
+            if route in ROUTES and key_of(route, params) == key:
+                try:
+                    await cache.get(session, route, params, version, read=False)
+                    done += 1
+                    continue
+                except (HTTPException, ValidationError):
+                    # the parameters no longer make a valid request
+                    await session.rollback()
+                except Exception:
+                    logger.exception("explore cache warm-up of %s failed", key)
+                    continue
+            await session.exec(delete(table).where(col(table.key) == key))
+            await session.commit()
+    if stale:
+        logger.info("explore cache warm-up: %d of %d stale rows", done, len(stale))
+    return done

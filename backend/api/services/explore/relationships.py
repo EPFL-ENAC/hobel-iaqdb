@@ -26,17 +26,16 @@ from api.services.explore.envelope import (
 )
 from api.services.explore.facts import Fact, check_raw_cap
 from api.services.explore.filters import parse_filter
+from api.services.explore.load import heavy, sort_memory
 from api.services.explore.schema import METRICS
 from fastapi import HTTPException
-from sqlalchemy import and_, case, func, literal, text, tuple_, union_all
+from sqlalchemy import and_, case, func, literal, tuple_, union_all
 from sqlmodel import col, select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 AGGS = ("pairs", "matrix", "partners", "partnered")
 # points a pairs chart gets at most; the fit is always over every row
 SAMPLE = 2000
-# memory a Spearman matrix sorts in, for its rank query only
-SORT_MEMORY = "64MB"
 METRIC_MODELS = {"space": Space, "building": Building}
 # below these a correlation is noise (r = 0.00 from one point, #226): the
 # bucket keeps its counts and points but gets no r and no fit
@@ -230,24 +229,11 @@ class RelationshipService:
             # partners scans every parameter, not only x
             scanned = [] if agg in ("partners", "partnered") else slugs
             await check_raw_cap(self.session, filter, scanned)
-        if agg == "matrix":
-            buckets = await self._matrix(grain, query, filter, slugs)
-            grain_label = grain
-        elif agg == "partners" and query.x in METRICS:
-            buckets = await self._metric_partners(grain, query, filter)
-            grain_label = "space"
-        elif agg == "partners":
-            buckets = await self._partners(grain, query, filter)
-            grain_label = grain
-        elif agg == "partnered":
-            buckets = await self._partnered(grain, query, filter)
-            grain_label = grain
-        elif query.x in METRICS:
-            buckets = await self._metric_pairs(grain, query, filter, specs)
-            grain_label = "space"
-        else:
-            buckets = await self._pairs(grain, query, filter, specs)
-            grain_label = grain
+        # the metric routes read one row per space and day: light
+        async with heavy(query.x not in METRICS):
+            buckets, grain_label = await self._dispatch(
+                agg, grain, query, filter, slugs, specs
+            )
         meta = Meta(
             source="relationships",
             agg=agg,
@@ -261,6 +247,20 @@ class RelationshipService:
             version=version,
         )
         return await finish(self.session, query, filter, meta, buckets, specs)
+
+    async def _dispatch(self, agg, grain, query, filter, slugs, specs):
+        """The buckets of the route and the grain its meta reports."""
+        if agg == "matrix":
+            return await self._matrix(grain, query, filter, slugs), grain
+        if agg == "partners" and query.x in METRICS:
+            return await self._metric_partners(grain, query, filter), "space"
+        if agg == "partners":
+            return await self._partners(grain, query, filter), grain
+        if agg == "partnered":
+            return await self._partnered(grain, query, filter), grain
+        if query.x in METRICS:
+            return await self._metric_pairs(grain, query, filter, specs), "space"
+        return await self._pairs(grain, query, filter, specs), grain
 
     def _paired(self, grain: str, query: ExploreQuery, filter: dict):
         """Self-join: x readings as `a`, y readings as `b`, matched on
@@ -321,15 +321,8 @@ class RelationshipService:
     async def _rows(self, statement, method: str) -> list:
         """The rows of a fit. Spearman ranks sort every row and spill to disk
         at the default work_mem: they get SORT_MEMORY, for this statement only."""
-        if method != "spearman":
+        async with sort_memory(self.session, method == "spearman"):
             return (await self.session.exec(statement)).all()
-        await self.session.exec(text(f"SET LOCAL work_mem = '{SORT_MEMORY}'"))
-        rows = (await self.session.exec(statement)).all()
-        # back to the default for the rest of the request: a savepoint would
-        # not do, as releasing it keeps a SET LOCAL (on an error the rollback
-        # drops it)
-        await self.session.exec(text("RESET work_mem"))
-        return rows
 
     def _pair_where(self, statement, a: Fact, b: Fact, query, filter):
         statement = a.where(statement, query, filter, [query.x])
@@ -383,7 +376,7 @@ class RelationshipService:
     def _per_space(self, grain, query, filter):
         """y per (dataset, space): the mean of its readings, weighted by the
         readings behind each aggregate row."""
-        fact = Fact(grain)
+        fact = Fact(space_grain(grain))
         inner = select(
             fact.c.dataset_id.label("dataset_id"),
             fact.c.space_id.label("space_id"),
@@ -539,7 +532,7 @@ class RelationshipService:
         if query.by:
             raise HTTPException(status_code=422, detail="partners takes no `by`")
         entity, attr = query.x.split(".")
-        fact = Fact(grain)
+        fact = Fact(space_grain(grain))
         spaces = select(
             fact.c.parameter, fact.c.dataset_id, fact.c.space_id, fact.c.building_id
         )
@@ -606,3 +599,16 @@ class RelationshipService:
                 .group_by(by_study([], ranked.c.study_id))
             )
         return union_all(*cells)
+
+
+def space_grain(grain: str) -> str:
+    """The table a per-space query reads. The weighted mean of the daily rows
+    equals the one of the hourly rows, and a range of whole days selects the
+    same readings in both: hour reads day, 24 times fewer rows. Raw stays raw,
+    as its qualifier filter has no aggregate."""
+    return "day" if grain in ("hour", "day") else grain
+
+
+def attr_of(spec) -> str:
+    """Catalog column behind a space/building dimension (its filter path)."""
+    return spec.filter_path.split(".", 1)[1]

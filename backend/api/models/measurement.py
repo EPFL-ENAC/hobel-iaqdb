@@ -23,6 +23,7 @@ from sqlalchemy import (
     ForeignKey,
     Index,
     Integer,
+    LargeBinary,
     String,
     Table,
 )
@@ -100,6 +101,32 @@ class CatalogVersion(SQLModel, table=True):
 
     id: int = Field(primary_key=True)
     version: int
+
+
+class ExploreCacheEntry(SQLModel, table=True):
+    """One response of the Explore API, kept across restarts and pods
+    (docs/199-explore-load-performance.md). The row of a route and its
+    parameters stays when the data or the code changes: the versions tell
+    that it is stale, the hits tell the warm-up job what to compute first."""
+
+    __tablename__ = "explore_cache"
+
+    # sha1 of the route and its canonical parameters
+    key: str = Field(primary_key=True)
+    route: str
+    params: Dict = Field(sa_column=Column(JSONB, nullable=False))
+    catalog_version: int
+    code_version: str
+    # the JSON body, gzip-compressed: served as is
+    body: bytes = Field(sa_column=Column(LargeBinary, nullable=False))
+    compute_ms: float
+    hits: int = 0
+    read_at: datetime = Field(
+        sa_column=Column(TIMESTAMP(timezone=True), nullable=False)
+    )
+    updated_at: datetime = Field(
+        sa_column=Column(TIMESTAMP(timezone=True), nullable=False)
+    )
 
 
 measurement = Table(

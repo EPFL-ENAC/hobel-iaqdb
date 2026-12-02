@@ -7,9 +7,16 @@ from sqlmodel.ext.asyncio.session import AsyncSession
 
 # Don't load engine if pytest is running
 if "pytest" not in sys.modules:
-    # The Explore page fires its charts in parallel: the pool must cover them
+    # The Explore page fires its charts in parallel: the pool must cover them.
+    # pre_ping: a connection the server closed (a restart, an out-of-memory
+    # kill) is replaced before use instead of failing the next request.
     engine = create_async_engine(
-        config.DB_URL, echo=False, future=True, pool_size=20, max_overflow=10
+        config.DB_URL,
+        echo=False,
+        future=True,
+        pool_size=20,
+        max_overflow=10,
+        pool_pre_ping=True,
     )
 
 
