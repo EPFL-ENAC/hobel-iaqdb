@@ -100,7 +100,6 @@ export interface StudySummary extends DBModel {
   identifier: string;
   name: string | null;
   description: string | null;
-  color: string;
   countries: string[];
   cities: string[];
   start_year: number | null;

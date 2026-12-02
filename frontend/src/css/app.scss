@@ -28,8 +28,10 @@ a {
   }
 }
 
+/* The red underline is the only line under a link: QMarkdown draws a border of its own under its links */
 a.q-markdown--link,
 a.epfl {
+  border-bottom: 0;
   text-decoration: underline;
   text-decoration-color: red;
   text-decoration-thickness: min(0.08em, 0.1rem);
@@ -79,6 +81,93 @@ p:last-child {
 
   table.q-markdown--table ul {
     padding-left: 20px;
+  }
+}
+
+/* Long Markdown text (Home, Contribute): the type of the other pages. Dark grey text, headings at normal weight with
+   tight letter-spacing, no rule under them. On a q-markdown or a parent: class="page-prose". QMarkdown sets the heading
+   sizes with !important, so these do too. */
+.page-prose {
+  font-size: 1rem;
+  line-height: 1.6;
+  color: $grey-10;
+
+  // lines of a readable length, as the study page's description. The text has no margin of its own above or under
+  // it: the page sets the gaps around it
+  &.q-markdown,
+  .q-markdown {
+    max-width: 75ch;
+
+    > :first-child {
+      margin-top: 0;
+    }
+
+    > :last-child {
+      margin-bottom: 0;
+    }
+  }
+
+  // more space above a heading than under it: the heading belongs to the text that follows
+  .q-markdown--heading-h2 {
+    margin: 2.5rem 0 1rem;
+    padding: 0;
+    font-size: clamp(1.375rem, 1.2rem + 0.6vw, 1.75rem) !important;
+    line-height: 1.25 !important;
+    font-weight: 400;
+    letter-spacing: -0.01em;
+  }
+
+  .q-markdown--heading-h3 {
+    margin: 2rem 0 0.75rem;
+    padding: 0;
+  }
+
+  .q-markdown--heading-h3,
+  .page-prose__heading {
+    font-size: 1.125rem !important;
+    line-height: 1.4 !important;
+    font-weight: 500;
+  }
+
+  p,
+  ul,
+  ol {
+    margin: 0 0 1rem;
+  }
+
+  ul,
+  ol {
+    padding-left: 1.5rem;
+  }
+
+  li + li {
+    margin-top: 0.5rem;
+  }
+
+  details {
+    margin: 0 0 1.5rem;
+  }
+
+  details[open] > summary {
+    margin-bottom: 0.75rem;
+  }
+
+  // "Read more": a quiet grey line that darkens on hover, as the tabs
+  details > summary {
+    font-size: 0.9375rem;
+    font-weight: 500;
+    color: $grey-8;
+    cursor: pointer;
+    transition: color 0.15s ease-in-out;
+
+    &:hover {
+      color: $grey-10;
+    }
+
+    &:focus-visible {
+      outline: 2px solid $grey-8;
+      outline-offset: 2px;
+    }
   }
 }
 
@@ -193,20 +282,22 @@ p:last-child {
     font-size: 0.8125rem;
     color: $grey-7;
   }
-}
 
-/* What a row opens in a data table: the record's details, quiet under it */
-.data-table__detail {
-  max-height: 20rem;
-  margin: 0;
-  padding: 0.75rem 1rem;
-  overflow: auto;
-  border: 1px solid $grey-4;
-  border-radius: 2px;
-  background: $grey-1;
-  font-size: 0.8125rem;
-  line-height: 1.5;
-  color: $grey-9;
+  /* An open row and what it opens: one grey block, set apart from the rows around it */
+  tbody tr.data-table__row--open > td {
+    background: $grey-2;
+    border-bottom-color: transparent;
+  }
+
+  tbody td.data-table__drawer {
+    padding: 0 16px 16px 56px;
+    background: $grey-2;
+    border-bottom: 1px solid $grey-4;
+
+    @media (max-width: $breakpoint-xs-max) {
+      padding-left: 16px;
+    }
+  }
 }
 
 .circle-letter {
@@ -221,19 +312,60 @@ p:last-child {
   background-color: white;
 }
 
-.grid-dl {
-  tr:nth-child(odd) {
-    background-color: #eeeeee;
+/* A building's card on the data hub map: a MapLibre popup that layers/buildings.ts builds outside any Vue component,
+   so its style is global. White, with the soft shadow of the EPFL menus. The label and its value share a line, as in
+   the space cards of the study page. */
+.building-card {
+  .maplibregl-popup-content {
+    padding: 12px 16px;
+    border-radius: 4px;
+    box-shadow: 0 2px 12px rgba(0, 0, 0, 0.15);
+    font-size: 0.8125rem;
+    line-height: 1.4;
+    color: $grey-10;
   }
 
-  tr:nth-child(even) {
-    background-color: #f9f9f9;
+  // on a phone or a tablet only: a larger target in the corner
+  .maplibregl-popup-close-button {
+    width: 32px;
+    height: 32px;
+    font-size: 1.25rem;
+    color: $grey-7;
+  }
+}
+
+// room for the close button. Two lines at most: the link's title holds the whole name.
+.building-card__study {
+  display: -webkit-box;
+  padding-right: 20px;
+  overflow: hidden;
+  font-size: 0.9375rem;
+  line-height: 1.35;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+}
+
+.building-card__place {
+  margin-top: 2px;
+  color: $grey-7;
+}
+
+.building-card__fields {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 4px 16px;
+  margin: 12px 0 0;
+  padding-top: 12px;
+  border-top: 1px solid $grey-3;
+
+  dt {
+    color: $grey-7;
   }
 
-  tr {
-    td {
-      padding: 5px;
-    }
+  dd {
+    margin: 0;
+    overflow-wrap: anywhere;
   }
 }
 

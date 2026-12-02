@@ -125,7 +125,9 @@
       <q-card-actions class="bg-grey-3 q-pa-md">
         <q-btn
           @click="onAddContributor"
-          color="secondary"
+          outline
+          no-caps
+          color="grey-8"
           label="Add contributor"
           icon="add"
           size="sm"

@@ -541,6 +541,11 @@ export const countryOptions = sortByLabel([
   { value: 'ZW', label: 'Zimbabwe' },
 ]);
 
+/** The label of a coded value, or the value itself when the list does not hold it. */
+export function optionLabel(options: OptionItem[], value: string | undefined) {
+  return options.find((option) => option.value === value)?.label ?? value;
+}
+
 /** The name of a country, from its code. */
 export function countryLabel(code: string) {
   return countryOptions.find((option) => option.value === code)?.label || code;

@@ -3,7 +3,7 @@
     <div v-if="instrumentCount === 0" class="q-mb-md text-help">
       No instruments defined yet.
       <div class="q-mt-md">
-        <q-btn @click="onAdd" color="secondary" label="Add instrument" icon="add" />
+        <q-btn @click="onAdd" outline no-caps color="grey-8" label="Add instrument" icon="add" />
       </div>
     </div>
     <div v-else>
@@ -25,7 +25,7 @@
               />
             </div>
           </div>
-          <q-btn @click="onAdd" color="secondary" label="Add instrument" icon="add" size="sm" class="full-width"/>
+          <q-btn @click="onAdd" outline no-caps color="grey-8" label="Add instrument" icon="add" size="sm" class="full-width"/>
         </div>
         <div class="col" v-if="selected !== null && contrib.study.instruments">
           <div class="text-bold">

@@ -16,6 +16,7 @@ import {
   AttributionControl,
   FullscreenControl,
   GeolocateControl,
+  type LngLatBoundsLike,
   Map,
   type MapMouseEvent,
   NavigationControl,
@@ -30,6 +31,8 @@ interface Props {
   styleSpec?: string | StyleSpecification | undefined;
   center?: [number, number];
   zoom?: number;
+  // a box to open the map on, in place of the center and the zoom
+  bounds?: LngLatBoundsLike | undefined;
   minZoom?: number;
   maxZoom?: number;
   position?: boolean | string | undefined;
@@ -42,6 +45,7 @@ const props = withDefaults(defineProps<Props>(), {
   styleSpec: '/style.json',
   center: () => [6.5667, 46.5197], // Default to EPFL location
   zoom: 12,
+  bounds: undefined,
   minZoom: 0,
   maxZoom: 22,
   position: false,
@@ -69,6 +73,7 @@ onMounted(() => {
     style: props.styleSpec || '/style.json',
     center: props.center,
     zoom: props.zoom,
+    ...(props.bounds ? { bounds: props.bounds, fitBoundsOptions: { padding: 40 } } : {}),
     minZoom: props.minZoom,
     maxZoom: props.maxZoom,
     attributionControl: false,

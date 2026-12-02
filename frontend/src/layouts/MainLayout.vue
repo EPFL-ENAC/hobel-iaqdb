@@ -23,7 +23,7 @@
       side="right"
       bordered
     >
-      <!-- the drawer's head: the fold button, then the overview's title; the help and the study close on its right -->
+      <!-- the drawer's head: the fold button, then the overview's title; the help closes on its right -->
       <div class="data-hub-drawer__head" :class="{ 'data-hub-drawer__head--toggle': !$q.screen.lt.md }">
         <q-btn
           v-if="!$q.screen.lt.md"
@@ -49,20 +49,6 @@
               icon="close"
               :aria-label="t('data_hub_drawer.close')"
               @click="toggleShowHelp"
-            />
-          </div>
-        </div>
-        <div v-show="catalogStore.showStudyDetails">
-          <study-details-drawer />
-          <div class="absolute" style="top: 8px; right: 20px">
-            <q-btn
-              flat
-              dense
-              round
-              color="grey-8"
-              icon="close"
-              :aria-label="t('data_hub_drawer.close')"
-              @click="toggleShowStudyDetails"
             />
           </div>
         </div>
@@ -126,11 +112,9 @@ import { useQuasar } from 'quasar';
 import AppToolbar from '@/components/AppToolbar.vue';
 import PlotsDrawer from '@/components/PlotsDrawer.vue';
 import HelpDrawer from '@/components/HelpDrawer.vue';
-import StudyDetailsDrawer from '@/components/StudyDetailsDrawer.vue';
 
 const $q = useQuasar();
 const helpStore = useHelpStore();
-const catalogStore = useCatalogStore();
 const route = useRoute();
 const { t } = useI18n();
 
@@ -141,7 +125,7 @@ const miniStateRight = ref(false);
 const plotsReady = ref(false);
 /** the drawer opens once its content is there, never as empty frames */
 const rightDrawerShown = computed({
-  get: () => rightDrawerOpen.value && (helpStore.show || catalogStore.showStudyDetails || plotsReady.value),
+  get: () => rightDrawerOpen.value && (helpStore.show || plotsReady.value),
   set: (value: boolean) => (rightDrawerOpen.value = value),
 });
 
@@ -185,22 +169,10 @@ function onScroll({ position }: { position: number }): void {
 
 watch(() => route.path, () => (barHidden.value = false));
 
-const showPlots = computed(() => {
-  return !helpStore.show && !catalogStore.showStudyDetails;
-});
+const showPlots = computed(() => !helpStore.show);
 
 watch(
   () => helpStore.show,
-  (newValue) => {
-    if (newValue) {
-      rightDrawerOpen.value = true;
-      miniStateRight.value = false;
-    }
-  },
-);
-
-watch(
-  () => catalogStore.showStudyDetails,
   (newValue) => {
     if (newValue) {
       rightDrawerOpen.value = true;
@@ -216,14 +188,10 @@ function toggleRightDrawer() {
 function toggleShowHelp() {
   helpStore.show = !helpStore.show;
 }
-
-function toggleShowStudyDetails() {
-  catalogStore.showStudyDetails = !catalogStore.showStudyDetails;
-}
 </script>
 
 <style scoped lang="scss">
-// as tall as the room the help and the study had above them: their close buttons sit in it
+// as tall as the room the help had above it: its close button sits in it
 .data-hub-drawer__head {
   display: flex;
   align-items: center;

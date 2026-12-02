@@ -70,12 +70,7 @@
     <div class="study-facts__group">
       <dt class="study-facts__label">{{ t('study_details.iaq_id') }}</dt>
       <dd class="study-facts__value study-facts__id">
-        <router-link
-          :to="{ path: '/study', query: { id: study.identifier } }"
-          :title="t('study_details.open_study')"
-          class="study-facts__code"
-          >{{ study.identifier }}</router-link
-        >
+        <span class="study-facts__code">{{ study.identifier }}</span>
         <q-btn
           flat
           dense
@@ -272,15 +267,5 @@ function onCopyId() {
   font-size: 0.875rem;
   font-variant-numeric: tabular-nums;
   color: $grey-9;
-
-  &:hover {
-    color: $primary;
-    text-decoration: underline;
-  }
-
-  &:focus-visible {
-    outline: 2px solid $grey-8;
-    outline-offset: 2px;
-  }
 }
 </style>

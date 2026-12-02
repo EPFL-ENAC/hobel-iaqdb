@@ -9,7 +9,7 @@
 
     <q-tab-panels v-model="tab">
       <q-tab-panel name="buildings" class="q-pl-none q-pr-none">
-        <study-buildings :show-map="props.showMap" />
+        <study-buildings />
       </q-tab-panel>
       <q-tab-panel name="instruments" class="q-pl-none q-pr-none">
         <study-instruments />
@@ -35,13 +35,6 @@ import StudyBuildings from '@/components/study/StudyBuildings.vue';
 import StudyInstruments from '@/components/study/StudyInstruments.vue';
 import StudyDatasets from '@/components/study/StudyDatasets.vue';
 import StudyFiles from '@/components/study/StudyFiles.vue';
-
-interface Props {
-  showMap?: boolean;
-}
-const props = withDefaults(defineProps<Props>(), {
-  showMap: false,
-});
 
 const { t } = useI18n();
 

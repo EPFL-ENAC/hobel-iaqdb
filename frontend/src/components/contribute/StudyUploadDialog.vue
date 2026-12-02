@@ -2,7 +2,7 @@
   <q-dialog :maximized="$q.screen.lt.sm" v-model="showDialog" @hide="onHide">
     <q-card :style="$q.screen.lt.sm ? '' : 'width: 500px; max-width: 80vw'">
       <q-card-actions v-if="$q.screen.lt.sm" align="right">
-        <q-btn flat icon="close" color="primary" v-close-popup />
+        <q-btn flat icon="close" color="grey-8" v-close-popup />
       </q-card-actions>
       <q-card-section>
         <div class="q-mt-md text-help">
@@ -38,8 +38,9 @@
       <q-card-actions v-if="$q.screen.gt.xs" align="right">
         <q-btn
           flat
+          no-caps
           :label="t('close')"
-          color="primary"
+          color="grey-10"
           v-close-popup
           @click="onClose"
         />

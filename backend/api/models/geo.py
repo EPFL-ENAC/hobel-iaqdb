@@ -25,7 +25,6 @@ class BuildingProperties(BaseModel):
     spaces_count: int
     study_id: str
     study_name: str
-    color: str
 
 
 class BuildingFeature(BaseModel):

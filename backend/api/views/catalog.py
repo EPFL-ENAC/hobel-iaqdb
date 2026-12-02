@@ -22,8 +22,10 @@ from api.services.instrument import InstrumentService
 from api.services.publish import refresh_after_delete
 from api.services.space import SpaceService
 from api.services.study import StudyService
+from api.services.study_readme import study_readme
 from enacit4r_sql.utils.query import paramAsArray, paramAsDict
 from fastapi import APIRouter, BackgroundTasks, Depends, Query
+from fastapi.responses import PlainTextResponse
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 router = APIRouter()
@@ -81,6 +83,21 @@ async def get_study(
     else:
         res = await service.get_by_identifier(id)
     return res
+
+
+@router.get("/study/{id}/readme", response_class=PlainTextResponse)
+async def get_study_readme(
+    session: AsyncSession = Depends(get_session),
+    *,
+    id: str,
+) -> PlainTextResponse:
+    """The README of a study's files, in Markdown, built from the catalog"""
+    service = StudyService(session)
+    if id.isdigit():
+        study = await service.get(int(id))
+    else:
+        study = await service.get_by_identifier(id)
+    return PlainTextResponse(study_readme(study), media_type="text/markdown")
 
 
 @router.delete("/study/{id}")

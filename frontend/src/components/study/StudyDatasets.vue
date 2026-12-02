@@ -3,6 +3,7 @@
     <q-table
       ref="tableRef"
       flat
+      wrap-cells
       class="data-table"
       responsive
       :rows="rows"
@@ -27,7 +28,7 @@
       </template>
 
       <template v-slot:body="props">
-        <q-tr :props="props">
+        <q-tr :props="props" :class="{ 'data-table__row--open': props.expand }">
           <q-td auto-width>
             <q-btn
               flat
@@ -49,9 +50,14 @@
             {{ col.value }}
           </q-td>
         </q-tr>
-        <q-tr v-show="props.expand" :props="props">
-          <q-td colspan="100%">
-            <pre class="data-table__detail">{{ props.row.variables }}</pre>
+        <q-tr v-show="props.expand" :props="props" no-hover>
+          <q-td colspan="100%" class="data-table__drawer">
+            <study-item-detail
+              :text="props.row.description"
+              :title="t('study.dataset.variables')"
+              :columns="variableColumns"
+              :rows="props.row.variables ?? []"
+            />
           </q-td>
         </q-tr>
       </template>
@@ -60,7 +66,10 @@
 </template>
 
 <script setup lang="ts">
+import StudyItemDetail from '@/components/study/StudyItemDetail.vue';
+import type { DetailColumn } from '@/components/models';
 import type { Dataset, Variable } from '@/models';
+import { optionLabel, referenceOptions } from '@/utils/options';
 import { truncateString } from '@/utils/strings';
 import { useStudyItemsTable } from '@/composables/useStudyItemsTable';
 
@@ -99,4 +108,15 @@ const columms = computed(() => {
   ];
 });
 
+const variableColumns = computed((): DetailColumn<Variable>[] => [
+  { name: 'name', label: t('study.variable.name'), value: (variable) => variable.name },
+  { name: 'type', label: t('study.variable.type'), value: (variable) => variable.type },
+  { name: 'unit', label: t('study.variable.unit'), value: (variable) => variable.unit },
+  { name: 'format', label: t('study.variable.format'), value: (variable) => variable.format },
+  {
+    name: 'reference',
+    label: t('study.variable.reference'),
+    value: (variable) => optionLabel(referenceOptions, variable.reference),
+  },
+]);
 </script>

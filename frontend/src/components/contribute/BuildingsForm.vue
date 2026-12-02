@@ -3,7 +3,7 @@
     <div v-if="contrib.study.buildings?.length === 0" class="q-mb-md text-help">
       No buildings defined yet.
       <div class="q-mt-md">
-        <q-btn @click="onAdd" color="secondary" label="Add building" icon="add" />
+        <q-btn @click="onAdd" outline no-caps color="grey-8" label="Add building" icon="add" />
       </div>
     </div>
     <div v-else>
@@ -30,7 +30,7 @@
               />
             </div>
           </div>
-          <q-btn @click="onAdd" color="secondary" label="Add building" icon="add" size="sm" class="full-width"/>
+          <q-btn @click="onAdd" outline no-caps color="grey-8" label="Add building" icon="add" size="sm" class="full-width"/>
         </div>
         <div class="col" v-if="selected !== null && contrib.study.buildings">
           <div class="text-bold">

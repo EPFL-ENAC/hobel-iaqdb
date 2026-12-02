@@ -13,7 +13,6 @@ from api.models.geo import (
 from api.services.building import BuildingService
 from api.services.geo import GeoService
 from api.services.study import StudyService
-from api.utils.colors import string_to_color
 from fastapi import APIRouter, Body, Depends, Query
 from fastapi.concurrency import run_in_threadpool
 from timezonefinder import TimezoneFinder
@@ -29,20 +28,10 @@ async def getBuildings(
     studyResults = await StudyService(session).find({}, [], [])
     buildingsResult = await BuildingService(session).find({}, [], [])
 
-    # map study id to study identifier
-    studyColorsDict = {
-        study.id: {"study": study, "color": string_to_color(study.identifier)}
-        for study in studyResults.data
-    }
-    # aggs = Room.aggregate({"$group": {"_id": {"building": "$building",
-    #   "ventilation": "$ventilation"}, "count": {"$sum": 1}}})
+    studies = {study.id: study for study in studyResults.data}
 
     features = []
     for building in buildingsResult.data:
-        # roomAggs = await Room.find(Room.building.id == building.id).aggregate(
-        #   [{"$group": {"_id": "$ventilation", "count": {"$sum": 1}}}]).to_list()
-        # "|".join(map(lambda agg: agg["_id"],
-        #   filter(lambda agg: agg["count"] > 0, roomAggs)))
         mechanical_ventilation_types = "|".join(
             set(
                 [
@@ -70,9 +59,8 @@ async def getBuildings(
             mechanical_ventilation=building.mechanical_ventilation,
             mechanical_ventilation_types=mechanical_ventilation_types,
             spaces_count=len(building.spaces),
-            study_id=studyColorsDict[building.study_id]["study"].identifier,
-            study_name=studyColorsDict[building.study_id]["study"].name,
-            color=studyColorsDict[building.study_id]["color"],
+            study_id=studies[building.study_id].identifier,
+            study_name=studies[building.study_id].name,
         )
         feature = BuildingFeature(
             geometry=geometry, properties=properties, type="Feature"
