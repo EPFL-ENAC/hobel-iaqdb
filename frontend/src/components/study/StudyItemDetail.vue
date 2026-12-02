@@ -113,16 +113,13 @@ function cardFields(row: T): DetailField[] {
   color: $grey-9;
 }
 
-// two columns at most, one on a phone
+// one column, as wide as the text above it at most
 .item-detail__fields {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px 24px;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  max-width: 70ch;
   margin: 0 0 16px;
-
-  @media (max-width: $breakpoint-xs-max) {
-    grid-template-columns: minmax(0, 1fr);
-  }
 }
 
 .item-detail__label {
@@ -144,15 +141,13 @@ function cardFields(row: T): DetailField[] {
   color: $grey-10;
 }
 
-// white cards on the grey panel: each nested record stands apart from the row that opened it
+// white cards on the grey panel: each nested record stands apart from the row that opened it. One column, as the
+// fields above.
 .item-detail__cards {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: minmax(0, 1fr);
   gap: 12px;
-
-  @media (max-width: $breakpoint-xs-max) {
-    grid-template-columns: minmax(0, 1fr);
-  }
+  max-width: 70ch;
 }
 
 .item-detail__card {
@@ -169,10 +164,11 @@ function cardFields(row: T): DetailField[] {
   color: $grey-10;
 }
 
+// the value close after its label: the label column takes the width of the longest label, no more
 .item-detail__card-fields {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  gap: 4px 12px;
+  grid-template-columns: minmax(0, max-content) minmax(0, 1fr);
+  gap: 4px 24px;
   margin: 0;
 }
 
