@@ -8,6 +8,7 @@ import type {
 } from '@/models';
 import { useExploreStore } from '@/stores/explore';
 import { cityName, useFiltersStore } from '@/stores/filters';
+import { applyExploreParams } from '@/api/explore';
 import {
   ageGroupOptions,
   buildingTypeOptions,
@@ -385,8 +386,11 @@ export function onBucketClick(chart: ChartClick, bucket: ExploreBucket): Explore
   if (chart.dimension.key === 'study') {
     void chart.router.push({ path: '/study', query: { id: key } });
   } else {
-    const refined = refine(chart.params, chart.dimension, key);
-    void chart.router.push({ path: '/data-hub', query: { filter: JSON.stringify(refined.filter) } });
+    // the bar's own scope, not its criteria alone: the pollutants and the
+    // years it was drawn for come with it, into the filters the data hub reads (#238)
+    applyExploreParams(refine(chart.params, chart.dimension, key));
+    useMapStore().showMap = false;
+    void chart.router.push('/data-hub');
   }
   return null;
 }

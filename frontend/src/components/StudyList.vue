@@ -4,6 +4,16 @@
     <div class="study-list__toolbar">
       <!-- none when nothing matches: the message under it says so -->
       <h2 v-if="ready && sorted.length" class="study-list__count" aria-live="polite">{{ countLabel }}</h2>
+      <!-- the studies the filters and the search keep, measured on Explore (#238) -->
+      <button
+        v-if="ready && sorted.length"
+        type="button"
+        class="study-list__explore"
+        @click="exploreStudies"
+      >
+        {{ t('study_list.explore') }}
+        <q-icon name="arrow_forward" size="16px" />
+      </button>
       <q-input
         v-model="query"
         class="study-list__search"
@@ -343,6 +353,20 @@ function onRowClick(event: MouseEvent, study: StudySummary) {
   void router.push(studyLink(study));
 }
 
+/**
+ * Explore the studies the list shows (#238): the applied filters, and the
+ * ones the local search keeps when it narrows the list further. Without a
+ * search the filters already say what the list holds, so the pills stay as
+ * they are and only the data moves.
+ */
+function exploreStudies(): void {
+  if (query.value?.trim()) {
+    filtersStore.study_ids = sorted.value.map((study) => study.identifier);
+    filtersStore.notifyUpdate();
+  }
+  void router.push('/explore');
+}
+
 function toTop() {
   top.value?.scrollIntoView({ block: 'start', behavior: 'smooth' });
 }
@@ -400,6 +424,34 @@ function toTop() {
 .study-list__sort {
   display: none;
   width: 200px;
+}
+
+// beside the count, as the row's "More": the same quiet link, a step larger than it
+.study-list__explore {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 0 1px;
+  border: none;
+  border-bottom: 1.5px solid $primary;
+  background: none;
+  font: inherit;
+  font-size: 0.875rem;
+  font-weight: 500;
+  color: $grey-10;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: color 0.15s ease-in-out, border-color 0.15s ease-in-out;
+
+  &:hover {
+    color: $primary;
+    border-bottom-color: $grey-10;
+  }
+
+  &:focus-visible {
+    outline: 2px solid $grey-8;
+    outline-offset: 2px;
+  }
 }
 
 .study-list__state {
