@@ -73,8 +73,14 @@ const props = withDefaults(defineProps<Props>(), {
 
 const { t } = useI18n();
 
+// "unknown" says no more than an empty value: the coded value, its "Unknown" label, or free text
 function isEmpty(value: DetailValue) {
-  return value === null || value === undefined || value === '';
+  return (
+    value === null ||
+    value === undefined ||
+    value === '' ||
+    (typeof value === 'string' && value.trim().toLowerCase() === 'unknown')
+  );
 }
 
 const shownFields = computed(() => props.fields.filter((field) => !isEmpty(field.value)));
