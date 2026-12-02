@@ -4,6 +4,8 @@ from datetime import datetime
 import pytest
 from api.models.catalog import Building, Instrument
 from api.services.explore.cache import cache
+from api.services.explore.seasons import season_year_of
+from sqlalchemy import literal
 from sqlmodel import select
 from tests.expected import series_of, stats_of
 from tests.fixtures import daily, hourly, mean
@@ -153,6 +155,26 @@ async def test_hemisphere_and_season(client, session, clean_db, tmp_path):
     assert await keys("hemisphere,season", "pm2_5") == {(None, None)}
     # the season follows the month of each reading
     assert await keys("season", "co2") == {("spring",)}
+
+
+async def test_season_year(client, session, clean_db, tmp_path):
+    """#232: the year of the season view runs from 1 December to 30 November,
+    named by the year it ends in. The fixture's readings are of March 2023."""
+    await loaded_fixture(session, clean_db, tmp_path)
+    response = await client.get(
+        "/stats/measurements",
+        params={"agg": "count", "by": "season_year", "parameters": "co2"},
+    )
+    assert response.status_code == 200, response.text
+    assert [b["key"] for b in response.json()["buckets"]] == [["2023"]]
+    for day, year in (
+        (datetime(2022, 11, 30), 2022),
+        (datetime(2022, 12, 1), 2023),
+        (datetime(2023, 11, 30, 23), 2023),
+        (datetime(2023, 12, 31), 2024),
+    ):
+        got = (await session.exec(select(season_year_of(literal(day))))).one()
+        assert int(got) == year, day
 
 
 async def test_time_window_and_time_dimensions(client, session, clean_db, tmp_path):

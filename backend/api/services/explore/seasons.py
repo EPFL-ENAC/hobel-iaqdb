@@ -1,4 +1,4 @@
-"""The hemisphere of a building and the season of a reading (#232).
+"""The hemisphere of a building, and the season and season year of a reading (#232).
 
 Seasons flip between the hemispheres: January is winter in Zurich and summer
 in Sydney. A plot by calendar month mixes them, a plot by season does not."""
@@ -60,3 +60,11 @@ def season_of(time: Any, building: Any) -> Any:
         (hemisphere == "north", north),
         (hemisphere == "south", case(SOUTH_OF_NORTH, value=north)),
     )
+
+
+def season_year_of(time: Any) -> Any:
+    """The year of the reading's seasons, 1 December to 30 November, named by
+    the year it ends in: a December is in the winter (or southern summer) of
+    the next year, as in the season view of one year."""
+    month = extract("month", time)
+    return extract("year", time) + case((month == 12, 1), else_=0)

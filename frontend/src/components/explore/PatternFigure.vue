@@ -226,7 +226,10 @@ const hint = computed(() =>
   current.value?.by === 'month' && view.value.lines.length ? t('explore_figures.hint_drill') : '',
 );
 
-/** the years with enough spaces for the pollutant: a year with fewer has no point to show */
+/**
+ * the years with enough spaces for the pollutant: a year with fewer has no point to show.
+ * Calendar years by month, season years (1 December to 30 November) by season
+ */
 function yearsOf(result: ExploreResult | null): number[] {
   return (result?.buckets || []).flatMap((b) => (b.enough && b.key[0] ? [Number(b.key[0].slice(0, 4))] : []));
 }
@@ -271,9 +274,10 @@ function onYear(value: number | 'all' | null): void {
   void restart();
 }
 
+/** another grouping: its own years, as a season year starts on 1 December */
 function onGrouping(value: 'month' | 'season'): void {
   grouping.value = value;
-  void restart();
+  void reloadYears();
 }
 
 /** another split: the same periods, drilled month included */
@@ -293,7 +297,7 @@ function onReference(b: ExploreBenchmark): void {
   void rebuild();
 }
 
-/** The years with enough spaces for the pollutant: keeps the year if still offered, else all years. */
+/** The years of the grouping with enough spaces for the pollutant: keeps the year if still offered, else all years. */
 async function reloadYears(): Promise<void> {
   if (!parameter.value) {
     await yearsRequest.load(null);
@@ -304,7 +308,7 @@ async function reloadYears(): Promise<void> {
     filter: exploreFilter(),
     ...exploreRange(),
     agg: 'stats',
-    by: ['year'],
+    by: [grouping.value === 'season' ? 'season_year' : 'year'],
     parameters: [parameter.value],
     grain: 'day',
   });
@@ -350,14 +354,14 @@ function restart(): Promise<void> {
  * One year by month, or by season from 1 December of the year before:
  * December, January and February are one season in both hemispheres, so a
  * calendar year would put the end of one winter (or southern summer) and the
- * start of the next in one point. That December stays out if the filters
- * start the period later.
+ * start of the next in one point. The year stays inside the filters' period:
+ * the first season year starts with the filters, the last one ends with them.
  */
 function yearLevel(y: number, season: boolean): Level | null {
-  if (!season) return levelOf('month', `${y}-01-01`, `${y + 1}-01-01`);
-  const start = exploreRange().from;
-  const december = `${y - 1}-12-01`;
-  return levelOf('season', start && start > december ? start : december, `${y}-12-01`);
+  const { from, to } = exploreRange();
+  const [start, end] = season ? [`${y - 1}-12-01`, `${y}-12-01`] : [`${y}-01-01`, `${y + 1}-01-01`];
+  // ISO dates: the later start and the earlier end
+  return levelOf(season ? 'season' : 'month', from && from > start ? from : start, to && to < end ? to : end);
 }
 
 /** Rebuild the levels shown, drilled month included, and load the last one. */
