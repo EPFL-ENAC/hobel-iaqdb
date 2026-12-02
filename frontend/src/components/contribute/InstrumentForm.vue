@@ -110,8 +110,10 @@
       <q-card-actions class="bg-grey-3 q-pa-md">
         <q-btn
           @click="onAddParameter"
-          color="secondary"
-          label="Add Parameter"
+          outline
+          no-caps
+          color="grey-8"
+          label="Add parameter"
           icon="add"
           size="sm"
         />

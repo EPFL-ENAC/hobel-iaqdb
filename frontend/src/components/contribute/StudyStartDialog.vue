@@ -2,7 +2,7 @@
   <q-dialog :maximized="$q.screen.lt.sm" v-model="showDialog" @hide="onHide">
     <q-card :style="$q.screen.lt.sm ? '' : 'width: 500px; max-width: 80vw'">
       <q-card-actions v-if="$q.screen.lt.sm" align="right">
-        <q-btn flat icon="close" color="primary" v-close-popup />
+        <q-btn flat icon="close" color="grey-8" v-close-popup />
       </q-card-actions>
       <q-card-section>
         <q-option-group
@@ -19,8 +19,10 @@
         />
       </q-card-section>
       <q-card-actions v-if="$q.screen.gt.xs" align="right">
-        <q-btn flat :label="t('cancel')" color="secondary" v-close-popup />
+        <q-btn flat no-caps :label="t('cancel')" color="grey-10" v-close-popup />
         <q-btn
+          unelevated
+          no-caps
           :label="t('start')"
           color="primary"
           :disable="startMode === '_existing' && !identifier"

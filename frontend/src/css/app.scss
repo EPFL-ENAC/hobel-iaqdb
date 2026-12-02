@@ -28,8 +28,10 @@ a {
   }
 }
 
+/* The red underline is the only line under a link: QMarkdown draws a border of its own under its links */
 a.q-markdown--link,
 a.epfl {
+  border-bottom: 0;
   text-decoration: underline;
   text-decoration-color: red;
   text-decoration-thickness: min(0.08em, 0.1rem);
@@ -79,6 +81,93 @@ p:last-child {
 
   table.q-markdown--table ul {
     padding-left: 20px;
+  }
+}
+
+/* Long Markdown text (Home, Contribute): the type of the other pages. Dark grey text, headings at normal weight with
+   tight letter-spacing, no rule under them. On a q-markdown or a parent: class="page-prose". QMarkdown sets the heading
+   sizes with !important, so these do too. */
+.page-prose {
+  font-size: 1rem;
+  line-height: 1.6;
+  color: $grey-10;
+
+  // lines of a readable length, as the study page's description. The text has no margin of its own above or under
+  // it: the page sets the gaps around it
+  &.q-markdown,
+  .q-markdown {
+    max-width: 75ch;
+
+    > :first-child {
+      margin-top: 0;
+    }
+
+    > :last-child {
+      margin-bottom: 0;
+    }
+  }
+
+  // more space above a heading than under it: the heading belongs to the text that follows
+  .q-markdown--heading-h2 {
+    margin: 2.5rem 0 1rem;
+    padding: 0;
+    font-size: clamp(1.375rem, 1.2rem + 0.6vw, 1.75rem) !important;
+    line-height: 1.25 !important;
+    font-weight: 400;
+    letter-spacing: -0.01em;
+  }
+
+  .q-markdown--heading-h3 {
+    margin: 2rem 0 0.75rem;
+    padding: 0;
+  }
+
+  .q-markdown--heading-h3,
+  .page-prose__heading {
+    font-size: 1.125rem !important;
+    line-height: 1.4 !important;
+    font-weight: 500;
+  }
+
+  p,
+  ul,
+  ol {
+    margin: 0 0 1rem;
+  }
+
+  ul,
+  ol {
+    padding-left: 1.5rem;
+  }
+
+  li + li {
+    margin-top: 0.5rem;
+  }
+
+  details {
+    margin: 0 0 1.5rem;
+  }
+
+  details[open] > summary {
+    margin-bottom: 0.75rem;
+  }
+
+  // "Read more": a quiet grey line that darkens on hover, as the tabs
+  details > summary {
+    font-size: 0.9375rem;
+    font-weight: 500;
+    color: $grey-8;
+    cursor: pointer;
+    transition: color 0.15s ease-in-out;
+
+    &:hover {
+      color: $grey-10;
+    }
+
+    &:focus-visible {
+      outline: 2px solid $grey-8;
+      outline-offset: 2px;
+    }
   }
 }
 

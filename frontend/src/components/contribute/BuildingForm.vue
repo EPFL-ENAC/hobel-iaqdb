@@ -384,8 +384,10 @@
       <q-card-actions class="bg-grey-3 q-pa-md">
         <q-btn
           @click="onAddSpace"
-          color="secondary"
-          label="Add Space"
+          outline
+          no-caps
+          color="grey-8"
+          label="Add space"
           icon="add"
           size="sm"
         />

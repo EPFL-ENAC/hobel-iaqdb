@@ -19,9 +19,9 @@
         style="background: transparent"
       >
         <div class="col-2"></div>
+        <!-- the panel lets the photo show through, the text keeps its full contrast -->
         <div
-          class="col-lg-3 col-md-5 col-sm-5 col-xs-6 q-pl-md text-black bg-white"
-          style="opacity: 0.6"
+          class="col-lg-3 col-md-5 col-sm-5 col-xs-6 app-header__panel"
         >
           <div
             :class="
@@ -31,7 +31,7 @@
                   ? 'text-h4'
                   : 'text-h2'
             "
-            class="text-weight-thin"
+            class="app-header__title"
           >
             {{ t('app_title') }}
           </div>
@@ -43,7 +43,7 @@
                   ? 'text-h6'
                   : 'text-h5'
             "
-            class="text-black"
+            class="app-header__subtitle"
           >
             {{ t('app_subtitle') }}
           </div>
@@ -66,3 +66,26 @@ defineProps<AppHeaderProps>();
 const $q = useQuasar();
 const { t } = useI18n();
 </script>
+
+<style scoped lang="scss">
+// room around the text on all sides: before, it touched the top and bottom of the panel
+.app-header__panel {
+  padding: 8px 16px;
+  background: rgba(255, 255, 255, 0.6);
+
+  @media (min-width: $breakpoint-md-min) {
+    padding: 16px 24px;
+  }
+}
+
+// the page titles' type: normal weight, tight letter-spacing, dark grey
+.app-header__title {
+  font-weight: 400;
+  letter-spacing: -0.01em;
+  color: $grey-10;
+}
+
+.app-header__subtitle {
+  color: $grey-10;
+}
+</style>

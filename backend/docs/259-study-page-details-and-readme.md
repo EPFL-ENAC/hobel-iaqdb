@@ -1,13 +1,13 @@
 ---
-status: in_progress
+status: implemented
 issue: 259
 last_updated: 2026-12-02
-summary: The expanded rows of the study page tabs show cards, tables and label and value pairs in place of raw JSON. The Files tab lists only the files that exist, without a filter, and shows a README that the backend builds from the catalog.
+summary: The expanded rows of the study page tabs show cards, tables and label and value pairs in place of raw JSON. The Files tab lists only the files that exist, without a filter, and shows a README that the backend builds from the catalog. Home and Contribute take the text, button and spacing styles of the other pages.
 ---
 
 # Study page details and README
 
-Issue #259. The Home and Contribute layout (section 4 of the issue) is left for later.
+Issue #259.
 
 ## 1. Readable expanded rows
 
@@ -45,7 +45,7 @@ The folder of the dataset files is now `files`, its name in S3 (`pub/<identifier
 
 The Files tab shows a README card under the file tree, as GitHub does under the file list of a repository.
 
-No upload package holds a README. A README field in Contribute is left for later, with section 4. Thus the backend builds the README from the catalog. `study_readme()` in `api/services/study_readme.py` writes Markdown with these sections, in this order:
+No upload package holds a README, and Contribute has no README field. Thus the backend builds the README from the catalog. `study_readme()` in `api/services/study_readme.py` writes Markdown with these sections, in this order:
 
 - The study name, description and website.
 - The files: `study.json` and the `files/<dataset>/` folders.
@@ -62,3 +62,34 @@ The README is not a file in S3. A publish does not write it, so the tree does no
 `api/study.ts` makes the request. The card renders the Markdown with `q-markdown no-html`, so HTML in a description does not run. It has no heading anchor links, does not turn bare URLs into links, and draws no rule under the headings. If the request fails, the page shows the error notification.
 
 `tests/test_study_readme.py` tests the sections, the order of the datasets and the hidden private email. It also tests the empty sections, the identifier form of the route and the 404 of an unknown study.
+
+## 4. Home and Contribute styles
+
+Home and Contribute keep their parts in the same order. The text, the buttons and the space between the parts change, to match the Explore, Data hub and Study pages and the EPFL design rules (`EPFL-ENAC/epfl-design-skill`).
+
+The text:
+
+- The page titles have a normal weight and a tight letter spacing, as the Explore and Study titles. Before, they were thin or light.
+- The Contribute title has the style of the study title: dark grey on white, with the same size and a line of 40 characters at most. Before, it was white on a teal band, with a rule under the band.
+- The Home header panel keeps its see-through white, but the text on it keeps its full contrast. Before, the opacity of the panel also faded the text.
+- The Markdown of Home, Contribute and the contribute steps uses the global `page-prose` class. The body text is dark grey, and the headings have a normal weight without a rule. A "Read more" line is grey and darkens on hover.
+- A Markdown link has only the red underline. QMarkdown also drew a border under its links, so each link had two lines. This fix is in `app.scss`, so all Markdown links in the app change.
+
+The buttons follow the pattern of the filter dialog and the study list. They are in sentence case, not in capitals:
+
+- The main action is red and filled: Search catalog, Start, Continue, Submit, Add or Update a data file.
+- A second action has a grey outline: Resume, Add building, Add instrument, Add dataset, Add space, Add parameter, Add contributor. Before, they were filled blue.
+- A quiet action is grey text: Back, Pause, Cancel, Close.
+
+The spacing:
+
+- On a phone or a tablet, the page column takes the full width, with the side gutter of the other pages (24px, or 16px on a phone). Before, the column was 8 of 12 grid columns at all widths, so the text was narrow on a phone.
+- A Markdown line holds 75 characters at most. A heading has more space above it than under it, because it belongs to the text that follows: 2.5rem above a section heading, 2rem above a subsection heading. Paragraphs, lists and "Read more" blocks have the same gap under them.
+- On Home, the text starts 48px under the header (32px on a phone). A gap of 40px separates the text, the contacts and the Search catalog button. Before, the button touched the contacts, and the text had an indent that the button did not have.
+- On Contribute, the title has 48px above it and 32px under it. The Start and Resume buttons are 40px under the text and 12px apart.
+- The Home header panel has a padding on all sides. Before, its text touched the top and the bottom of the panel.
+- Both pages end with 64px of space.
+
+The English messages did not have the `start`, `resume`, `back`, `continue`, `submit`, `pause`, `cancel` and `close` keys. The buttons showed the key, and the capitals hid it. The messages now hold these labels.
+
+The Markdown files keep their text. The frontend has no test runner, so this section has no automated test. `vue-tsc` and `eslint` pass.
