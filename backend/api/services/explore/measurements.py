@@ -38,11 +38,16 @@ SAMPLED = ("stats", "exceedance")
 
 
 def _sample(fact: Fact) -> list:
-    """The datasets, buildings and spaces behind a bucket, from its rows."""
+    """The datasets, buildings and spaces behind a bucket, from its rows. A
+    building whose readings in the bucket have no space counts as one space,
+    so that a study with building-level monitors is a sample too. A reading
+    with neither a building nor a space counts in no space."""
+    buildings = func.count(fact.c.building_id.distinct())
+    with_spaces = buildings.filter(fact.c.space_id.isnot(None))
     return [
         func.count(fact.c.dataset_id.distinct()),
-        func.count(fact.c.building_id.distinct()),
-        func.count(fact.c.space_id.distinct()),
+        buildings,
+        func.count(fact.c.space_id.distinct()) + buildings - with_spaces,
     ]
 
 

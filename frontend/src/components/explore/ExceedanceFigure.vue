@@ -417,12 +417,13 @@ const unknownText = computed(() => {
   });
 });
 
-/** "Not shown, each with fewer than 3 spaces: 2 construction periods." */
+/** "Not shown, each with fewer than 3 spaces: 2 construction periods.", then how the spaces are counted */
 const hiddenText = computed(() => {
   const count = known.value.length - groups.value.length;
   const min = minSpaces.value;
   if (!count || min === undefined) return '';
-  return t('explore_figures.exceedance.hidden', { min, groups: `${count} ${levelName(count)}` }, count);
+  const hidden = t('explore_figures.exceedance.hidden', { min, groups: `${count} ${levelName(count)}` }, count);
+  return `${hidden} ${t('explore_figures.space_rule')}`;
 });
 
 /** what one bar is, that a gap has more causes than the segment, then the groups left out */

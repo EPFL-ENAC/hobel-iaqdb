@@ -1,7 +1,7 @@
 ---
 status: accepted
 issue: 232
-last_updated: 2026-12-01
+last_updated: 2026-12-02
 summary: A new Explore chart gives the share of periods above the reference for each group of a building segment, picked in a menu. Each bar gives the buildings behind it. The exceedance buckets now give their datasets, buildings and spaces.
 ---
 
@@ -27,7 +27,7 @@ The `exceedance` buckets now give the sample behind each group, as the `stats` b
 | --- | --- |
 | `n_datasets` | The datasets with readings in the group. |
 | `n_buildings` | The buildings with readings in the group. This field is new, for both aggregations. |
-| `n_spaces` | The spaces with readings in the group. |
+| `n_spaces` | The spaces with readings in the group. A building whose readings in the group have no space counts as one space. |
 | `enough` | `n_spaces` reaches `MIN_GROUP_SPACES`, which is 3. |
 
 `meta.min_spaces` is now there for `exceedance` too. The counts come from the same rows as the share.
@@ -60,7 +60,7 @@ A query in two steps, by space first and then by group, was slower (1.2 s). The 
 - If a column is narrower than 84 px, the labels turn by 35 degrees, so that a word such as "Single-family" does not break. A turned label longer than 160 px is cut short.
 - The tooltip gives the share, the periods, the reference, the datasets and the spaces.
 - The group with no known value gets no column. The footer gives its share, for example "No construction period for 71% of the hours". The downloaded image gives it too.
-- The groups with `enough` false get no column. The note counts them, for example "Not shown, each with fewer than 3 spaces: 2 construction periods."
+- The groups with `enough` false get no column. The note counts them, for example "Not shown, each with fewer than 3 spaces: 2 construction periods. A building whose readings have no space counts as one space."
 - The note also says what one bar is, and that a gap between groups can have other causes than the segment.
 - If the filters leave no pollutant with a reference and a group to show, the chart says so in place of the columns. The message is "Under these filters, no group has 3 spaces or more for a pollutant with a reference."
 - The reference choice works as in the distribution chart. A new reference reloads the chart, because its periods can change.

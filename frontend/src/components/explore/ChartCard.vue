@@ -3,35 +3,19 @@
     <!-- the first line, across the whole card, ends with the download: at the card's top right -->
     <div class="chart-card__top">
       <div class="chart-card__eyebrow">{{ eyebrow }}</div>
-      <ImageMenu :eyebrow="eyebrow" :title="title" :note="note" :parts="parts" :image="image" :data-export="dataExport" />
+      <ImageMenu
+        :eyebrow="eyebrow"
+        :title="title"
+        :note="note"
+        :parts="parts"
+        :image="image"
+        :data-export="dataExport"
+      />
     </div>
     <div class="chart-card__lead">
-      <header ref="header" class="chart-card__header">
-        <div ref="heading" class="chart-card__heading">
-          <!-- a card with dropdowns: the eyebrow heads the title, the dropdowns start level with it;
-               if they wrap under the title, the download ends the eyebrow's line -->
-          <div v-if="underMenus()" class="chart-card__top">
-            <div class="chart-card__eyebrow">{{ eyebrow }}</div>
-            <ImageMenu v-if="wrapped" :eyebrow="eyebrow" :title="title" :note="note" :parts="parts" :image="image" :data-export="dataExport" />
-          </div>
-          <h3 class="chart-card__title">{{ title }}</h3>
-          <p v-if="note && !noteTip" class="chart-card__note">{{ note }}</p>
-        </div>
-        <!-- menus that change what the figure shows, e.g. its context, and the download under the dropdowns -->
-        <div v-if="$slots.actions" ref="side" class="chart-card__side">
-          <div class="chart-card__actions">
-            <slot name="actions" />
-          </div>
-          <ImageMenu
-            v-if="underMenus() && !wrapped"
-            :eyebrow="eyebrow"
-            :title="title"
-            :note="note"
-            :parts="parts"
-            :image="image"
-            :data-export="dataExport"
-          />
-        </div>
+      <header class="chart-card__header">
+        <h3 class="chart-card__title">{{ title }}</h3>
+        <p v-if="note && !noteTip" class="chart-card__note">{{ note }}</p>
       </header>
       <!-- the menus that pick what the figure plots, e.g. its pollutant: under the text, on every card -->
       <div v-if="$slots.controls" class="chart-card__controls">
@@ -80,7 +64,13 @@
  */
 import ImageMenu from '@/components/explore/ImageMenu.vue';
 import TimeNoteLink from '@/components/explore/TimeNoteLink.vue';
-import { DATA_EXPORT, IMAGE_PARTS, type DataExport, type Draw, type FigureImage } from '@/components/explore/figureImage';
+import {
+  DATA_EXPORT,
+  IMAGE_PARTS,
+  type DataExport,
+  type Draw,
+  type FigureImage,
+} from '@/components/explore/figureImage';
 
 interface Props {
   /** what is counted, e.g. "Datasets by country" */

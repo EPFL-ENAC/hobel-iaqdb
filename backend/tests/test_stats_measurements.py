@@ -84,13 +84,16 @@ async def test_groups_give_their_sample(
             assert sample(body["buckets"][0]) == (1, 1, 2, False), (agg, grain)
         bucket = (await get(agg, parameters="co2,pm2_5"))["buckets"][0]
         assert sample(bucket) == (2, 2, 3, True), agg
-    # readings of no known space count in no space
-    body = await get(by="space_type", parameters="co2")
-    assert {b["key"][0]: b["n_spaces"] for b in body["buckets"]} == {
-        "office": 1,
-        "meeting room": 1,
-        None: 0,
-    }
+    # a building whose readings have no known space counts as one space (the
+    # reading of S9 in B1), but not in a group where B1 has spaces: the
+    # country above has 2
+    for grain in ("day", "hour", "raw", "space"):
+        body = await get(by="space_type", parameters="co2", grain=grain)
+        assert {b["key"][0]: b["n_spaces"] for b in body["buckets"]} == {
+            "office": 1,
+            "meeting room": 1,
+            None: 1,
+        }, grain
     # the filter and the period narrow the sample with the statistics
     body = await get(
         parameters="co2", filter=json.dumps({"$space": {"type": "office"}})
@@ -103,6 +106,11 @@ async def test_groups_give_their_sample(
     body = await get(by="country", parameters="co2")
     assert body["meta"]["min_spaces"] == 2
     assert body["buckets"][0]["enough"] is True
+    # a group of readings with no space reaches it through its building
+    cache.clear()
+    monkeypatch.setattr("api.services.explore.measurements.MIN_GROUP_SPACES", 1)
+    body = await get(by="space_type", parameters="co2")
+    assert all(b["enough"] for b in body["buckets"])
 
     # a count has no sample
     body = await get("count", by="country", parameters="co2")

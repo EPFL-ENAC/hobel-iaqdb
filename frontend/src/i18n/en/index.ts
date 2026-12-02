@@ -582,6 +582,7 @@ export default {
       reading_season:
         'One point is one season, as the hemisphere of each building has it: the median of the daily means of every space measured in it. A building without a latitude or a country has no season.',
       reading_band: 'The band is their middle half.',
+      season_year: 'The year {year} runs from 1 December {previous} to 30 November {year}, so that each season is whole.',
       point: 'point | points',
       the_line: 'the line',
       line_name: '“{name}”',
@@ -692,6 +693,8 @@ export default {
     /** the groups below the minimum sample size (#232) */
     hidden_groups:
       'Not shown: 1 {level} with fewer than {min} spaces. | Not shown: {count} {level}, each with fewer than {min} spaces.',
+    /** how the backend counts the spaces of a group (#232) */
+    space_rule: 'A building whose readings have no space counts as one space.',
     group_sample: '{datasets} · {spaces}',
     caveat:
       'A gap between groups is not due to the {level} alone: the groups also differ in other ways, such as season, occupancy and the study that measured them.',

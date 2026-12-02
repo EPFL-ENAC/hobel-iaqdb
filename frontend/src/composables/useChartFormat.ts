@@ -99,12 +99,13 @@ export function useChartFormat() {
 
   /**
    * The groups a chart hides below the minimum sample size (#232), e.g.
-   * "Not shown: 5 countries, each with fewer than 3 spaces."; `level` is the
-   * level name for `count`. Empty when none is hidden.
+   * "Not shown: 5 countries, each with fewer than 3 spaces.", then how the
+   * spaces are counted; `level` is the level name for `count`. Empty when
+   * none is hidden.
    */
   function describeHidden(count: number, level: string, min: number | undefined): string {
     if (!count || min === undefined) return '';
-    return t('explore_figures.hidden_groups', { count, level, min }, count);
+    return `${t('explore_figures.hidden_groups', { count, level, min }, count)} ${t('explore_figures.space_rule')}`;
   }
 
   return {

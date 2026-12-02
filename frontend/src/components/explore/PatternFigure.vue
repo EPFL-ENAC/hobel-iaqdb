@@ -342,11 +342,22 @@ function restart(): Promise<void> {
   const y = year.value;
   if (y === null) return show([]);
   const season = grouping.value === 'season';
-  const level =
-    y === 'all'
-      ? levelOf(season ? 'season' : 'month_of_year', null, null)
-      : levelOf(season ? 'season' : 'month', `${y}-01-01`, `${y + 1}-01-01`);
+  const level = y === 'all' ? levelOf(season ? 'season' : 'month_of_year', null, null) : yearLevel(y, season);
   return show(level ? [level] : []);
+}
+
+/**
+ * One year by month, or by season from 1 December of the year before:
+ * December, January and February are one season in both hemispheres, so a
+ * calendar year would put the end of one winter (or southern summer) and the
+ * start of the next in one point. That December stays out if the filters
+ * start the period later.
+ */
+function yearLevel(y: number, season: boolean): Level | null {
+  if (!season) return levelOf('month', `${y}-01-01`, `${y + 1}-01-01`);
+  const start = exploreRange().from;
+  const december = `${y - 1}-12-01`;
+  return levelOf('season', start && start > december ? start : december, `${y}-12-01`);
 }
 
 /** Rebuild the levels shown, drilled month included, and load the last one. */
@@ -389,7 +400,12 @@ const periodsText = computed(() =>
   benchmark.value ? t(`explore_figures.distribution.periods.${benchmark.value.grain}`) : '',
 );
 
-/** what one point is, the points hidden, and the lines that mix hemispheres or climates */
+/** "The year 2023 runs from 1 December 2022 to 30 November 2023, so that each season is whole." */
+function seasonYear(y: number): string {
+  return t('explore_figures.pattern.season_year', { year: String(y), previous: String(y - 1) });
+}
+
+/** what one point is, the year of a season view, the points hidden, and the lines that mix hemispheres or climates */
 const note = computed(() => {
   const { lines, mixed } = view.value;
   const level = current.value;
@@ -403,6 +419,7 @@ const note = computed(() => {
         );
   return [
     t(`explore_figures.pattern.reading_${level.by}`),
+    level.by === 'season' && level.to && level.from?.endsWith('-12-01') ? seasonYear(Number(level.to.slice(0, 4))) : '',
     lines.length === 1 ? t('explore_figures.pattern.reading_band') : '',
     hiddenText.value,
     mixed.hemispheres.length ? t('explore_figures.pattern.mixed_hemispheres', { lines: list(mixed.hemispheres) }) : '',

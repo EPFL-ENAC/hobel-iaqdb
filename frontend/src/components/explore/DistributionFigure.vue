@@ -85,7 +85,7 @@ import FigureFrame from '@/components/explore/FigureFrame.vue';
 import FigureMenu from '@/components/explore/FigureMenu.vue';
 import ReferenceSource from '@/components/explore/ReferenceSource.vue';
 import GlossaryTip from '@/components/GlossaryTip.vue';
-import { keyLabel, niceTicks, withUnitName } from '@/components/plots/charts';
+import { isUnknownKey, keyLabel, niceTicks, withUnitName } from '@/components/plots/charts';
 import { exploreFilter, exploreRange } from '@/api/explore';
 import { useChartFormat } from '@/composables/useChartFormat';
 import { useContextChoice, useParameterChoice } from '@/composables/useContextScope';
@@ -133,8 +133,9 @@ const error = computed(() => statsRequest.error.value);
 const emptyMessage = computed(() => {
   if (!parameter.value || !benchmark.value) return noDataMessage.value;
   if (statsRequest.empty.value) return noDataMessage.value;
-  // every group is below the minimum sample size: the figure says so in its place
-  return rows.value.length ? '' : hiddenText.value;
+  // every group is below the minimum sample size: the figure says so in its place,
+  // or that there is no data when the only group left out is the unknown one
+  return rows.value.length ? '' : hiddenText.value || noDataMessage.value;
 });
 
 /** Settle the menus, then load: on mount and when the filters are applied. */
@@ -190,11 +191,16 @@ function withUnit(value: number): string {
   return unit.value ? `${formatValue(value)} ${unit.value}` : formatValue(value);
 }
 
-/** the groups with levels, and how many fall below the minimum sample size and are not shown */
+/**
+ * the groups with levels, and how many known groups fall below the minimum
+ * sample size and are not shown. The unknown group is a row when it has enough
+ * spaces, but no country or type: below the minimum, the note does not count it
+ */
 const groups = computed(() => {
   const buckets = (statsRequest.result.value?.buckets || []).filter((bucket) => bucket.stats);
   const shown = buckets.filter((bucket) => bucket.enough);
-  return { shown, hidden: buckets.length - shown.length };
+  const hidden = buckets.filter((bucket) => !bucket.enough && !isUnknownKey(bucket.key[0]));
+  return { shown, hidden: hidden.length };
 });
 
 /** one row per group shown, highest median first */

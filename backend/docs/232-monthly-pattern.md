@@ -1,7 +1,7 @@
 ---
 status: accepted
 issue: 232
-last_updated: 2026-12-01
+last_updated: 2026-12-02
 summary: Two new dimensions, hemisphere and season. The monthly pattern chart gets an "All years" view, a season grouping and an optional split by climate group or hemisphere. It gives the datasets behind each point and notes the lines that mix climates or hemispheres.
 ---
 
@@ -52,6 +52,10 @@ The chart gets two more menus. The menus are now these:
 | Split by | none, climate group, hemisphere | none |
 
 "All years" groups the days by `month_of_year` or by `season`, over the whole period of the filters. A single year groups them by `month` or by `season`. A click on a month of a single year shows its days, as before. The other views have no drill.
+
+A single year by season runs from 1 December of the year before to 30 November. December, January and February are one season in both hemispheres: winter in the north, summer in the south. With a calendar year, January and February of one winter and December of the next winter fell in the same point (review of PR #256).
+
+If the filters start the period later than that December, the year starts with the filters. The note then has no sentence about December. Otherwise the note gives the dates of the year, from `explore_figures.pattern.season_year`. The year menu still offers calendar years.
 
 "All years" is the default because a single year shows only the datasets of that year. The busiest year of CO2 holds less than half of the datasets.
 
