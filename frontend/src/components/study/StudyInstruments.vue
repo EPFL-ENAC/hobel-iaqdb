@@ -3,6 +3,7 @@
     <q-table
       ref="tableRef"
       flat
+      class="data-table"
       responsive
       :rows="rows"
       :columns="columms"
@@ -28,7 +29,17 @@
       <template v-slot:body="props">
         <q-tr :props="props">
           <q-td auto-width>
-            <q-btn flat size="sm" color="accent" round dense @click="props.expand = !props.expand" :icon="props.expand ? 'remove' : 'add'" />
+            <q-btn
+              flat
+              round
+              dense
+              size="sm"
+              color="grey-8"
+              :icon="props.expand ? 'expand_less' : 'expand_more'"
+              :aria-expanded="props.expand"
+              :aria-label="props.expand ? t('study.hide_details') : t('study.show_details')"
+              @click="props.expand = !props.expand"
+            />
           </q-td>
           <q-td
             v-for="col in props.cols"
@@ -40,7 +51,7 @@
         </q-tr>
         <q-tr v-show="props.expand" :props="props">
           <q-td colspan="100%">
-            <pre class="text-left">{{ props.row.parameters }}</pre>
+            <pre class="data-table__detail">{{ props.row.parameters }}</pre>
           </q-td>
         </q-tr>
       </template>
@@ -99,7 +110,7 @@ const columms = computed(() => {
     {
       name: 'parameters',
       label: t('study.instrument.parameters'),
-      align: 'left' as const,
+      align: 'right' as const,
       field: 'parameters',
       format: (v: InstrumentParameter[]) => {
         return v?.length || 0;

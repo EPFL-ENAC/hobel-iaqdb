@@ -27,3 +27,11 @@ export function foldText(text: string) {
     .replace(/[\u0300-\u036f]/g, '')
     .toLowerCase();
 }
+
+/** The years a study ran: "2017–2021", or one year when they are the same or only one is known. Null when none is. */
+export function yearsRange(from: number | null | undefined, to: number | null | undefined) {
+  const start = from ?? to ?? null;
+  const end = to ?? from ?? null;
+  if (start === null || end === null) return null;
+  return start === end ? String(start) : `${start}–${end}`;
+}

@@ -6,7 +6,7 @@
   </button>
   <FigureDialog v-model="open" :eyebrow="t('explore_figures.studies.eyebrow')" :title="title">
     <p v-for="line in lead" :key="line" class="studies-dialog__lead">{{ line }}</p>
-    <table class="studies-dialog__table">
+    <table class="data-table studies-dialog__table">
       <thead>
         <tr>
           <th>{{ t('explore_figures.studies.study') }}</th>
@@ -91,15 +91,12 @@ function rOf(study: ExploreStudyFit): string {
   margin-top: 12px;
   border-collapse: collapse;
   table-layout: fixed;
-  font-size: 0.875rem;
-  font-variant-numeric: tabular-nums;
 
+  // the names and the lines of the columns come from .data-table
   th {
-    padding: 4px 8px;
-    border-bottom: 1px solid $grey-4;
-    font-weight: normal;
+    padding-right: 8px;
+    padding-left: 8px;
     text-align: left;
-    color: $grey-8;
   }
 
   td {

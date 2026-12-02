@@ -1,6 +1,8 @@
 <template>
   <div class="filter-bar">
     <div class="filter-bar__inner">
+      <!-- what a page puts before the filters, e.g. the data hub's views -->
+      <slot name="start" />
       <div class="filter-bar__sentence">
         <button type="button" class="filter-bar__icon" @click="openOn('pollutants')">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 6.5h17M6.5 12h11M9.5 17.5h5" /></svg>

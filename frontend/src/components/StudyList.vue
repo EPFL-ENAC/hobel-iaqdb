@@ -1,5 +1,5 @@
 <template>
-  <section ref="top" class="study-list">
+  <section ref="top" class="study-list page-column">
     <div class="study-list__toolbar">
       <q-input
         v-model="query"
@@ -29,20 +29,20 @@
       />
     </div>
 
-    <q-linear-progress v-if="loading && ready" indeterminate color="secondary" size="2px" />
+    <q-linear-progress v-if="loading && ready" indeterminate color="grey-8" size="2px" />
 
     <div v-if="failed" class="study-list__state">
       <p>{{ t('study_list.error') }}</p>
-      <q-btn flat no-caps color="secondary" :label="t('study_list.retry')" @click="load" />
+      <q-btn flat no-caps color="grey-10" :label="t('study_list.retry')" @click="load" />
     </div>
     <div v-else-if="!ready" class="study-list__state">
-      <q-spinner-dots color="secondary" size="40px" />
+      <q-spinner-dots color="grey-6" size="40px" />
       <p>{{ t('study_list.loading') }}</p>
     </div>
     <div v-else-if="!sorted.length" class="study-list__state">
       <template v-if="query">
         <p>{{ t('study_list.none_found', { query }) }}</p>
-        <q-btn flat no-caps color="secondary" :label="t('study_list.clear_search')" @click="query = ''" />
+        <q-btn flat no-caps color="grey-10" :label="t('study_list.clear_search')" @click="query = ''" />
       </template>
       <p v-else>{{ t('study_list.none_filtered') }}</p>
     </div>
@@ -65,7 +65,6 @@
 
       <ul class="study-list__rows">
         <li v-for="study in pageRows" :key="study.identifier" class="study-row" @click="onRowClick($event, study)">
-          <span class="study-row__dot" :style="{ background: study.color }" aria-hidden="true" />
           <router-link :to="studyLink(study)" class="study-row__name">{{ study.name }}</router-link>
           <div class="study-row__facts">
             <div class="study-row__location" :title="placesTitle(study)">
@@ -112,7 +111,10 @@
           boundary-numbers
           flat
           color="grey-8"
-          active-color="secondary"
+          active-design="unelevated"
+          active-color="primary"
+          active-text-color="white"
+          :ripple="false"
           @update:model-value="toTop"
         />
       </div>
@@ -130,7 +132,7 @@ import { exploreFilter, exploreRange } from '@/api/explore';
 import { useExploreRequest } from '@/composables/useExploreQuery';
 import { notifyError } from '@/utils/notify';
 import { countryLabel } from '@/utils/options';
-import { foldText } from '@/utils/strings';
+import { foldText, yearsRange } from '@/utils/strings';
 
 type SortKey = 'name' | 'years' | 'buildings' | 'datasets';
 
@@ -282,10 +284,7 @@ function sortBy(key: SortKey) {
 }
 
 function yearsText(study: StudySummary) {
-  const { start_year: from, end_year: to } = study;
-  if (from === null && to === null) return t('study_list.no_years');
-  if (from === null || to === null || from === to) return String(from ?? to);
-  return `${from}–${to}`;
+  return yearsRange(study.start_year, study.end_year) ?? t('study_list.no_years');
 }
 
 function countriesText(study: StudySummary) {
@@ -332,9 +331,8 @@ function toTop() {
 .study-list {
   // the layout follows the width the list has, not the screen's: the drawers take their share
   container-type: inline-size;
-  max-width: 1200px;
-  margin: 0 auto;
-  padding: 24px 24px 48px;
+  padding-top: 24px;
+  padding-bottom: 48px;
 }
 
 .study-list__toolbar {
@@ -374,14 +372,15 @@ function toTop() {
 .study-list__head,
 .study-row {
   display: grid;
-  grid-template-columns: 10px minmax(0, 1fr) 10rem 6rem 6rem 6rem 20px;
+  grid-template-columns: minmax(0, 1fr) 10rem 6rem 6rem 6rem 20px;
   column-gap: 16px;
   padding: 0 12px;
 }
 
+// the names of the columns over a dark rule, as in the other tables of records (.data-table)
 .study-list__head {
-  grid-template-areas: '. name location years buildings datasets .';
-  border-bottom: 1px solid $grey-4;
+  grid-template-areas: 'name location years buildings datasets .';
+  border-bottom: 1px solid $grey-10;
 }
 
 .study-list__th {
@@ -393,10 +392,12 @@ function toTop() {
   background: none;
   font: inherit;
   font-size: 0.75rem;
+  font-weight: 500;
   letter-spacing: 0.04em;
   text-transform: uppercase;
   color: $grey-7;
   cursor: pointer;
+  transition: color 0.15s ease-in-out;
 
   &:hover:enabled,
   &--active {
@@ -434,37 +435,25 @@ function toTop() {
 
 .study-row {
   grid-template-areas:
-    'dot name location years buildings datasets go'
-    '. about location years buildings datasets go';
+    'name location years buildings datasets go'
+    'about location years buildings datasets go';
   align-items: start;
   margin: 0;
   padding-top: 16px;
   padding-bottom: 16px;
   border-bottom: 1px solid $grey-3;
   cursor: pointer;
-  transition: background-color 0.15s;
+  transition: background-color 0.15s ease-in-out;
 
+  // the row under the pointer: a light grey, its name and arrow red, as the EPFL links turn. Nothing moves.
   &:hover {
     background: $grey-1;
 
-    .study-row__name {
-      text-decoration: underline;
-      text-decoration-color: red;
-    }
-
+    .study-row__name,
     .study-row__go {
-      color: $grey-8;
-      transform: translateX(2px);
+      color: $primary;
     }
   }
-}
-
-.study-row__dot {
-  grid-area: dot;
-  width: 10px;
-  height: 10px;
-  margin-top: 7px;
-  border-radius: 50%;
 }
 
 .study-row__name {
@@ -473,10 +462,10 @@ function toTop() {
   font-weight: 500;
   line-height: 1.4;
   color: $grey-10;
-  text-underline-offset: 0.14em;
+  transition: color 0.15s ease-in-out;
 
   &:focus-visible {
-    outline: 2px solid $secondary;
+    outline: 2px solid $grey-8;
     outline-offset: 2px;
   }
 }
@@ -549,6 +538,7 @@ function toTop() {
   }
 }
 
+// "More": a link as the app draws them (a.epfl), dark with a red underline, red under the pointer
 .study-row__toggle {
   margin-top: 2px;
   padding: 0;
@@ -557,27 +547,42 @@ function toTop() {
   font: inherit;
   font-size: 0.8125rem;
   font-weight: 500;
-  color: $secondary;
+  color: $grey-10;
+  text-decoration: underline;
+  text-decoration-color: $primary;
+  text-decoration-thickness: min(0.08em, 0.1rem);
+  text-underline-offset: 0.14em;
   cursor: pointer;
+  transition: color 0.15s ease-in-out;
 
   &:hover {
-    text-decoration: underline;
+    color: $primary;
+    text-decoration-color: $grey-10;
+  }
+
+  &:focus-visible {
+    outline: 2px solid $grey-8;
+    outline-offset: 2px;
   }
 }
 
+// on the line of the name, as the other facts
 .study-row__go {
   grid-area: go;
-  align-self: center;
-  color: $grey-5;
-  transition:
-    color 0.15s,
-    transform 0.15s;
+  margin-top: 1px;
+  color: $grey-6;
+  transition: color 0.15s ease-in-out;
 }
 
 .study-list__pages {
   display: flex;
   justify-content: center;
   margin-top: 24px;
+
+  // the pages as square as the rest
+  :deep(.q-btn) {
+    border-radius: 2px;
+  }
 }
 
 // a narrow list: the facts go on one line under the name, the sort is a menu
@@ -591,11 +596,11 @@ function toTop() {
   }
 
   .study-row {
-    grid-template-columns: 10px minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr);
     grid-template-areas:
-      'dot name'
-      '. facts'
-      '. about';
+      'name'
+      'facts'
+      'about';
     padding-left: 4px;
     padding-right: 4px;
   }

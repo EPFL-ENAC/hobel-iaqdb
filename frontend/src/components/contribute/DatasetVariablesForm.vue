@@ -19,9 +19,8 @@
       :columns="columns"
       v-model:pagination="pagination"
       row-key="name"
-      table-header-style="background-color: #f5f5f5"
       flat
-      class="q-mt-sm"
+      class="data-table q-mt-sm"
     >
       <template v-slot:body="props">
         <q-tr :props="props">

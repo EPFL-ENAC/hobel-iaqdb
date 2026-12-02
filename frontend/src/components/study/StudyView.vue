@@ -1,10 +1,7 @@
 <template>
   <div>
-    <q-card flat bordered class="q-mt-md bg-grey-3 q-mb-md">
-      <q-card-section>
-        <q-markdown no-html :src="study?.description" />
-      </q-card-section>
-    </q-card>
+    <!-- the subtext of the study's title, not a box -->
+    <q-markdown v-if="study?.description" no-html :src="study.description" class="study-view__lede" />
     <div class="grid">
       <div class="item item1">
         <study-tabs :show-map="true" />
@@ -25,7 +22,24 @@ const catalogStore = useCatalogStore();
 const study = computed(() => catalogStore.study);
 </script>
 
-<style scoped>
+<style scoped lang="scss">
+// under the title: larger than the body and grey, a readable measure, room before the tabs
+.study-view__lede {
+  max-width: 72ch;
+  margin-bottom: 2rem;
+  font-size: 1.0625rem;
+  line-height: 1.6;
+  color: $grey-8;
+
+  :deep(p) {
+    margin: 0 0 0.75em;
+  }
+
+  :deep(p:last-child) {
+    margin-bottom: 0;
+  }
+}
+
 .grid {
   display: grid;
   gap: 1rem;

@@ -1,21 +1,11 @@
 <template>
   <div>
-    <q-tabs
-      v-model="tab"
-      dense
-      class="text-grey"
-      active-color="secondary"
-      indicator-color="secondary"
-      align="justify"
-      narrow-indicator
-    >
-    <q-tab name="buildings" :label="t('buildings')" />
-    <q-tab name="instruments" :label="t('instruments')" />
-    <q-tab name="datasets" :label="t('datasets')" />
-      <q-tab name="files" :label="t('files')" />
+    <q-tabs v-model="tab" dense no-caps inline-label align="left" class="page-tabs">
+      <q-tab name="buildings" :icon="symOutlinedApartment" :label="t('buildings')" />
+      <q-tab name="instruments" :icon="symOutlinedSensors" :label="t('instruments')" />
+      <q-tab name="datasets" :icon="symOutlinedDataset" :label="t('datasets')" />
+      <q-tab name="files" :icon="symOutlinedFolderOpen" :label="t('files')" />
     </q-tabs>
-
-    <q-separator />
 
     <q-tab-panels v-model="tab">
       <q-tab-panel name="buildings" class="q-pl-none q-pr-none">
@@ -35,6 +25,12 @@
 </template>
 
 <script setup lang="ts">
+import {
+  symOutlinedApartment,
+  symOutlinedDataset,
+  symOutlinedFolderOpen,
+  symOutlinedSensors,
+} from '@quasar/extras/material-symbols-outlined';
 import StudyBuildings from '@/components/study/StudyBuildings.vue';
 import StudyInstruments from '@/components/study/StudyInstruments.vue';
 import StudyDatasets from '@/components/study/StudyDatasets.vue';

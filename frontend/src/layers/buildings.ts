@@ -50,7 +50,23 @@ export class BuildingsLayerManager extends LayerManager {
       cluster: true,
     });
 
-     map.addLayer({
+    // a cluster: a white disc with its count in EPFL red ($primary), lifted from the light map by a soft
+    // shadow: a larger, blurred, faint black circle under it, a little lower, as the EPFL menus' shadow
+    map.addLayer({
+      id: 'buildings-clusters-shadow',
+      type: 'circle',
+      source: 'buildings',
+      filter: ['has', 'point_count'],
+      paint: {
+        'circle-radius': 25,
+        'circle-blur': 0.4,
+        'circle-color': '#000000',
+        'circle-opacity': 0.1,
+        'circle-translate': [0, 1],
+      },
+    });
+
+    map.addLayer({
       id: 'buildings-clusters',
       type: 'symbol',
       source: 'buildings',
@@ -58,11 +74,12 @@ export class BuildingsLayerManager extends LayerManager {
       layout: {
         'icon-image': 'marker-icon',
         'icon-allow-overlap': true,
-        'icon-size': 2, //['case', ['has', 'point_count'], 2, 1],
+        // 25px circle.png at 1.6: about 40px, room for a 3-digit count
+        'icon-size': 1.6,
       },
       paint: {
-        'icon-color': '#f2c037',
-      }
+        'icon-color': '#ffffff',
+      },
     });
 
     map.addLayer({
@@ -72,7 +89,10 @@ export class BuildingsLayerManager extends LayerManager {
       layout: {
         'text-field': '{point_count_abbreviated}',
         'text-font': ['Roboto Regular'],
-        'text-size': 12,
+        'text-size': 14,
+      },
+      paint: {
+        'text-color': '#ff0000',
       },
     });
 
@@ -152,6 +172,7 @@ export class BuildingsLayerManager extends LayerManager {
   setVisible(map: Map, visible: boolean): void {
     const visibility = visible ? 'visible' : 'none';
     [
+      'buildings-clusters-shadow',
       'buildings-clusters',
       'buildings-cluster-count',
       'buildings-unclustered-point',

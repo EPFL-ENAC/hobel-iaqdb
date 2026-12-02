@@ -23,35 +23,52 @@
       side="right"
       bordered
     >
-      <div v-show="!miniStateRight" class="q-mt-xl">
+      <!-- the drawer's head: the fold button, then the overview's title; the help and the study close on its right -->
+      <div class="data-hub-drawer__head" :class="{ 'data-hub-drawer__head--toggle': !$q.screen.lt.md }">
+        <q-btn
+          v-if="!$q.screen.lt.md"
+          flat
+          dense
+          round
+          color="grey-8"
+          :icon="miniStateRight ? 'chevron_left' : 'chevron_right'"
+          :aria-label="t(miniStateRight ? 'data_hub_drawer.unfold' : 'data_hub_drawer.fold')"
+          @click="miniStateRight = !miniStateRight"
+        />
+        <h2 v-show="showPlots && !miniStateRight" class="data-hub-drawer__title">{{ t('data_hub_overview.title') }}</h2>
+      </div>
+      <div v-show="!miniStateRight">
         <div v-show="helpStore.show">
           <help-drawer />
-          <div class="absolute" style="top: 10px; right: 20px">
-            <q-btn dense round unelevated icon="close" @click="toggleShowHelp" />
+          <div class="absolute" style="top: 8px; right: 20px">
+            <q-btn
+              flat
+              dense
+              round
+              color="grey-8"
+              icon="close"
+              :aria-label="t('data_hub_drawer.close')"
+              @click="toggleShowHelp"
+            />
           </div>
         </div>
         <div v-show="catalogStore.showStudyDetails">
           <study-details-drawer />
-          <div class="absolute" style="top: 10px; right: 20px">
-            <q-btn dense round unelevated icon="close" @click="toggleShowStudyDetails" />
+          <div class="absolute" style="top: 8px; right: 20px">
+            <q-btn
+              flat
+              dense
+              round
+              color="grey-8"
+              icon="close"
+              :aria-label="t('data_hub_drawer.close')"
+              @click="toggleShowStudyDetails"
+            />
           </div>
         </div>
         <div v-show="showPlots">
           <plots-drawer @update:ready="(ready) => (plotsReady = ready)" />
         </div>
-      </div>
-      <div
-        v-if="!$q.screen.lt.md"
-        class="absolute"
-        style="top: 10px; left: 10px"
-      >
-        <q-btn
-          dense
-          round
-          unelevated
-          :icon="miniStateRight ? 'chevron_left' : 'chevron_right'"
-          @click="miniStateRight = !miniStateRight"
-        />
       </div>
     </q-drawer>
 
@@ -206,6 +223,28 @@ function toggleShowStudyDetails() {
 </script>
 
 <style scoped lang="scss">
+// as tall as the room the help and the study had above them: their close buttons sit in it
+.data-hub-drawer__head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 48px;
+  padding: 0 20px;
+}
+
+.data-hub-drawer__head--toggle {
+  padding-left: 12px;
+}
+
+.data-hub-drawer__title {
+  margin: 0;
+  font-size: 1.125rem;
+  font-weight: 500;
+  line-height: 1.3;
+  letter-spacing: normal;
+  color: $grey-10;
+}
+
 .main-layout__header--float {
   // the toolbar covers the bar as it slides up behind it
   .main-layout__top {

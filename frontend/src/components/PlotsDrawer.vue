@@ -1,32 +1,31 @@
 <template>
-  <div>
-    <template v-for="(section, sectionIndex) in SECTIONS" :key="section.entity">
-      <q-list>
-        <q-item-label header :class="{ 'q-pt-none': sectionIndex === 0 }">
-          <span class="text-h6">
-            <q-icon :name="section.icon" class="q-pb-xs" />
-            <span class="q-ml-sm">{{ t(section.title) }}</span>
-          </span>
-        </q-item-label>
-      </q-list>
-      <template v-for="(chart, chartIndex) in section.charts" :key="chart.by">
-        <div class="text-caption text-bold q-ml-md" :class="{ 'q-mt-sm': sectionIndex > 0 || chartIndex > 0 }">
-          {{ t(chart.title) }}
-        </div>
-        <MetadataTreemapChart
-          :entity="section.entity"
-          :by="chart.by"
-          :options="chart.options"
-          :colors="chart.colors"
-          @update:ready="(ready) => onChartReady(`${section.entity}.${chart.by}`, ready)"
-        />
-      </template>
-    </template>
+  <div class="overview">
+    <q-select
+      v-model="choice"
+      outlined
+      dense
+      emit-value
+      map-options
+      :options="choices"
+      :label="t('data_hub_overview.show')"
+      class="overview__select"
+    />
+    <!-- all of them load, one shows: the drawer opens once they are there, and another choice shows at once -->
+    <metadata-breakdown
+      v-for="chart in CHARTS"
+      v-show="choice === chart.key"
+      :key="chart.key"
+      :entity="chart.entity"
+      :by="chart.by"
+      :options="chart.options"
+      @update:ready="(ready) => onChartReady(chart.key, ready)"
+    />
   </div>
 </template>
 
 <script setup lang="ts">
-import MetadataTreemapChart from '@/components/plots/MetadataTreemapChart.vue';
+/** The data hub drawer's overview: how the buildings or the spaces the filters keep split, one dimension at a time. */
+import MetadataBreakdown from '@/components/plots/MetadataBreakdown.vue';
 import type { ExploreEntity } from '@/models';
 import {
   buildingTypeOptions,
@@ -38,64 +37,64 @@ import {
 } from '@/utils/options';
 
 interface Chart {
+  key: string;
+  entity: ExploreEntity;
   /** dimension key from /stats/schema */
   by: string;
-  /** i18n key of the chart title */
+  /** i18n key of its name in the menu */
   title: string;
   options: OptionItem[];
-  /** gradient ends */
-  colors: [string, string];
 }
 
-interface Section {
-  entity: ExploreEntity;
-  /** i18n key of the section title */
-  title: string;
-  icon: string;
-  charts: Chart[];
-}
-
-const SECTIONS: Section[] = [
+const CHARTS: Chart[] = [
   {
+    key: 'buildings.building_type',
     entity: 'buildings',
-    title: 'plots.buildings_overview',
-    icon: 'domain',
-    charts: [
-      {
-        by: 'building_type',
-        title: 'plots.building_type',
-        options: buildingTypeOptions,
-        colors: ['#00441b', '#b7e2b1'],
-      },
-      { by: 'country', title: 'plots.building_country', options: countryOptions, colors: ['#08306b', '#93c3df'] },
-      { by: 'ventilation', title: 'plots.building_ventilation', options: yesNoOptions, colors: ['#3f007d', '#bcbddc'] },
-    ],
+    by: 'building_type',
+    title: 'data_hub_overview.buildings_by_type',
+    options: buildingTypeOptions,
   },
   {
+    key: 'buildings.country',
+    entity: 'buildings',
+    by: 'country',
+    title: 'data_hub_overview.buildings_by_country',
+    options: countryOptions,
+  },
+  {
+    key: 'buildings.ventilation',
+    entity: 'buildings',
+    by: 'ventilation',
+    title: 'data_hub_overview.buildings_by_ventilation',
+    options: yesNoOptions,
+  },
+  {
+    key: 'spaces.space_type',
     entity: 'spaces',
-    title: 'plots.spaces_overview',
-    icon: 'living',
-    charts: [
-      { by: 'space_type', title: 'plots.space_type', options: spaceTypeOptions, colors: ['#800026', '#ffefa5'] },
-      {
-        by: 'ventilation_type',
-        title: 'plots.space_ventilation_type',
-        options: mechanicalVentilationTypeOptions,
-        colors: ['#7f2704', '#fdd0a2'],
-      },
-    ],
+    by: 'space_type',
+    title: 'data_hub_overview.spaces_by_type',
+    options: spaceTypeOptions,
+  },
+  {
+    key: 'spaces.ventilation_type',
+    entity: 'spaces',
+    by: 'ventilation_type',
+    title: 'data_hub_overview.spaces_by_ventilation_type',
+    options: mechanicalVentilationTypeOptions,
   },
 ];
-const CHART_COUNT = SECTIONS.reduce((count, section) => count + section.charts.length, 0);
 
 const emit = defineEmits<{
-  /** whether every chart shows something: the drawer opens only then, never as empty frames */
+  /** whether every list shows something: the drawer opens only then, never as empty frames */
   'update:ready': [ready: boolean];
 }>();
 
 const { t } = useI18n();
 
-/** the charts that show something: their data, "no data" or an error */
+const choice = ref(CHARTS[0]!.key);
+const choices = computed(() => CHARTS.map((chart) => ({ value: chart.key, label: t(chart.title) })));
+
+/** the lists that show something: their data, "no data" or an error */
 const readyCharts = reactive(new Set<string>());
 
 function onChartReady(key: string, ready: boolean) {
@@ -104,9 +103,19 @@ function onChartReady(key: string, ready: boolean) {
 }
 
 watch(
-  () => readyCharts.size === CHART_COUNT,
+  () => readyCharts.size === CHARTS.length,
   (ready) => emit('update:ready', ready),
 );
 // the drawer goes with the page: it starts empty again on the next visit
 onBeforeUnmount(() => emit('update:ready', false));
 </script>
+
+<style scoped lang="scss">
+.overview {
+  padding: 4px 20px 32px;
+}
+
+.overview__select {
+  margin-bottom: 12px;
+}
+</style>
