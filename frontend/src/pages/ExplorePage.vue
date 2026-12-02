@@ -81,7 +81,7 @@
     <ExploreChapter
       :title="t('explore_chapters.completeness.title')"
       :lead="t('explore_chapters.completeness.lead')"
-      :ready="!!exploreStore.schema"
+      :ready="exploreStore.schemaSettled"
     >
       <AvailabilityFigure
         :eyebrow="t('explore_figures.metadata_availability.eyebrow')"
@@ -91,7 +91,7 @@
     <ExploreChapter
       :title="t('explore_chapters.reference.title')"
       :lead="t('explore_chapters.reference.lead')"
-      :ready="!!exploreStore.schema"
+      :ready="exploreStore.schemaSettled"
     >
       <DistributionFigure
         v-if="exploreStore.schema"
@@ -112,7 +112,7 @@
     <ExploreChapter
       :title="t('explore_chapters.relationships.title')"
       :lead="t('explore_chapters.relationships.lead')"
-      :ready="!!exploreStore.schema"
+      :ready="exploreStore.schemaSettled"
     >
       <FigureGrid :columns="3">
         <GroupFigure

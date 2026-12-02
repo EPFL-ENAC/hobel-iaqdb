@@ -14,6 +14,7 @@ import gzip
 import hashlib
 import json
 import time
+from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -21,7 +22,7 @@ from api.models.measurement import ExploreCacheEntry
 from api.services.explore.routes import ROUTES
 from cachetools import TTLCache
 from fastapi import Request, Response
-from sqlalchemy import func, update
+from sqlalchemy import bindparam, func, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlmodel import col, select
 from sqlmodel.ext.asyncio.session import AsyncSession
@@ -77,6 +78,9 @@ class ExploreCache:
     def __init__(self, maxsize: int = 1024, ttl: int = 600):
         self.memory: TTLCache = TTLCache(maxsize=maxsize, ttl=ttl)
         self.locks: dict[tuple, asyncio.Lock] = {}
+        # reads that memory served, by key, until `flush_reads` adds them to
+        # the table: the most read answers come from memory most of the time
+        self.reads: Counter[str] = Counter()
         # bumped by clear(): the table rows of the old generation no longer match
         self.generation = 0
 
@@ -99,23 +103,50 @@ class ExploreCache:
         slot = (key, version, code)
         entry = self.memory.get(slot)
         if entry is not None:
+            if read:
+                self.reads[key] += 1
             return entry, "memory"
         lock = self.locks.setdefault(slot, asyncio.Lock())
-        async with lock:
-            entry = self.memory.get(slot)
-            if entry is not None:
-                return entry, "memory"
-            entry = await self._read(session, key, version, code, read)
-            source = "table"
-            if entry is None:
-                entry = await compute_entry(session, route, params, version)
-                await self._write(
-                    session, key, route, params, version, code, entry, read
-                )
-                source = "computed"
-            self.memory[slot] = entry
-        self.locks.pop(slot, None)
+        try:
+            async with lock:
+                entry = self.memory.get(slot)
+                if entry is not None:
+                    if read:
+                        self.reads[key] += 1
+                    return entry, "memory"
+                entry = await self._read(session, key, version, code, read)
+                source = "table"
+                if entry is None:
+                    entry = await compute_entry(session, route, params, version)
+                    await self._write(
+                        session, key, route, params, version, code, entry, read
+                    )
+                    source = "computed"
+                self.memory[slot] = entry
+        finally:
+            # also after an error (a 422): the requests in line take this
+            # lock in turn, a later one makes a new lock
+            if self.locks.get(slot) is lock:
+                del self.locks[slot]
         return entry, source
+
+    async def flush_reads(self, session: AsyncSession) -> int:
+        """Add the reads that memory served to `hits` and `read_at` of their
+        rows: the warm-up computes the most read rows first, and drops the
+        unread ones. The number of keys."""
+        reads, self.reads = self.reads, Counter()
+        if not reads:
+            return 0
+        table = ExploreCacheEntry.__table__
+        statement = (
+            update(table)
+            .where(table.c.key == bindparam("read_key"))
+            .values(hits=table.c.hits + bindparam("reads"), read_at=func.now())
+        )
+        rows = [{"read_key": key, "reads": n} for key, n in reads.items()]
+        await session.exec(statement, params=rows)
+        await session.commit()
+        return len(rows)
 
     async def _read(
         self, session: AsyncSession, key: str, version: int, code: str, read: bool
@@ -187,6 +218,7 @@ class ExploreCache:
         code version they no longer match."""
         self.memory.clear()
         self.locks.clear()
+        self.reads.clear()
         self.generation += 1
 
 

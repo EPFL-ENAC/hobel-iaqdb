@@ -230,7 +230,7 @@ class RelationshipService:
             scanned = [] if agg in ("partners", "partnered") else slugs
             await check_raw_cap(self.session, filter, scanned)
         # the metric routes read one row per space and day: light
-        async with heavy(query.x not in METRICS):
+        async with heavy(self.session, query.x not in METRICS):
             buckets, grain_label = await self._dispatch(
                 agg, grain, query, filter, slugs, specs
             )

@@ -7,10 +7,14 @@ import json
 from datetime import datetime, timedelta, timezone
 
 import pytest
+from api.models.explore import ExploreQuery
 from api.models.measurement import ExploreCacheEntry
+from api.scripts.explore_bench import REQUESTS, url_of
 from api.services.catalog_version import CatalogVersionService
 from api.services.explore import warmup
 from api.services.explore.cache import cache, key_of
+from api.services.explore.load import heavy
+from api.services.explore.routes import ROUTES, explore_params
 from sqlalchemy import text
 from tests.fixtures import make_catalog
 from tests.test_stats_metadata import loaded_fixture
@@ -103,6 +107,80 @@ async def test_study_summaries_are_cached_and_revalidated(client, session):
     assert source(changed) == "computed"
 
 
+async def test_empty_filter_blocks_share_one_entry(client, session):
+    """The page sends empty entity blocks that a script leaves out: they
+    filter nothing, so both read one entry. A block with a key does not."""
+    await make_catalog(session)
+    page = {"$building": {}, "$instrument": {}, "$space": {}}
+    first = await client.get(
+        "/stats/metadata", params={**BY_COUNTRY, "filter": json.dumps(page)}
+    )
+    assert source(first) == "computed"
+    for filter in ({"$dataset": {}}, {}):
+        same = await client.get(
+            "/stats/metadata", params={**BY_COUNTRY, "filter": json.dumps(filter)}
+        )
+        assert source(same) == "memory"
+        assert same.headers["etag"] == first.headers["etag"]
+    # the --cold mode of the benchmark script relies on this
+    other = {"$dataset": {"bust": None}}
+    busted = await client.get(
+        "/stats/metadata", params={**BY_COUNTRY, "filter": json.dumps(other)}
+    )
+    assert source(busted) == "computed"
+    assert busted.json() == first.json()
+
+
+async def test_the_page_stores_its_params_in_canonical_form(
+    client, session, clean_db, tmp_path
+):
+    """The warm-up drops a row whose parameters are not in the form of today:
+    the rows of the default page must keep their form through the table."""
+    await loaded_fixture(session, clean_db, tmp_path)
+    for line in REQUESTS.read_text().splitlines():
+        if line.strip() and not line.startswith("#"):
+            await client.get(url_of("", line.split("|", 2)[2], 2019, None))
+    rows = (await session.exec(text("SELECT route, params FROM explore_cache"))).all()
+    assert {"metadata", "measurements", "relationships"} <= {r for r, _ in rows}
+    for route, params in rows:
+        assert ROUTES[route].form(params) == params, route
+
+
+async def test_memory_reads_reach_the_table(client, session):
+    await make_catalog(session)
+    assert source(await client.get("/stats/metadata", params=BY_COUNTRY)) == (
+        "computed"
+    )
+    for _ in range(3):
+        served = await client.get("/stats/metadata", params=BY_COUNTRY)
+        assert source(served) == "memory"
+    assert await table(session) == {"country": (1, 1)}
+    assert await cache.flush_reads(session) == 1
+    assert await table(session) == {"country": (1, 4)}
+    assert await cache.flush_reads(session) == 0
+
+
+async def test_a_failed_computation_leaves_no_lock(client, session):
+    await make_catalog(session)
+    response = await client.get(
+        "/stats/relationships", params={"agg": "matrix", "parameters": "co2"}
+    )
+    assert response.status_code == 422
+    assert cache.locks == {}
+
+
+async def test_a_heavy_query_waits_without_a_connection(session):
+    """The session gives its connection back to the pool before the wait."""
+    await session.exec(text("SELECT 1"))
+    assert session.in_transaction()
+    async with heavy(session):
+        assert not session.in_transaction()
+        assert (await session.exec(text("SELECT 1"))).one() == (1,)
+    # a light query keeps its transaction
+    async with heavy(session, gated=False):
+        assert session.in_transaction()
+
+
 async def test_warm_up_computes_stale_rows_most_read_first(
     client, session, clean_db, monkeypatch
 ):
@@ -122,25 +200,29 @@ async def test_warm_up_computes_stale_rows_most_read_first(
         return await get(session, route, params, version, read)
 
     monkeypatch.setattr(cache, "get", recording)
-    assert await warmup.warm(clean_db, budget=60) == 3
-    assert computed == ["building_type", "climate_group", "country"]
-    # fresh now, and the warm-up read nothing
+    assert await warmup.warm(clean_db, budget=60) == 2
+    assert computed == ["building_type", "climate_group"]
+    # fresh now, and the warm-up read nothing; the country chart, read once,
+    # waits for its next request
     assert await table(session) == {
-        "country": (2, 1),
+        "country": (1, 1),
         "building_type": (2, 3),
         "climate_group": (2, 2),
     }
     monkeypatch.undo()
     cache.memory.clear()
-    served = await client.get("/stats/metadata", params=BY_COUNTRY)
+    served = await client.get(
+        "/stats/metadata", params={"entity": "buildings", "by": "building_type"}
+    )
     assert source(served) == "table"
     assert served.json()["meta"]["version"] == 2
-    # nothing stale is left: a second run computes nothing
+    # a second run computes nothing
     assert await warmup.warm(clean_db, budget=60) == 0
 
 
 async def test_warm_up_drops_invalid_and_unread_rows(session, clean_db):
     now = datetime.now(timezone.utc)
+    metadata = explore_params(ExploreQuery.model_validate(BY_COUNTRY))
 
     def row(route: str, params: dict, read_at: datetime) -> ExploreCacheEntry:
         return ExploreCacheEntry(
@@ -151,6 +233,7 @@ async def test_warm_up_drops_invalid_and_unread_rows(session, clean_db):
             code_version="old",
             body=gzip.compress(b"{}"),
             compute_ms=1.0,
+            hits=warmup.MIN_HITS,
             read_at=read_at,
             updated_at=read_at,
         )
@@ -163,6 +246,9 @@ async def test_warm_up_drops_invalid_and_unread_rows(session, clean_db):
             row("gone", {}, now),
             # valid, but nobody read it for 40 days
             row("schema", {}, now - timedelta(days=40)),
+            # valid, but in an older form: the views no longer store an
+            # empty filter block, so no request reads this key again
+            row("metadata", {**metadata, "filter": '{"$space":{}}'}, now),
         ]
     )
     await session.commit()

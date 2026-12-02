@@ -11,6 +11,8 @@ export const useExploreStore = defineStore(
   'explore',
   () => {
     const schema = ref<ExploreSchema | null>(null);
+    /** true once the schema request answered or failed: the page lays out its figures either way */
+    const schemaSettled = ref(false);
     /** the pollutants picked, persisted; none (the default) means every pollutant */
     const parameters = ref<string[]>([]);
     let pending: Promise<ExploreSchema> | null = null;
@@ -52,6 +54,7 @@ export const useExploreStore = defineStore(
           })
           .finally(() => {
             pending = null;
+            schemaSettled.value = true;
           });
       }
       return pending;
@@ -144,6 +147,7 @@ export const useExploreStore = defineStore(
 
     return {
       schema,
+      schemaSettled,
       parameters,
       dimensions,
       parameterOptions,

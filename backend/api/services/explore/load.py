@@ -30,12 +30,19 @@ def _slot() -> asyncio.Semaphore:
 
 
 @asynccontextmanager
-async def heavy(gated: bool = True):
+async def heavy(session: AsyncSession, gated: bool = True):
     """Run the body in one of the HEAVY_QUERIES slots; `gated=False` runs it
-    at once, for the light variants of a route."""
+    at once, for the light variants of a route. The session commits before
+    the wait: its connection goes back to the pool. Else each request in line
+    keeps a connection idle in a transaction, and a burst of heavy charts
+    empties the pool for every other route. The statements of the body start
+    a new transaction. The sessions of the routes do not expire their objects
+    on commit (`expire_on_commit=False`), so the objects read before stay."""
     if not gated:
         yield
         return
+    if session.in_transaction():
+        await session.commit()
     async with _slot():
         yield
 

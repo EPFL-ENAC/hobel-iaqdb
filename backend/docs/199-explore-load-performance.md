@@ -149,6 +149,8 @@ If the grain is `hour` or `day`, `_per_space` reads `measurement_day`. The grain
 
 The light requests then get the CPU. The limit has a cost: in wave 2, the group statistics wait behind the matrix and the partners of CO2. They took 11.9 s in the wave, and about 1 s alone.
 
+Before a request waits for a slot, `heavy()` commits its session, so that the connection goes back to the pool. Without this commit, each request in line keeps a connection open in an idle transaction. A burst of 30 heavy requests then takes the whole pool (20 connections and 10 overflow), and every other route waits. The queries in the slot start a new transaction.
+
 The semaphore works in one process. The backend runs one worker today. If it runs more, use a Postgres advisory lock with a small number of slots.
 
 ### Sort memory for percentiles
@@ -188,11 +190,15 @@ The migration `7d2f4b8c1e95` adds the table `explore_cache`:
 | `read_at` | timestamptz | the time of the last read |
 | `updated_at` | timestamptz | the time of the last write |
 
+The canonical parameters are the parameters in one fixed form: the keys are sorted, and the filter has no empty entity block. The page sends `"$space": {}` and a script leaves it out. Both filter nothing, so both read the same row.
+
 `respond()` in `cache.py` looks for the answer in this order:
 
 1. The in-memory `ExploreCache` of today.
 2. The row of `explore_cache` with this key and the current catalog and code versions.
 3. The service. `respond()` then writes the row with `INSERT ... ON CONFLICT (key) DO UPDATE`.
+
+A read from memory does not write to the table. The cache counts these reads in memory, and each process adds them to `hits` and `read_at` once a minute (`flush_reads`). So the most read answers, which memory serves most of the time, keep the highest hit counts.
 
 The ETag is a hash of the key, the catalog version and the code version. So `respond()` answers 304 without a read of the table, across processes and restarts. If the browser accepts gzip, `respond()` sends the stored gzip body with `Content-Encoding: gzip`. If not, it sends the body uncompressed.
 
@@ -200,17 +206,19 @@ The code version replaces `STARTED` of #129. It is the sha1 of the Python files 
 
 In one process, identical requests at the same time wait for one computation. Two processes can compute the same key at the same time. The answer stays correct, but the work is done twice. If this happens often, take `pg_advisory_xact_lock(hashtext(key))` before the computation.
 
+During a rolling deploy, the old and the new pods run at the same time with different code versions. Each writes its own version into the row of a key, so each finds the row of the other stale. The memory holds each answer for 10 minutes, so each pod computes each key at most once in that time. The cost stops when the old pods stop.
+
 ### Warm-up job
 
 A warm-up job computes the answers before the first visit:
 
 1. The job (`api/services/explore/warmup.py`) starts in a FastAPI lifespan task, if `EXPLORE_WARMUP` is true. It is true by default.
-2. Every minute, the job reads the catalog version. A data upload bumps the version many times, so the job waits until the version stays the same for 5 minutes. The first check comes one minute after the start and does not wait, because a deploy changes the code version and not the catalog version.
+2. Every minute, each process adds the reads that its memory served to the table. The job then reads the catalog version. A data upload bumps the version many times, so the job waits until the version stays the same for 5 minutes. The first check comes one minute after the start and does not wait, because a deploy changes the code version and not the catalog version.
 3. A Postgres advisory lock lets only one process run the job.
 4. The job deletes the rows that nobody read in the last 30 days.
-5. It reads the rows whose versions are not current: most hits first, then the most recent read.
+5. It reads the rows whose versions are not current and that have at least 2 reads (`MIN_HITS`): most hits first, then the most recent read. A row with 1 read is often a one-off filter. It stays stale until its next request.
 6. It computes each answer again, one request at a time, and writes the row with the current versions. These computations do not count as reads.
-7. It deletes a row if its route is gone, or if its parameters no longer make a valid request.
+7. It deletes a row if its route is gone, if its parameters no longer make a valid request, or if its parameters are not in the canonical form of today. No request reads such a row again.
 8. It stops after `EXPLORE_WARMUP_BUDGET` seconds, 900 by default. It also stops if the catalog version changes, and the next check starts again.
 
 The cache learns the requests that users send. No list of requests must stay in step with the frontend. The job does not read the list of the benchmark script. On a new database, the table is empty, so the first visitor computes the answers, and the next warm-ups keep them.
@@ -325,7 +333,7 @@ The recommendation is option A now. If users need faster filter changes, add opt
 
 `ExplorePage.vue` mounted the figures of the 4 chapters at once. Now `ExploreChapter.vue` mounts the figures of a chapter only after the chapter comes within one screen height of the viewport. An `IntersectionObserver` gives this moment. The relationships chapter then waits until the user scrolls to it. On a cold cache, the first chapters no longer share the database with its 27 requests.
 
-Until its figures mount, a chapter holds one screen of height, so the next chapters stay out of range. The chapters after the first get `ready` when the schema arrives. Before that, the figures of the first chapter are not laid out, and the position of the next chapters is not final.
+Until its figures mount, a chapter holds one screen of height, so the next chapters stay out of range. The chapters after the first get `ready` when the schema request answers or fails (`schemaSettled` in the store). If the request fails, the chapters do not stay as blank screens. `AvailabilityFigure` shows, as before this change, and the figures that need the schema (`v-if` on it) stay hidden. Before that, the figures of the first chapter are not laid out, and the position of the next chapters is not final.
 
 The benchmark script sends all 60 requests, so it does not show this gain. A test in a browser is still to do.
 
