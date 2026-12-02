@@ -23,7 +23,6 @@ from api.models.catalog import (
 )
 from api.services.s3 import copy_objects, delete_objects, s3_client
 from api.services.study_file import StudyFileService
-from api.utils.colors import string_to_color
 from enacit4r_sql.utils.query import QueryBuilder
 from fastapi import HTTPException
 from sqlalchemy import func
@@ -215,7 +214,6 @@ class StudyService:
                 description=study.description,
                 countries=sorted(countries[study.id]),
                 cities=sorted(cities[study.id]),
-                color=string_to_color(study.identifier),
                 start_year=study.start_year,
                 end_year=study.end_year,
                 buildings_count=buildings_counts.get(study.id, 0),

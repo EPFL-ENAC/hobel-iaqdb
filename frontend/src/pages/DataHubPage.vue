@@ -56,7 +56,7 @@ watch(
 );
 
 function onMapLoaded(map: Map) {
-  // a study it finds also opens its details, a city or a country only moves the map
+  // a study it finds also opens the study's page, a city or a country only moves the map
   const search = createMapSearch(mapStore.shownBuildings, (hit) => {
     if (hit.studyId) mapStore.openStudy(hit.studyId);
   });

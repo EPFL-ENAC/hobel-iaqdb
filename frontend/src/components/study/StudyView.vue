@@ -4,7 +4,7 @@
     <q-markdown v-if="study?.description" no-html :src="study.description" class="study-view__lede" />
     <div class="grid">
       <div class="item item1">
-        <study-tabs :show-map="true" />
+        <study-tabs />
       </div>
       <div class="item item2">
         <study-details />

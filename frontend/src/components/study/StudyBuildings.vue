@@ -1,6 +1,6 @@
 <template>
   <div>
-    <div v-if="catalogStore.study && props.showMap">
+    <div v-if="catalogStore.study">
       <maplibre-map
         position
         :zoom="2"
@@ -109,13 +109,6 @@ import {
 } from '@/utils/options';
 import { formatClimateZone } from '@/utils/glossary';
 import { useStudyItemsTable } from '@/composables/useStudyItemsTable';
-
-interface Props {
-  showMap?: boolean;
-}
-const props = withDefaults(defineProps<Props>(), {
-  showMap: false,
-});
 
 const catalogStore = useCatalogStore();
 const mapStore = useMapStore();

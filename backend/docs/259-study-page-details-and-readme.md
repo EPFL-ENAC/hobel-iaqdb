@@ -2,7 +2,7 @@
 status: implemented
 issue: 259
 last_updated: 2026-12-02
-summary: The expanded rows of the study page tabs show cards, tables and label and value pairs in place of raw JSON. The Files tab lists only the files that exist, without a filter, and shows a README that the backend builds from the catalog. Home and Contribute take the text, button and spacing styles of the other pages.
+summary: The expanded rows of the study page tabs show cards, tables and label and value pairs in place of raw JSON. The Files tab lists only the files that exist, without a filter, and shows a README that the backend builds from the catalog. Home and Contribute take the text, button and spacing styles of the other pages. On the data hub map, all markers are red, a building shows a card on hover, and its study link opens the study page in place of a sidebar.
 ---
 
 # Study page details and README
@@ -93,3 +93,35 @@ The spacing:
 The English messages did not have the `start`, `resume`, `back`, `continue`, `submit`, `pause`, `cancel` and `close` keys. The buttons showed the key, and the capitals hid it. The messages now hold these labels.
 
 The Markdown files keep their text. The frontend has no test runner, so this section has no automated test. `vue-tsc` and `eslint` pass.
+
+## 5. Data hub map
+
+The data hub map shows a dot for each building. If buildings are close together, a cluster replaces them. A cluster is a white disc that shows the number of its buildings.
+
+### The study page in place of the sidebar
+
+The study link of a building opens the study page (`/study?id=<identifier>`). Before, it opened a sidebar with the study details. The sidebar (`StudyDetailsDrawer.vue`), its `StudyDialog.vue` and the `showStudyDetails` state of the catalog store are removed. If the data hub search finds a study, it also opens the study page.
+
+The link has the address of the study page. A plain click stays in the app. A click with a modifier key (Ctrl, Cmd or Shift) opens a new tab.
+
+The study page shows the map of the study buildings. Only the sidebar hid this map, so the `showMap` property of `StudyView`, `StudyTabs` and `StudyBuildings` is removed. On the study page, the IAQ ID is now text. Before, it was a link to the same page.
+
+### Red markers
+
+All dots, all cluster numbers and all spider leaves are EPFL red (`$primary`). Before, each study had a color that `string_to_color()` made from its name. The backend removes this function and the `color` field of `/map/buildings` and `/catalog/study-summaries`. The frontend did not read the field of the study summaries.
+
+### The building card
+
+A card replaces the popup with the grey table. The card shows:
+
+- The study name, as a link, on two lines at most. The whole name shows when the pointer stays on it.
+- The city and the country.
+- The building properties, with the label and the value on one line. The labels are in sentence case. If a value is empty or unknown, its line does not show, as in the expanded rows of section 1.
+
+On a computer, the pointer is a hand over a dot. The card opens when the pointer goes over the dot. It stays 300 ms after the pointer leaves the dot, so that the pointer can go into the card and reach the link. The card closes when the pointer leaves it. A click on the dot opens the study page, as the link does.
+
+On a phone or a tablet, a tap on a dot opens the card. The card has a close button.
+
+If a cluster splits at zoom level 8 or lower, a click on it zooms in to that level. Otherwise the click spreads its buildings around it in a circle or a spiral. This is the spider layout of `@nazka/map-gl-js-spiderfy`. Each building of the layout behaves as a dot. Its card opens at the pointer, because the building is not at its place on the map.
+
+`tests/test_map_buildings.py` tests that `/map/buildings` gives the study identifier and name of each building, and no color. The frontend has no test runner, so the card has no automated test. `vue-tsc` and `eslint` pass.

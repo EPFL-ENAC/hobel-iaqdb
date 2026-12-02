@@ -6,8 +6,7 @@ export const useCatalogStore = defineStore('catalog', () => {
   const authStore = useAuthStore();
 
   const study = ref<Study>();
-  const showStudyDetails = ref(false);
-  
+
   /** The summaries of all the studies, whatever the filters. */
   async function loadStudySummaries(skip: number, limit: number): Promise<StudySummariesResult> {
     return api
@@ -77,6 +76,5 @@ export const useCatalogStore = defineStore('catalog', () => {
     loadStudy,
     loadStudyItems,
     study,
-    showStudyDetails,
   };
 });

@@ -10,12 +10,12 @@ export type LayerSelection = {
 };
 
 export const useMapStore = defineStore('map', () => {
-  const catalogStore = useCatalogStore();
-  
+  const router = useRouter();
+
   const map = ref<Map>();
   const showMap = ref(true);
 
-  const buildingsLayer = new BuildingsLayerManager(onStudySelected);
+  const buildingsLayer = new BuildingsLayerManager((id) => router.resolve(studyRoute(id)).href, openStudy);
   const layerManagers = [
     buildingsLayer,
     new ClimateZonesLayerManager(),
@@ -26,20 +26,17 @@ export const useMapStore = defineStore('map', () => {
     visible: lm.isDefaultVisible(),
   }));
 
-  function onStudySelected(id: string) {
-    if (catalogStore.showStudyDetails && catalogStore.study?.identifier === id) {
-      catalogStore.showStudyDetails = false;
-    } else {
-      openStudy(id);
-    }
+  /** The page of a study, as the study list and the Explore charts open it. */
+  function studyRoute(id: string) {
+    return { path: '/study', query: { id } };
   }
 
   /**
-   * Show the details of a study.
+   * Go to the page of a study.
    * @param id the study identifier
    */
   function openStudy(id: string) {
-    void catalogStore.loadStudy(id).then(() => catalogStore.showStudyDetails = true);
+    void router.push(studyRoute(id));
   }
 
   /** The building features the map shows now, after the filters. */
