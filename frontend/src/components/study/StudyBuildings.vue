@@ -5,6 +5,7 @@
         position
         :zoom="2"
         :max-zoom="8"
+        :bounds="studyBounds"
         height="400px"
         width="100%"
         @map:loaded="onMapLoaded"
@@ -88,7 +89,7 @@
 import MaplibreMap from '@/components/MaplibreMap.vue';
 import GlossaryTip from '@/components/GlossaryTip.vue';
 import StudyItemDetail from '@/components/study/StudyItemDetail.vue';
-import type { Map } from 'maplibre-gl';
+import type { LngLatBoundsLike, Map } from 'maplibre-gl';
 import type { Building, Space } from '@/models';
 import type { DetailColumn, DetailField } from '@/components/models';
 import {
@@ -290,6 +291,21 @@ const spaceColumns = computed((): DetailColumn<Space>[] => [
   yesNoColumn('mold'),
   yesNoColumn('detergents'),
 ]);
+
+// The box of the study's buildings, from the study itself: the map opens on them at once, before its layers load.
+// Buildings at one point (a study that gave only its city) open the map at its highest zoom.
+const studyBounds = computed((): LngLatBoundsLike | undefined => {
+  // a building without coordinates (the API gives null) does not count
+  const points = (catalogStore.study?.buildings ?? []).flatMap((building) =>
+    typeof building.long === 'number' && typeof building.lat === 'number'
+      ? [[building.long, building.lat] as const]
+      : [],
+  );
+  if (!points.length) return undefined;
+  const longs = points.map(([long]) => long);
+  const lats = points.map(([, lat]) => lat);
+  return [Math.min(...longs), Math.min(...lats), Math.max(...longs), Math.max(...lats)];
+});
 
 function onMapLoaded(map: Map) {
   void mapStore.initLayers(map).then(() => {

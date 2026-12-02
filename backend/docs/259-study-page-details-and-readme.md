@@ -104,7 +104,7 @@ The study link of a building opens the study page (`/study?id=<identifier>`). Be
 
 The link has the address of the study page. A plain click stays in the app. A click with a modifier key (Ctrl, Cmd or Shift) opens a new tab.
 
-The study page shows the map of the study buildings. Only the sidebar hid this map, so the `showMap` property of `StudyView`, `StudyTabs` and `StudyBuildings` is removed. On the study page, the IAQ ID is now text. Before, it was a link to the same page.
+The study page shows the map of the study buildings. The map now opens on these buildings, with all of them in view. If they are at one point, the map is at its highest zoom (8). The study response holds the coordinates of its buildings, so the map opens there at once. It does not wait for the download of the map buildings. Before, the map opened at its default center (EPFL) at zoom 2, and the buildings of the study were often far from the center. Only the sidebar hid this map, so the `showMap` property of `StudyView`, `StudyTabs` and `StudyBuildings` is removed. On the study page, the IAQ ID is now text. Before, it was a link to the same page.
 
 ### Red markers
 
