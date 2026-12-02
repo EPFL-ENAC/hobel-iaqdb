@@ -30,7 +30,18 @@
         </tr>
       </tbody>
     </table>
-    <template v-if="$slots.footer" #footer><slot name="footer" /></template>
+    <template v-if="studies.length || $slots.footer" #footer>
+      <slot name="footer" />
+      <!-- the studies it lists, kept together on the data hub (#238) -->
+      <q-btn
+        v-if="studies.length"
+        flat
+        no-caps
+        icon="open_in_new"
+        :label="t('explore_figures.studies.open_in_hub')"
+        @click="openStudiesInHub"
+      />
+    </template>
   </FigureDialog>
 </template>
 
@@ -43,6 +54,7 @@
 import FigureDialog from '@/components/explore/FigureDialog.vue';
 import { keyLabel } from '@/components/plots/charts';
 import { useChartFormat } from '@/composables/useChartFormat';
+import { useHubNavigation } from '@/composables/useHubNavigation';
 import type { ExploreStudyFit, ExploreWithin } from '@/models';
 
 interface Props {
@@ -60,6 +72,7 @@ const props = defineProps<Props>();
 const open = defineModel<boolean>({ default: false });
 const { t, locale } = useI18n();
 const { describeWithin } = useChartFormat();
+const { openInDataHub } = useHubNavigation();
 
 const studies = computed(() => props.within?.studies ?? []);
 const methodName = computed(() => t(`plots.${props.method}`));
@@ -76,6 +89,12 @@ const lead = computed(() => {
 function rOf(study: ExploreStudyFit): string {
   if (study.r !== undefined) return study.r.toFixed(2);
   return study.enough ? t('explore_figures.studies.no_r') : t('explore_figures.studies.too_little');
+}
+
+/** Close the list and open the data hub on the studies it names (#238). */
+function openStudiesInHub(): void {
+  open.value = false;
+  openInDataHub({ studyIds: studies.value.map((study) => study.study) });
 }
 </script>
 

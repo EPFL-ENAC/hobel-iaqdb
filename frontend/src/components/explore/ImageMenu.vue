@@ -10,10 +10,10 @@
     :loading="!!dataExport?.loading"
     :aria-label="tooltip"
   >
-    <template v-if="dataExport">
-      <span class="q-ml-xs text-caption">{{ t('figure_image.image_and_data') }}</span>
-      <q-icon name="arrow_drop_down" size="16px" />
-    </template>
+    <span class="q-ml-xs text-caption">
+      {{ dataExport ? t('figure_image.image_and_data') : t('figure_image.image') }}
+    </span>
+    <q-icon name="arrow_drop_down" size="16px" />
     <q-tooltip>{{ tooltip }}</q-tooltip>
     <q-menu auto-close anchor="bottom right" self="top right">
       <q-list dense class="image-menu__list">
@@ -41,6 +41,14 @@
             </q-item-section>
           </q-item>
         </template>
+        <q-separator class="q-my-xs" />
+        <!-- the datasets the chart was drawn for, opened on the data hub (#238) -->
+        <q-item clickable @click="openInHub">
+          <q-item-section side class="q-pr-sm">
+            <q-icon :name="outlinedOpenInNew" size="18px" color="grey-8" />
+          </q-item-section>
+          <q-item-section>{{ t('figure_image.open_in_hub') }}</q-item-section>
+        </q-item>
       </q-list>
     </q-menu>
   </q-btn>
@@ -59,6 +67,7 @@ import {
   outlinedFileDownload,
   outlinedFolderZip,
   outlinedImage,
+  outlinedOpenInNew,
 } from '@quasar/extras/material-icons-outlined';
 import {
   CONTENT_WIDTH,
@@ -73,6 +82,7 @@ import {
 import { FILTER_SECTIONS, appliedDraft } from '@/composables/useFilterDraft';
 import { useFilterSummary } from '@/composables/useFilterSummary';
 import { useChartFormat } from '@/composables/useChartFormat';
+import { useHubNavigation } from '@/composables/useHubNavigation';
 
 const props = defineProps<{
   eyebrow: string;
@@ -133,6 +143,13 @@ function footer(date: Date): string[] {
     }),
     t('figure_image.cite', { site: window.location.origin }),
   ];
+}
+
+const { openInDataHub } = useHubNavigation();
+
+/** What the chart shows, opened on the data hub: its pollutants, under the filters of the card (#238). */
+function openInHub(): void {
+  openInDataHub(props.image.pollutants?.length ? { parameters: props.image.pollutants } : undefined);
 }
 
 async function download(format: (typeof FORMATS)[number]): Promise<void> {
