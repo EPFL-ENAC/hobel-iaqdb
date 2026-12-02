@@ -25,7 +25,7 @@ from api.services.space import SpaceService
 from api.services.study import StudyService
 from api.services.study_readme import study_readme
 from enacit4r_sql.utils.query import paramAsArray, paramAsDict
-from fastapi import APIRouter, BackgroundTasks, Depends, Query
+from fastapi import APIRouter, BackgroundTasks, Depends, Query, Request
 from fastapi.responses import PlainTextResponse
 from sqlalchemy.ext.asyncio import AsyncEngine
 

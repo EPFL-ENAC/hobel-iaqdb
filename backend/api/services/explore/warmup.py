@@ -4,8 +4,10 @@ After a data change or a deploy, the rows of `explore_cache` are stale. Every
 POLL seconds the job reads the catalog version. When the version stayed the
 same for SETTLE seconds (a data upload bumps it many times), the job computes
 the stale rows again: most read first, one at a time, for the budget at most.
-A Postgres advisory lock lets one process run it at a time, whatever the
-number of pods. Rows that nobody read for UNREAD go."""
+A row read fewer than MIN_HITS times (a one-off filter, a script) waits for
+its next request. A Postgres advisory lock lets one process run it at a time,
+whatever the number of pods. Rows that nobody read for UNREAD go. Each check
+also adds the reads that the memory of this process served to the table."""
 
 import asyncio
 import logging
@@ -31,6 +33,7 @@ LOCK = 199_000_001
 POLL = 60
 SETTLE = 300
 UNREAD = timedelta(days=30)
+MIN_HITS = 2
 
 
 async def run(engine: AsyncEngine) -> None:
@@ -41,6 +44,7 @@ async def run(engine: AsyncEngine) -> None:
         await asyncio.sleep(POLL)
         try:
             async with AsyncSession(engine) as session:
+                await cache.flush_reads(session)
                 version = await CatalogVersionService(session).get()
             now = time.monotonic()
             if seen is None:
@@ -85,7 +89,8 @@ async def _warm(engine: AsyncEngine, budget: float) -> int:
                     or_(
                         col(table.catalog_version) != version,
                         col(table.code_version) != code,
-                    )
+                    ),
+                    col(table.hits) >= MIN_HITS,
                 )
                 .order_by(col(table.hits).desc(), col(table.read_at).desc())
             )
@@ -101,9 +106,11 @@ async def _warm(engine: AsyncEngine, budget: float) -> int:
                 break
             if route in ROUTES and key_of(route, params) == key:
                 try:
-                    await cache.get(session, route, params, version, read=False)
-                    done += 1
-                    continue
+                    # a row stored in an older form: no request reads it again
+                    if ROUTES[route].form(params) == params:
+                        await cache.get(session, route, params, version, read=False)
+                        done += 1
+                        continue
                 except (HTTPException, ValidationError):
                     # the parameters no longer make a valid request
                     await session.rollback()
