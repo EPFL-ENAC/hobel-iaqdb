@@ -1,20 +1,45 @@
 """The catalog filter dialect (enacit4r-sql JSON, shared with /catalog/*),
 anchored on the study: `{ ...study criteria, "$building": {...},
-"$space": {...}, "$dataset": {...} }`.
+"$space": {...}, "$dataset": {...}, "$instrument": {...} }`.
 
 Metadata queries apply the criteria on joined catalog tables; measurement
-queries turn each block into an `id IN (subquery)` on the fact table, so the
-fact scan never joins the catalog for filtering."""
+queries turn each block into an `id IN (...)` on the fact table, so the
+fact scan never joins the catalog for filtering. `resolve_fact_filter`
+reads the ids of each block first: with a literal list Postgres uses the
+index of the fact column, with a subquery it reads every row of the
+parameter (259 ms against 130 ms for the CO2 statistics of one country,
+docs/199-explore-filter-change-latency.md). The small views without an index
+on the id columns take the subquery: there a list of a few hundred ids adds
+40 to 70 ms of planning and no speed."""
 
-from api.models.catalog import Building, Dataset, Space, Study
-from api.services.explore.dimensions import KOPPEN_GROUPS, ZONE_GROUPS, Frame
+from api.models.catalog import Building, Dataset, Instrument, Space, Study
+from api.models.measurement import DatasetParameter
+from api.services.explore.dimensions import (
+    KOPPEN_GROUPS,
+    STUDY_DURATION,
+    TIME_RESOLUTION,
+    ZONE_GROUPS,
+    Frame,
+)
 from enacit4r_sql.utils.query import QueryBuilder, paramAsDict
 from fastapi import HTTPException
-from sqlalchemy import or_
+from sqlalchemy import bindparam, or_, tuple_
 from sqlmodel import select
+from sqlmodel.ext.asyncio.session import AsyncSession
 
-NESTED = {"$building": "building", "$space": "space", "$dataset": "dataset"}
-MODELS = {"study": Study, "building": Building, "space": Space, "dataset": Dataset}
+NESTED = {
+    "$building": "building",
+    "$space": "space",
+    "$dataset": "dataset",
+    "$instrument": "instrument",
+}
+MODELS = {
+    "study": Study,
+    "building": Building,
+    "space": Space,
+    "dataset": Dataset,
+    "instrument": Instrument,
+}
 
 
 def climate_group_clause(model, groups: list[str | None]):
@@ -40,7 +65,24 @@ def climate_group_clause(model, groups: list[str | None]):
 
 
 # filter fields that are no column of the model: a clause per list of values
-DERIVED_FIELDS = {Building: {"climate_group": climate_group_clause}}
+DERIVED_FIELDS = {
+    Building: {"climate_group": climate_group_clause},
+    Study: {
+        "study_duration": lambda model, keys: STUDY_DURATION.clause(
+            model.duration, keys
+        )
+    },
+}
+
+# Filter fields of a block read on `dataset_parameter`, by block and field:
+# the clause per list of values. A dataset has a time step per parameter, so
+# the criterion keeps its parameters in the band: the joined rows of a
+# metadata count, the (dataset, parameter) readings of a measurement query.
+PARAMETER_FIELDS = {
+    ("dataset", "time_resolution"): lambda model, keys: TIME_RESOLUTION.clause(
+        model.time_step, keys
+    ),
+}
 
 
 def parse_filter(raw: str | None) -> dict:
@@ -86,10 +128,41 @@ def apply_criteria(statement, model, criteria: dict):
         )
 
 
+def split_parameter_fields(entity: str, criteria: dict) -> tuple[dict, list]:
+    """The criteria of the entity itself, and the clauses of its fields read
+    on `dataset_parameter` (PARAMETER_FIELDS), each a function of the model."""
+    own, clauses = {}, []
+    for field, value in criteria.items():
+        clause = PARAMETER_FIELDS.get((entity, field))
+        if clause is None:
+            own[field] = value
+            continue
+        values = value if isinstance(value, list) else [value]
+        clauses.append(
+            lambda model, clause=clause, values=values: clause(model, values)
+        )
+    return own, clauses
+
+
+def apply_dataset_criteria(statement, criteria: dict):
+    """The `$dataset` criteria on a statement over `dataset_parameter` joined
+    to `dataset`, as the raw cap and the download read it: a field read on
+    `dataset_parameter` keeps the rows that match, the others apply to
+    `Dataset`."""
+    own, clauses = split_parameter_fields("dataset", criteria)
+    for clause in clauses:
+        statement = statement.where(clause(DatasetParameter))
+    return apply_criteria(statement, Dataset, own)
+
+
 def apply_joined_filter(frame: Frame, statement, filter: dict):
     """Metadata: WHERE clauses on the joined catalog entities."""
     for entity, criteria in criteria_of(filter).items():
-        statement = apply_criteria(statement, frame.use(entity), criteria)
+        own, clauses = split_parameter_fields(entity, criteria)
+        for clause in clauses:
+            statement = statement.where(clause(frame.use("parameter")))
+        if own:
+            statement = apply_criteria(statement, frame.use(entity), own)
     return statement
 
 
@@ -98,14 +171,65 @@ def id_subquery(entity: str, criteria: dict):
     return apply_criteria(select(model.id), model, criteria)
 
 
-def apply_fact_filter(fact, statement, filter: dict):
-    """Measurements: `column IN (ids matching the block)` on the fact table."""
+# above this many ids a block stays a subquery: such a filter keeps most rows,
+# so the index does not help, and the statement text stays small
+MAX_LITERAL_IDS = 2000
+
+
+class FactFilter(dict):
+    """A parsed filter with the ids of its blocks, by entity, as
+    `resolve_fact_filter` read them. It is the filter itself for every other
+    use."""
+
+    def __init__(self, filter: dict, ids: dict[str, list[int]]):
+        super().__init__(filter)
+        self.ids = ids
+
+
+async def resolve_fact_filter(session: AsyncSession, filter: dict) -> FactFilter:
+    """The filter with the ids of each block that matches at most
+    MAX_LITERAL_IDS rows. The ids come from the same criteria as the
+    subquery of `apply_fact_filter`, read once for all the statements of the
+    request."""
+    ids = {}
+    for entity, criteria in criteria_of(filter).items():
+        own, _ = split_parameter_fields(entity, criteria)
+        if not own:
+            continue
+        statement = id_subquery(entity, own).limit(MAX_LITERAL_IDS + 1)
+        found = list((await session.exec(statement)).all())
+        if len(found) <= MAX_LITERAL_IDS:
+            ids[entity] = sorted(found)
+    return FactFilter(filter, ids)
+
+
+def apply_fact_filter(fact, statement, filter: dict, literal: bool = True):
+    """Measurements: `column IN (ids matching the block)` on the fact table,
+    as a literal list when `resolve_fact_filter` read the ids and `literal`
+    is true (the table has an index on the column), else as a subquery."""
+    ids = getattr(filter, "ids", {})
     columns = {
         "study": fact.c.study_id,
         "building": fact.c.building_id,
         "space": fact.c.space_id,
         "dataset": fact.c.dataset_id,
+        "instrument": fact.c.instrument_id,
     }
     for entity, criteria in criteria_of(filter).items():
-        statement = statement.where(columns[entity].in_(id_subquery(entity, criteria)))
+        own, clauses = split_parameter_fields(entity, criteria)
+        for clause in clauses:
+            pairs = select(DatasetParameter.dataset_id, DatasetParameter.parameter)
+            statement = statement.where(
+                tuple_(fact.c.dataset_id, fact.c.parameter).in_(
+                    pairs.where(clause(DatasetParameter))
+                )
+            )
+        if literal and entity in ids:
+            # literal: the plan of a prepared statement does not see bound ids
+            match = bindparam(f"{entity}_ids", ids[entity], expanding=True, unique=True)
+            statement = statement.where(
+                columns[entity].in_(match.render_literal_execute())
+            )
+        elif own:
+            statement = statement.where(columns[entity].in_(id_subquery(entity, own)))
     return statement

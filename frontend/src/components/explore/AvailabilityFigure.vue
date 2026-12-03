@@ -1,5 +1,5 @@
 <template>
-  <ChartCard :eyebrow="eyebrow" :title="title" :footer-blank="!hasMore">
+  <ChartCard :eyebrow="eyebrowText" :title="title" :note="note" :footer-blank="!hasMore" :image="image">
     <template #panel>
       <div class="availability-figure__label">{{ t('explore_figures.metadata_availability.score_fields_of') }}</div>
       <q-btn-toggle
@@ -31,6 +31,7 @@
     <RankedBars
       v-model:show-all="showAll"
       :rows="rows"
+      :columns="columns"
       :limit="limit"
       :summary="summary"
       combine="mean"
@@ -38,8 +39,9 @@
       :label-header="t('explore_figures.metadata_availability.field_availability')"
       :value-header="t('explore_figures.metadata_availability.reliability')"
       :format-value="formatShare"
-      :dialog-eyebrow="eyebrow"
+      :dialog-eyebrow="eyebrowText"
       :dialog-title="title"
+      :dialog-note="note"
       :loading="loading"
     >
       <template v-if="error" #message>
@@ -54,18 +56,20 @@
 
 <script setup lang="ts">
 /**
- * The share of records where each descriptive field is filled in, for the
- * entity picked, banded by how far it can be relied on, with their average
- * on top.
+ * The share of studies, buildings or spaces where each descriptive field is
+ * filled in, banded by how far it can be relied on, with their average on
+ * top. A column gives the count behind each share: "4,692 of 5,175".
  */
 import ChartCard from '@/components/explore/ChartCard.vue';
+import type { FigureImage } from '@/components/explore/figureImage';
 import RankedBars from '@/components/explore/RankedBars.vue';
-import type { RankedRow, RankedSummary } from '@/components/explore/ranked';
+import type { RankedColumn, RankedRow, RankedSummary } from '@/components/explore/ranked';
 import { FIGURE_ACCENT, FIGURE_CHECK, FIGURE_GAP } from '@/components/plots/charts';
 import { exploreFilter, exploreRange } from '@/api/explore';
 import { useChartFormat } from '@/composables/useChartFormat';
 import { useExploreRequest } from '@/composables/useExploreQuery';
 import type { ExploreBucket } from '@/models';
+import { onFiltersApplied } from '@/composables/useFilterUpdates';
 
 /** datasets are not scored: their files' unit and format apply to a few columns only */
 type ScoredEntity = 'studies' | 'buildings' | 'spaces';
@@ -80,9 +84,10 @@ interface Props {
 const props = withDefaults(defineProps<Props>(), { limit: 15 });
 const i18n = useI18n();
 const { t } = i18n;
-const { formatCount, formatShare } = useChartFormat();
-const filtersStore = useFiltersStore();
+const { formatCount, formatShare, withPollutants } = useChartFormat();
 const exploreStore = useExploreStore();
+/** the selected pollutants, which the figure counts together */
+const eyebrowText = computed(() => withPollutants(props.eyebrow, exploreStore.parameters));
 
 /** how far a field can be relied on, by its share filled in, best first */
 const BANDS = [
@@ -90,6 +95,14 @@ const BANDS = [
   { key: 'check', min: 0.7, color: FIGURE_CHECK },
   { key: 'gap', min: 0, color: FIGURE_GAP },
 ] as const;
+/** the bars draw themselves: the image adds what their colours mean */
+const image = computed<FigureImage>(() => ({
+  legend: BANDS.map((band) => ({
+    color: band.color,
+    label: t(`explore_figures.metadata_availability.bands.${band.key}`),
+    detail: t(`explore_figures.metadata_availability.bands.${band.key}_range`),
+  })),
+}));
 /** where each entity's field labels live in the i18n messages */
 const LABELS: Record<ScoredEntity, string> = {
   studies: 'study',
@@ -112,6 +125,13 @@ const entityOptions = computed(() =>
   })),
 );
 
+/** what one bar is, for the entity picked */
+const note = computed(() =>
+  t('explore_figures.metadata_availability.reading', {
+    entities: t(`explore_figures.entities.${entity.value}`).toLowerCase(),
+  }),
+);
+
 const { result, loading, error, load } = useExploreRequest('metadata');
 
 /** Load the fields of the entity picked: on mount, on a pick, and when the filters are applied. */
@@ -122,9 +142,7 @@ function reload(): void {
 
 onMounted(reload);
 watch(entity, reload);
-filtersStore.$onAction(({ name, after }) => {
-  if (name === 'notifyUpdate') after(reload);
-});
+onFiltersApplied(reload);
 
 /**
  * No entity matches the filters. `meta.n` counts filled values here, so a
@@ -171,16 +189,32 @@ const rows = computed<RankedRow<ExploreBucket>[]>(() =>
           label: fieldLabel(field),
           value: share,
           color: colorOf(share),
-          title: t('explore_figures.metadata_availability.filled', {
-            present: formatCount(a.present),
-            total: formatCount(a.total),
-          }),
+          title: t('explore_figures.filled_definition'),
           data: bucket,
         },
       ];
     })
     .sort((a, b) => b.value - a.value),
 );
+
+/**
+ * The count behind the share of one field, "4,692 of 5,175". "Other" and the
+ * average get none: they stand for several fields, and the share of each is
+ * over its own count.
+ */
+function filled(rows: RankedRow<ExploreBucket>[]): string {
+  const a = rows.length === 1 ? rows[0]?.data.availability : undefined;
+  return a
+    ? t('explore_figures.metadata_availability.filled', {
+        present: formatCount(a.present),
+        total: formatCount(a.total),
+      })
+    : '–';
+}
+
+const columns = computed<RankedColumn<ExploreBucket>[]>(() => [
+  { key: 'filled', header: t(`explore_figures.entities.${entity.value}`), format: filled },
+]);
 
 /** more fields than the list shows: they are averaged into "Other" */
 const hasMore = computed(() => rows.value.length > props.limit + 1);

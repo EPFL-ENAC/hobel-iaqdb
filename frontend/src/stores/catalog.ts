@@ -1,31 +1,18 @@
 import { defineStore } from 'pinia';
 import { api } from '@/boot/api';
-import type {
-  Dataset,
-  Study,
-  StudiesResult,
-  BuildingsResult,
-  SpacesResult,
-  StudySummariesResult,
-} from '@/models';
-import { buildingCriteria, spaceCriteria, studyCriteria } from '@/api/explore';
+import type { Dataset, Study, StudySummariesResult } from '@/models';
 
 export const useCatalogStore = defineStore('catalog', () => {
   const authStore = useAuthStore();
 
   const study = ref<Study>();
-  const showStudyDetails = ref(false);
-  
-  async function loadStudySummaries(
-    skip: number,
-    limit: number,
-    filtered = true
-  ): Promise<StudySummariesResult> {
+
+  /** The summaries of all the studies, whatever the filters. */
+  async function loadStudySummaries(skip: number, limit: number): Promise<StudySummariesResult> {
     return api
       .get('/catalog/study-summaries', {
         params: {
           range: JSON.stringify([skip, limit + skip - 1]),
-          filter: filtered ? JSON.stringify(getStudyFilter()) : undefined,
         },
         paramsSerializer: {
           indexes: null, // no brackets at all
@@ -47,81 +34,7 @@ export const useCatalogStore = defineStore('catalog', () => {
       .then((response) => (response.data as { data: Dataset[] }).data);
   }
 
-  async function loadStudies(
-    skip: number,
-    limit: number,
-  ): Promise<StudiesResult> {
-    return api
-      .get('/catalog/studies', {
-        params: {
-          range: JSON.stringify([skip, limit + skip - 1]),
-          filter: JSON.stringify(getStudyFilter()),
-        },
-        paramsSerializer: {
-          indexes: null, // no brackets at all
-        },
-      })
-      .then((response) => response.data);
-  }
-
-  async function loadBuildings(
-    skip: number,
-    limit: number,
-  ): Promise<BuildingsResult> {
-    return api
-      .get('/catalog/buildings', {
-        params: {
-          range: JSON.stringify([skip, limit + skip - 1]),
-          filter: JSON.stringify(getBuildingFilter()),
-        },
-        paramsSerializer: {
-          indexes: null, // no brackets at all
-        },
-      })
-      .then((response) => response.data);
-  }
-
-  async function loadSpaces(
-    skip: number,
-    limit: number,
-  ): Promise<SpacesResult> {
-    return api
-      .get('/catalog/spaces', {
-        params: {
-          range: JSON.stringify([skip, limit + skip - 1]),
-          filter: JSON.stringify(getSpaceFilter()),
-        },
-        paramsSerializer: {
-          indexes: null, // no brackets at all
-        },
-      })
-      .then((response) => response.data);
-  }
-
-  function getStudyFilter() {
-    return {
-      ...studyCriteria(),
-      $building: buildingCriteria(),
-      $space: spaceCriteria(),
-    };
-  }
-
-  function getBuildingFilter() {
-    return {
-      ...buildingCriteria(),
-      $study: studyCriteria(),
-      $space: spaceCriteria(),
-    };
-  }
-
-  function getSpaceFilter() {
-    return {
-      ...spaceCriteria(),
-      $study: studyCriteria(),
-      $building: buildingCriteria(),
-    };
-  }
-
+  /** A page of the studies with these identifiers: the ones the filters keep. */
   async function deleteStudy(id: string) {
     if (!authStore.isAuthenticated) return Promise.reject(new Error('Not authenticated'));
     return authStore.updateToken().then(() => 
@@ -160,12 +73,8 @@ export const useCatalogStore = defineStore('catalog', () => {
     loadStudySummaries,
     loadDatasetsByIds,
     deleteStudy,
-    loadStudies,
-    loadBuildings,
-    loadSpaces,
     loadStudy,
     loadStudyItems,
     study,
-    showStudyDetails,
   };
 });

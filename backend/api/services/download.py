@@ -9,6 +9,7 @@ by the next poll of any pod. Studies under data embargo are never exported."""
 
 import asyncio
 import hashlib
+import json
 import logging
 import re
 import secrets
@@ -22,6 +23,7 @@ from pathlib import Path
 from api.config import config
 from api.models.catalog import Building, Dataset, Instrument, Space, Study
 from api.models.download import (
+    DownloadDatasetPreview,
     DownloadEstimate,
     DownloadForm,
     DownloadRequest,
@@ -31,9 +33,20 @@ from api.models.download import (
 )
 from api.models.explore import ExploreQuery
 from api.models.measurement import DatasetParameter, Parameter
+from api.services.catalog_version import CATALOG_VERSION_ID
+from api.services.download_relationships import (
+    relationship_datasets_statement,
+    validate_vars,
+    write_relationship_zip,
+)
 from api.services.explore.envelope import check_parameters
 from api.services.explore.facts import Fact
-from api.services.explore.filters import apply_criteria, criteria_of, parse_filter
+from api.services.explore.filters import (
+    apply_criteria,
+    apply_dataset_criteria,
+    criteria_of,
+    parse_filter,
+)
 from api.services.s3 import s3_client
 from fastapi import HTTPException
 from sqlalchemy import func, or_, text
@@ -81,6 +94,22 @@ MEASUREMENT_HEADER = (
     "study,dataset,building,space,instrument,parameter,unit,data_type,"
     "timestamp,start_timestamp,end_timestamp,value,value_qualifier\n"
 )
+
+MEASUREMENT_FIELDS = {
+    "study": "Public study identifier.",
+    "dataset": "Dataset name within the study.",
+    "building": "Building identifier within the study.",
+    "space": "Space identifier within the building.",
+    "instrument": "Instrument identifier within the study.",
+    "parameter": "Canonical parameter slug (see catalog/parameters.csv).",
+    "unit": "Canonical unit of the exported value.",
+    "data_type": "Observation type (e.g. time_series or statistical).",
+    "timestamp": "Local wall-clock timestamp of the measurement.",
+    "start_timestamp": "Start of the sampling interval, when reported.",
+    "end_timestamp": "End of the sampling interval, when reported.",
+    "value": "Measured numeric value in the canonical unit.",
+    "value_qualifier": "Quality or detection-limit qualifier, when reported.",
+}
 
 # catalog of the exported studies; contributor emails only when public
 CATALOG_QUERIES = {
@@ -140,49 +169,81 @@ async def embargoed_study_ids(session: AsyncSession) -> set[int]:
 
 
 def datasets_statement(selection: DownloadSelection):
-    """Datasets having records of the selection, with their study and an
-    upper bound of their records (building and space criteria not applied)."""
+    """Datasets matching the selection, with their study and record count."""
     filter = parse_filter(selection.filter)
+    criteria = criteria_of(filter)
+    cols = (
+        col(Dataset.id).label("dataset_id"),
+        col(Dataset.name).label("dataset"),
+        col(Study.id).label("study_id"),
+        col(Study.identifier).label("study"),
+        col(Study.name).label("study_name"),
+    )
+    group = (Dataset.id, Dataset.name, Study.id, Study.identifier, Study.name)
+    if (
+        selection.from_
+        or selection.to
+        or any(k in criteria for k in ("building", "space", "instrument"))
+    ):
+        day = Fact("day")
+        stmt = (
+            select(*cols, func.sum(day.n).label("n_records"))
+            .select_from(
+                day.table.join(Dataset, col(Dataset.id) == day.c.dataset_id).join(
+                    Study, col(Study.id) == day.c.study_id
+                )
+            )
+            .group_by(*group)
+            .order_by(Study.identifier, Dataset.id)
+        )
+        return day.where(stmt, explore_query(selection), filter, selection.parameters)
     dp = DatasetParameter
     statement = (
-        select(
-            col(Dataset.id).label("dataset_id"),
-            col(Dataset.name).label("dataset"),
-            col(Study.id).label("study_id"),
-            col(Study.identifier).label("study"),
-            func.sum(dp.n_records).label("n_records"),
-        )
+        select(*cols, func.sum(dp.n_records).label("n_records"))
         .join(Dataset, col(Dataset.id) == col(dp.dataset_id))
         .join(Study, col(Study.id) == col(Dataset.study_id))
-        .group_by(Dataset.id, Dataset.name, Study.id, Study.identifier)
+        .group_by(*group)
         .order_by(Study.identifier, Dataset.id)
     )
     if selection.parameters:
         statement = statement.where(col(dp.parameter).in_(selection.parameters))
-    if selection.from_:
-        statement = statement.where(col(dp.last_at) >= selection.from_)
-    if selection.to:
-        statement = statement.where(col(dp.first_at) < selection.to)
-    criteria = criteria_of(filter)
     if "dataset" in criteria:
-        statement = apply_criteria(statement, Dataset, criteria["dataset"])
+        statement = apply_dataset_criteria(statement, criteria["dataset"])
     if "study" in criteria:
         statement = apply_criteria(statement, Study, criteria["study"])
     return statement
 
 
+def _preview(r):
+    return DownloadDatasetPreview(
+        dataset_id=int(r.dataset_id),
+        dataset=r.dataset,
+        study=r.study,
+        study_name=r.study_name,
+        n_records=int(r.n_records),
+    )
+
+
 async def estimate(
     session: AsyncSession, selection: DownloadSelection
 ) -> DownloadEstimate:
-    await check_parameters(session, selection.parameters)
+    if selection.x or selection.y:
+        await validate_vars(session, selection.x, selection.y)
+        stmt = relationship_datasets_statement(selection)
+    else:
+        await check_parameters(session, selection.parameters)
+        stmt = datasets_statement(selection)
     embargoed = await embargoed_study_ids(session)
-    rows = (await session.exec(datasets_statement(selection))).all()
+    rows = (await session.exec(stmt)).all()
     kept = [r for r in rows if r.study_id not in embargoed]
+    excluded = [r for r in rows if r.study_id in embargoed]
     return DownloadEstimate(
         n_records=sum(int(r.n_records) for r in kept),
         n_datasets=len(kept),
-        n_embargoed_studies=len({r.study_id for r in rows if r.study_id in embargoed}),
+        n_embargoed_studies=len({r.study_id for r in excluded}),
         max_records=config.DOWNLOAD_MAX_RECORDS,
+        datasets=[_preview(r) for r in kept],
+        embargoed_datasets=[_preview(r) for r in excluded],
     )
 
 
@@ -207,7 +268,9 @@ async def create_request(
         title=form.title,
         description=form.description,
         query=form.model_dump(
-            mode="json", by_alias=True, include={"filter", "parameters", "from_", "to"}
+            mode="json",
+            by_alias=True,
+            include={"filter", "parameters", "from_", "to", "x", "y"},
         ),
         n_records=estimated.n_records,
         client_ip=client_ip,
@@ -531,6 +594,15 @@ async def build_archive(pg, request: DownloadRequest, path: Path) -> int:
     """Write the zip of the request; returns the exported record count. One
     read-only snapshot: a publish meanwhile cannot mix two catalog states."""
     selection = DownloadSelection.model_validate(request.query)
+    if selection.x or selection.y:
+        return await write_relationship_zip(
+            pg,
+            selection,
+            path,
+            title=request.title,
+            description=request.description,
+            created_at=request.created_at,
+        )
     query = explore_query(selection)
     filter = parse_filter(selection.filter)
     async with pg.transaction(isolation="repeatable_read", readonly=True):
@@ -558,10 +630,15 @@ async def build_archive(pg, request: DownloadRequest, path: Path) -> int:
                     counts[name] = n
                     study_ids.add(d["study_id"])
             await write_catalog(pg, zf, sorted(study_ids), selection.parameters)
-            content = await readme(
-                pg, request, selection, counts, sorted(study_ids), embargoed
+            version = await pg.fetchval(
+                "SELECT version FROM catalog_version WHERE id = $1",
+                CATALOG_VERSION_ID,
+            )
+            content, meta = await readme(
+                pg, request, selection, counts, sorted(study_ids), embargoed, version
             )
             zf.writestr("README.md", content)
+            zf.writestr("metadata.json", json.dumps(meta, indent=2))
     return sum(counts.values())
 
 
@@ -611,12 +688,25 @@ async def readme(
     counts: dict[str, int],
     study_ids: list[int],
     embargoed: list[str],
-) -> str:
+    version: int | None,
+) -> tuple[str, dict]:
     studies = await pg.fetch(
         "SELECT identifier, name, license, citation, doi FROM study"
         " WHERE id = ANY($1::int[]) ORDER BY identifier",
         study_ids,
     )
+    if selection.parameters:
+        params = await pg.fetch(
+            "SELECT slug, label, reference, unit FROM parameter"
+            " WHERE slug = ANY($1::text[]) ORDER BY slug",
+            selection.parameters,
+        )
+    else:
+        params = await pg.fetch(
+            "SELECT slug, label, reference, unit FROM parameter ORDER BY slug"
+        )
+    param_dicts = [dict(p) for p in params]
+    study_dicts = [dict(s) for s in studies]
     lines = [
         f"# {request.title}",
         "",
@@ -624,6 +714,7 @@ async def readme(
         "",
         f"Requested on {request.created_at:%Y-%m-%d %H:%M} UTC from the IAQ"
         " database Explore page.",
+        f"Database version: {version}",
         "",
         "## Selection",
         "",
@@ -639,17 +730,33 @@ async def readme(
         " clock time of the measurement.",
         "- `catalog/`: studies, contributors, buildings, spaces, instruments,"
         " datasets, variables and parameters of the exported studies.",
+        "- `metadata.json`: machine-readable summary of filters, units, field"
+        " definitions, study citations and database version.",
         "",
         "| File | Records |",
         "|---|---|",
         *[f"| `{name}` | {n} |" for name, n in sorted(counts.items())],
+        "",
+        "## Parameters and units",
+        "",
+        "| Parameter | Label | Reference group | Unit |",
+        "|---|---|---|---|",
+        *[
+            f"| `{p['slug']}` | {p['label']} | {p['reference'] or '-'} |"
+            f" {p['unit'] or '-'} |"
+            for p in param_dicts
+        ],
+        "",
+        "## Field definitions (`measurements/<study>/<dataset>.csv`)",
+        "",
+        *[f"- `{k}`: {v}" for k, v in MEASUREMENT_FIELDS.items()],
         "",
         "## Studies, licenses and citations",
         "",
         "Cite each study whose data you use.",
         "",
     ]
-    for s in studies:
+    for s in study_dicts:
         lines += [
             f"### {s['name'] or s['identifier']} (`{s['identifier']}`)",
             "",
@@ -668,7 +775,24 @@ async def readme(
             *[f"- `{identifier}`" for identifier in embargoed],
             "",
         ]
-    return "\n".join(lines)
+    meta = {
+        "title": request.title,
+        "description": request.description,
+        "created_at": request.created_at.isoformat(),
+        "database_version": version,
+        "selection": {
+            "parameters": selection.parameters,
+            "from": selection.from_.isoformat() if selection.from_ else None,
+            "to_excluded": selection.to.isoformat() if selection.to else None,
+            "filter": parse_filter(selection.filter),
+        },
+        "files": counts,
+        "parameters": param_dicts,
+        "field_definitions": MEASUREMENT_FIELDS,
+        "studies": study_dicts,
+        "excluded_embargoed_studies": embargoed,
+    }
+    return "\n".join(lines), meta
 
 
 # ---- storage and mail ------------------------------------------------------

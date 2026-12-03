@@ -59,6 +59,20 @@ class DownloadSelection(BaseModel):
     # sqlmodel's Field drops the alias on a plain pydantic model
     from_: Optional[date] = PydanticField(default=None, alias="from")
     to: Optional[date] = None
+    x: Optional[str] = None
+    y: Optional[str] = None
+
+
+class RelationshipDownloadSelection(BaseModel):
+    """Matched observations of a relationship chart (`x` against `y`)."""
+
+    model_config = ConfigDict(populate_by_name=True)
+
+    filter: Optional[str] = None
+    x: str
+    y: str
+    from_: Optional[date] = PydanticField(default=None, alias="from")
+    to: Optional[date] = None
 
 
 class DownloadForm(DownloadSelection):
@@ -90,6 +104,14 @@ class DownloadForm(DownloadSelection):
         return value
 
 
+class DownloadDatasetPreview(BaseModel):
+    dataset_id: int
+    dataset: str
+    study: str
+    study_name: Optional[str] = None
+    n_records: int
+
+
 class DownloadEstimate(BaseModel):
     # upper bound: building and space criteria are not counted
     n_records: int
@@ -97,6 +119,8 @@ class DownloadEstimate(BaseModel):
     # studies matching the selection left out because of their data embargo
     n_embargoed_studies: int
     max_records: int
+    datasets: list[DownloadDatasetPreview] = []
+    embargoed_datasets: list[DownloadDatasetPreview] = []
 
 
 class DownloadAccepted(BaseModel):

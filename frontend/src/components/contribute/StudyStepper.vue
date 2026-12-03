@@ -39,7 +39,7 @@
               </div>
               <q-btn
                 label="Download Excel template"
-                color="black"
+                color="grey-8"
                 icon="download"
                 size="sm"
                 outline
@@ -98,7 +98,7 @@
 
           </q-card-section>
         </q-card>
-        <q-markdown no-heading-anchor-links :src="StepStudyMd" />
+        <q-markdown no-heading-anchor-links :src="StepStudyMd" class="page-prose" />
         <q-form ref="studyFormRef">
           <study-form class="q-mt-lg" />
         </q-form>
@@ -111,7 +111,7 @@
         :done="step > 2"
         :header-nav="step > 2"
       >
-        <q-markdown no-heading-anchor-links :src="StepBuildingsMd" />
+        <q-markdown no-heading-anchor-links :src="StepBuildingsMd" class="page-prose" />
         <q-form ref="buildingsFormRef">
           <buildings-form class="q-mt-lg" />
         </q-form>
@@ -124,7 +124,7 @@
         :done="step > 3"
         :header-nav="step > 3"
       >
-        <q-markdown no-heading-anchor-links :src="StepInstrumentsMd" />
+        <q-markdown no-heading-anchor-links :src="StepInstrumentsMd" class="page-prose" />
         <q-form ref="instrumentsFormRef">
           <instruments-form class="q-mt-lg" />
         </q-form>
@@ -136,7 +136,7 @@
         icon="upload"
         :header-nav="step > 4"
       >
-        <q-markdown no-heading-anchor-links :src="StepDatasetsMd" />
+        <q-markdown no-heading-anchor-links :src="StepDatasetsMd" class="page-prose" />
 
         <div v-show="false">
           <q-btn
@@ -176,13 +176,16 @@
         <q-btn
           v-if="step > 1"
           flat
+          no-caps
           @click="onPreviousStep"
-          color="secondary"
+          color="grey-10"
           :label="t('back')"
           class="on-left"
         />
         <q-btn
           v-if="step < 4"
+          unelevated
+          no-caps
           @click="onNextStep"
           :disable="!canNext"
           color="primary"
@@ -195,19 +198,24 @@
         <q-btn
           v-if="step > 1"
           flat
+          no-caps
           @click="onPreviousStep"
-          color="secondary"
+          color="grey-10"
           :label="t('back')"
           class="on-left"
         />
         <q-btn
           v-if="step < 4"
+          unelevated
+          no-caps
           @click="onNextStep"
           color="primary"
           :label="t('continue')"
         />
         <q-btn
           v-if="step === 4"
+          unelevated
+          no-caps
           color="primary"
           @click="onSubmit"
           :label="t('submit')"
@@ -215,7 +223,8 @@
         <q-btn
           @click="onPause"
           flat
-          color="secondary"
+          no-caps
+          color="grey-10"
           :label="t('pause')"
           class="on-right"
         />

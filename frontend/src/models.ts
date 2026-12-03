@@ -60,10 +60,6 @@ interface ListResult {
   limit: number | undefined;
 }
 
-export interface BuildingsResult extends ListResult {
-  data: Building[];
-}
-
 export interface Study extends DBModel {
   identifier: string;
   name: string;
@@ -102,11 +98,14 @@ export interface StudiesResult extends ListResult {
 
 export interface StudySummary extends DBModel {
   identifier: string;
-  name: string;
-  description: string;
-  color: string;
+  name: string | null;
+  description: string | null;
   countries: string[];
   cities: string[];
+  start_year: number | null;
+  end_year: number | null;
+  buildings_count: number;
+  datasets_count: number;
 }
 export interface StudySummariesResult extends ListResult {
   data: StudySummary[];
@@ -135,10 +134,6 @@ export interface Space extends DBModel {
   dampness?: string | undefined;
   mold?: string | undefined;
   detergents?: string | undefined;
-}
-
-export interface SpacesResult extends ListResult {
-  data: Space[];
 }
 
 export interface Instrument extends DBModel {
@@ -230,7 +225,7 @@ export interface UploadResult {
 
 // ---- Explore charts API (/stats/*), mirrors backend api/models/explore.py
 
-export type ExploreEntity = 'studies' | 'buildings' | 'spaces' | 'datasets';
+export type ExploreEntity = 'studies' | 'buildings' | 'spaces' | 'datasets' | 'instruments';
 /** `space`: one mean per (dataset, space) over the period, for long-term references */
 export type ExploreGrain = 'day' | 'hour' | 'raw' | 'space';
 export type ExploreSource = 'metadata' | 'measurements' | 'relationships';
@@ -248,7 +243,7 @@ export type ExploreAgg =
 export interface ExploreDimension {
   key: string;
   label: string;
-  entity: 'study' | 'building' | 'space' | 'dataset' | 'parameter' | 'time';
+  entity: 'study' | 'building' | 'space' | 'dataset' | 'instrument' | 'parameter' | 'time';
   filter_path: string | null;
   drill_to: string | null;
   kind: 'category' | 'time';
@@ -300,6 +295,7 @@ export interface ExploreFilter {
   $building?: Record<string, unknown>;
   $space?: Record<string, unknown>;
   $dataset?: Record<string, unknown>;
+  $instrument?: Record<string, unknown>;
 }
 
 export interface ExploreParams {
@@ -325,6 +321,16 @@ export interface DownloadSelection {
   parameters?: string[];
   from?: string;
   to?: string;
+  x?: string;
+  y?: string;
+}
+
+export interface RelationshipDownloadSelection {
+  filter?: string;
+  x: string;
+  y: string;
+  from?: string;
+  to?: string;
 }
 
 export interface DownloadForm extends DownloadSelection {
@@ -333,12 +339,21 @@ export interface DownloadForm extends DownloadSelection {
   description: string;
 }
 
+export interface DownloadDatasetPreview {
+  dataset_id: number;
+  dataset: string;
+  study: string;
+  study_name?: string | null;
+  n_records: number;
+}
+
 export interface DownloadEstimate {
-  /** upper bound: building and space criteria are not counted */
   n_records: number;
   n_datasets: number;
   n_embargoed_studies: number;
   max_records: number;
+  datasets: DownloadDatasetPreview[];
+  embargoed_datasets: DownloadDatasetPreview[];
 }
 
 export interface DownloadRequest {
@@ -389,10 +404,43 @@ export interface ExploreBucket {
   fit?: { slope: number | null; intercept: number | null; r2: number | null; r: number | null };
   points?: [number, number][];
   sampled?: boolean;
-  /** relationships: the spaces behind n */
+  /** stats and exceedance (#232): the datasets behind n */
+  n_datasets?: number;
+  /** stats and exceedance (#232): the buildings behind n */
+  n_buildings?: number;
+  /** relationships, stats and exceedance: the spaces behind n */
   n_spaces?: number;
-  /** relationships: false below the minimum sample size, with no r and no fit */
+  /**
+   * relationships: false below the minimum sample size, with no r and no fit;
+   * stats and exceedance (#232): false below `meta.min_spaces`, the charts hide the group
+   */
   enough?: boolean;
+  /** relationships: the studies behind n */
+  n_studies?: number;
+  /** relationships: the studies behind n, and the median of their r */
+  within?: ExploreWithin;
+}
+
+/**
+ * The studies behind a relationship bucket (#229): the ones with an r first,
+ * by r ascending, then the others by n descending; the median of their r,
+ * with no median without one.
+ */
+export interface ExploreWithin {
+  median?: number;
+  studies: ExploreStudyFit[];
+}
+
+/** One study behind a relationship bucket, its pairs alone. */
+export interface ExploreStudyFit {
+  /** the identifier, as the study dimension keys a study */
+  study: string;
+  n: number;
+  n_spaces: number;
+  /** whether the study reaches the minimum sample size by itself */
+  enough: boolean;
+  /** only if enough, and if neither variable is constant in the study */
+  r?: number;
 }
 
 export interface ExploreMeta {
@@ -408,6 +456,8 @@ export interface ExploreMeta {
   n_records?: number;
   version: number;
   available_parameters?: string[];
+  /** stats and exceedance (#232): the spaces a bucket needs for `enough` */
+  min_spaces?: number;
 }
 
 export interface ExploreResult {

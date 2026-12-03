@@ -1,6 +1,6 @@
 <template>
-  <ChartCard :eyebrow="eyebrow" :title="title" :footer-blank="!hasMore && !legend">
-    <template #actions>
+  <ChartCard :eyebrow="eyebrowText" :title="title" :note="note" :image="image" time-note>
+    <template #controls>
       <FigureMenu
         v-if="parameterOptions.length > 1"
         :label="t('explore_figures.distribution.pollutant')"
@@ -24,6 +24,7 @@
         :reference-text="referenceLine"
         :median-text="medianLine"
         :share-header="shareHeader"
+        :axis-title="axisName"
         :min-rows="limit"
         :format-tick="formatValue"
         :format-share="formatShare"
@@ -40,9 +41,12 @@
       <button v-if="hasMore" type="button" class="figure-link" @click="showAll = true">
         {{ t('ranked_bars.show_all', { count: rows.length }) }}
       </button>
-      <span v-if="legend" class="distribution-figure__legend">{{ legend }}</span>
+      <span v-if="legend" class="distribution-figure__legend row items-center no-wrap q-gutter-x-xs">
+        <span class="ellipsis">{{ legend }}</span>
+        <GlossaryTip term="middle_half" />
+      </span>
     </template>
-    <FigureDialog v-model="showAll" :eyebrow="eyebrow" :title="title" :width="1000">
+    <FigureDialog v-model="showAll" :eyebrow="eyebrowText" :title="title" :note="note" :width="1000">
       <DistributionTable
         :rows="rows"
         :ticks="ticks"
@@ -51,10 +55,16 @@
         :reference-text="referenceLine"
         :median-text="medianLine"
         :share-header="shareHeader"
+        :axis-title="axisName"
         :format-tick="formatValue"
         :format-share="formatShare"
       />
-      <template v-if="legend" #footer>{{ legend }}</template>
+      <template v-if="legend" #footer>
+        <span class="distribution-figure__legend row items-center no-wrap q-gutter-x-xs">
+          <span class="ellipsis">{{ legend }}</span>
+          <GlossaryTip term="middle_half" />
+        </span>
+      </template>
     </FigureDialog>
   </ChartCard>
 </template>
@@ -68,18 +78,21 @@
  * a long-term reference.
  */
 import ChartCard from '@/components/explore/ChartCard.vue';
+import type { FigureImage } from '@/components/explore/figureImage';
 import DistributionTable, { type DistributionRow } from '@/components/explore/DistributionTable.vue';
 import FigureDialog from '@/components/explore/FigureDialog.vue';
 import FigureFrame from '@/components/explore/FigureFrame.vue';
 import FigureMenu from '@/components/explore/FigureMenu.vue';
 import ReferenceSource from '@/components/explore/ReferenceSource.vue';
-import { keyLabel, niceTicks } from '@/components/plots/charts';
+import GlossaryTip from '@/components/GlossaryTip.vue';
+import { isUnknownKey, keyLabel, niceTicks, withUnitName } from '@/components/plots/charts';
 import { exploreFilter, exploreRange } from '@/api/explore';
 import { useChartFormat } from '@/composables/useChartFormat';
 import { useContextChoice, useParameterChoice } from '@/composables/useContextScope';
 import { useExploreRequest } from '@/composables/useExploreQuery';
 import { useFigureReference } from '@/composables/useFigureReference';
 import type { ExploreBenchmark, ExploreParams } from '@/models';
+import { onFiltersApplied, useLatestRun } from '@/composables/useFilterUpdates';
 
 interface Props {
   eyebrow: string;
@@ -89,15 +102,20 @@ interface Props {
 }
 
 const props = withDefaults(defineProps<Props>(), { limit: 6 });
-const { t } = useI18n();
-const { formatValue, formatShare, describeReference } = useChartFormat();
-const filtersStore = useFiltersStore();
+const i18n = useI18n();
+const { t } = i18n;
+const { formatValue, formatShare, describeReference, withPollutants, describeSample, describeHidden } =
+  useChartFormat();
 
 const parameters = useParameterChoice({ withBenchmark: true });
 const { parameter, parameterOptions, noDataMessage } = parameters;
 const contexts = useContextChoice(parameter);
 const { context, contextOptions, contextDimension } = contexts;
+/** the pollutant shown, said in the eyebrow: the menu is there only when there is a choice */
+const eyebrowText = computed(() => withPollutants(props.eyebrow, parameter.value ? [parameter.value] : []));
 const showAll = ref(false);
+/** a newer refresh stops the rounds of the one under way */
+const beginRefresh = useLatestRun();
 
 /** the levels per group, under the filters */
 const statsRequest = useExploreRequest('measurements');
@@ -105,30 +123,32 @@ const statsRequest = useExploreRequest('measurements');
 const exceedanceRequest = useExploreRequest('measurements');
 /** the median of the whole database, filters aside */
 const databaseRequest = useExploreRequest('measurements');
-/** the datasets per group, for the labels */
-const datasetsRequest = useExploreRequest('metadata');
 
 const { benchmark, pick } = useFigureReference(parameter);
 
 const loading = computed(
-  () =>
-    statsRequest.loading.value ||
-    exceedanceRequest.loading.value ||
-    databaseRequest.loading.value ||
-    datasetsRequest.loading.value,
+  () => statsRequest.loading.value || exceedanceRequest.loading.value || databaseRequest.loading.value,
 );
 /** the figure stands on the levels; the other requests only add to it */
 const error = computed(() => statsRequest.error.value);
 
 const emptyMessage = computed(() => {
   if (!parameter.value || !benchmark.value) return noDataMessage.value;
-  return statsRequest.empty.value ? noDataMessage.value : '';
+  if (statsRequest.empty.value) return noDataMessage.value;
+  // the levels are not in yet: the spinner, not a message
+  if (statsRequest.loading.value || !statsRequest.result.value) return '';
+  // every group is below the minimum sample size: the figure says so in its place,
+  // or that there is no data when the only group left out is the unknown one
+  return rows.value.length ? '' : hiddenText.value || noDataMessage.value;
 });
 
 /** Settle the menus, then load: on mount and when the filters are applied. */
 async function refresh(): Promise<void> {
+  const live = beginRefresh();
   await parameters.refresh();
+  if (!live()) return;
   await contexts.refresh();
+  if (!live()) return;
   await reload();
 }
 
@@ -144,9 +164,7 @@ function onContext(value: string | null): void {
 }
 
 onMounted(() => void refresh());
-filtersStore.$onAction(({ name, after }) => {
-  if (name === 'notifyUpdate') after(() => void refresh());
-});
+onFiltersApplied(() => void refresh());
 
 /** another reference: other levels and shares when its averaging differs */
 function onReference(b: ExploreBenchmark): void {
@@ -154,7 +172,7 @@ function onReference(b: ExploreBenchmark): void {
   void reload();
 }
 
-/** The four requests of the context and pollutant; none when either is missing. */
+/** The three requests of the context and pollutant; none when either is missing. */
 async function reload(): Promise<void> {
   const dimension = contextDimension.value;
   const b = benchmark.value;
@@ -167,9 +185,6 @@ async function reload(): Promise<void> {
     statsRequest.load(base && { ...base, ...scoped, agg: 'stats' }),
     exceedanceRequest.load(base && { ...base, ...scoped, agg: 'exceedance', threshold: b?.value ?? 0 }),
     databaseRequest.load(ready ? { by: ['parameter'], parameters: [slug], grain: b.grain, agg: 'stats' } : null),
-    datasetsRequest.load(
-      ready ? { entity: 'datasets', by: [dimension.key], parameters: [slug], ...scoped } : null,
-    ),
   ]);
 }
 
@@ -181,28 +196,38 @@ function withUnit(value: number): string {
   return unit.value ? `${formatValue(value)} ${unit.value}` : formatValue(value);
 }
 
-/** one row per group with levels, highest median first */
+/**
+ * the groups with levels, and how many known groups fall below the minimum
+ * sample size and are not shown. The unknown group is a row when it has enough
+ * spaces, but no country or type: below the minimum, the note does not count it
+ */
+const groups = computed(() => {
+  const buckets = (statsRequest.result.value?.buckets || []).filter((bucket) => bucket.stats);
+  const shown = buckets.filter((bucket) => bucket.enough);
+  const hidden = buckets.filter((bucket) => !bucket.enough && !isUnknownKey(bucket.key[0]));
+  return { shown, hidden: hidden.length };
+});
+
+/** one row per group shown, highest median first */
 const rows = computed<DistributionRow[]>(() => {
   const dimension = contextDimension.value;
   if (!dimension) return [];
   const shares = new Map(
     (exceedanceRequest.result.value?.buckets || []).map((b) => [b.key[0] ?? null, b.exceedance?.share]),
   );
-  const datasets = new Map((datasetsRequest.result.value?.buckets || []).map((b) => [b.key[0] ?? null, b.n]));
   const periods = t(`explore_figures.distribution.periods.${benchmark.value?.grain ?? 'day'}`);
-  return (statsRequest.result.value?.buckets || [])
+  return groups.value.shown
     .flatMap((bucket, i) => {
       const key = bucket.key[0] ?? null;
       const stats = bucket.stats;
       if (!stats) return [];
       const above = shares.get(key);
-      const count = datasets.get(key);
       return [
         {
           // keys are unique, null aside
           key: key ?? `null-${i}`,
           label: key === null ? t('plots.unknown') : keyLabel(dimension.key, key),
-          sublabel: count === undefined ? '' : t('datasets_with_count', count),
+          sublabel: describeSample(bucket),
           stats,
           share: above === undefined ? null : 1 - above,
           tooltip: [
@@ -220,7 +245,7 @@ const rows = computed<DistributionRow[]>(() => {
 const hasMore = computed(() => rows.value.length > props.limit);
 const visible = computed(() => rows.value.slice(0, props.limit));
 
-/** one scale for the card and the dialog: every group, the reference and the median in view */
+/** one scale for the card and the dialog: every group shown, the reference and the median in view */
 const ticks = computed(() => {
   const values = rows.value.flatMap((row) => [row.stats.p05, row.stats.p95]);
   if (benchmark.value) values.push(benchmark.value.value);
@@ -250,7 +275,7 @@ const medianLine = computed(() =>
     : t('explore_figures.distribution.line_median', { value: withUnit(databaseMedian.value) }),
 );
 
-/** what the lines and boxes stand for, under the figure */
+/** what the lines stand for, under the figure; the note says what the boxes are */
 const legend = computed(() => {
   if (!benchmark.value || !rows.value.length) return '';
   return [
@@ -258,8 +283,60 @@ const legend = computed(() => {
     ...(databaseMedian.value === null
       ? []
       : [t('explore_figures.distribution.legend_median', { value: withUnit(databaseMedian.value) })]),
-    t('explore_figures.distribution.legend_box'),
   ].join(' · ');
+});
+
+/** the boxes draw themselves: the image adds the units, the reference and the median */
+const image = computed<FigureImage>(() => {
+  const median =
+    benchmark.value && rows.value.length && databaseMedian.value !== null
+      ? t('explore_figures.distribution.legend_median', { value: withUnit(databaseMedian.value) })
+      : '';
+  return {
+    pollutants: parameter.value ? [parameter.value] : [],
+    reference: benchmark.value,
+    notes: [median.charAt(0).toUpperCase() + median.slice(1)],
+  };
+});
+
+/** the grain of the levels, the reference's averaging period */
+const grain = computed(() => benchmark.value?.grain ?? 'day');
+
+/** the scale's title, under the ticks */
+const axisName = computed(() => withUnitName(t(`explore_figures.mean_axis.${grain.value}`), unit.value));
+
+/** "building type", "building types": the context's level name for `count`, its label when not translated */
+function levelName(count: number): string {
+  const dimension = contextDimension.value;
+  if (!dimension) return '';
+  const key = `explore_figures.level_names.${dimension.key}`;
+  return i18n.te(key) ? t(key, count) : dimension.label.toLowerCase();
+}
+
+const contextName = computed(() => levelName(1));
+
+/** "Not shown: 5 countries, each with fewer than 3 spaces." */
+const hiddenText = computed(() => {
+  const count = groups.value.hidden;
+  return describeHidden(count, levelName(count), statsRequest.result.value?.meta.min_spaces);
+});
+
+/**
+ * What one row is, then that a gap between the groups has more causes than
+ * the context, then the groups left out (#232)
+ */
+const note = computed(() => {
+  if (!contextName.value || !benchmark.value) return '';
+  return [
+    t('explore_figures.distribution.reading', {
+      level: contextName.value,
+      means: t(`explore_figures.means_of.${grain.value}`),
+    }),
+    t('explore_figures.caveat', { level: contextName.value }),
+    hiddenText.value,
+  ]
+    .filter(Boolean)
+    .join(' ');
 });
 </script>
 

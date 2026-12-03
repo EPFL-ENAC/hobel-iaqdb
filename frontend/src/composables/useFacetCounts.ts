@@ -45,16 +45,5 @@ export function useFacetCounts(draft: FilterDraft, options: FacetOptions) {
     return map;
   });
 
-  /** the share of entities that say: 1 when every one has a value */
-  const filled = computed(() => {
-    let known = 0;
-    let all = 0;
-    for (const [key, n] of counts.value) {
-      all += n;
-      if (key !== null && key !== 'unknown') known += n;
-    }
-    return all ? known / all : null;
-  });
-
-  return { counts, filled, loading: query.loading, error: query.error };
+  return { counts, loading: query.loading, error: query.error };
 }

@@ -13,6 +13,7 @@ from sqlalchemy import (
     MetaData,
     String,
     Table,
+    select,
 )
 
 aggregates_metadata = MetaData()
@@ -38,10 +39,81 @@ def _aggregate(name: str, bucket: str) -> Table:
 
 measurement_hour = _aggregate("measurement_hour", "hour")
 measurement_day = _aggregate("measurement_day", "day")
+# the metric pairs and partners over whole months (relationships.space_grain)
+measurement_month = _aggregate("measurement_month", "month")
+
+# the width of a bin of `measurement_hour_bin`, in the unit of the parameter.
+# The migration that creates the view holds the same widths: a change here
+# needs a migration that creates the view again.
+BIN_WIDTHS = {"co2": 10, "tvoc": 1}
+
+# the hourly means of each series and month, by bin: bin k holds the means in
+# (k * width, (k + 1) * width]
+measurement_hour_bin = Table(
+    "measurement_hour_bin",
+    aggregates_metadata,
+    Column("dataset_id", Integer),
+    Column("study_id", Integer),
+    Column("building_id", Integer),
+    Column("space_id", Integer),
+    Column("instrument_id", Integer),
+    Column("parameter", String),
+    Column("month", TIMESTAMP),
+    Column("bin", Float),
+    # hourly means in the bin, and the readings behind them
+    Column("hours", BigInteger),
+    Column("n", BigInteger),
+    # sums of mean * n, of mean and of mean * mean
+    Column("weighted", Float),
+    Column("total", Float),
+    Column("squares", Float),
+    # the lowest and the highest hourly mean in the bin
+    Column("low", Float),
+    Column("high", Float),
+)
+
+# the views without an index on the id columns (create_group_indexes =
+# false): a filter reaches them as a subquery, because there a literal list of
+# ids only adds planning time (filters.apply_fact_filter)
+WITHOUT_ID_INDEXES = frozenset({"measurement_hour_bin", "measurement_month"})
+
+# the continuous aggregates, in the order of their refresh: a view after the
+# view it reads. `measurement_month` before `measurement_hour_bin`: the bin
+# path reads the sample of each group from `measurement_month`, so during a
+# refresh that view has every series of the bin view (measurements._binned)
+CONTINUOUS_AGGREGATES = (
+    "measurement_hour",
+    "measurement_day",
+    "measurement_month",
+    "measurement_hour_bin",
+)
 
 # grain -> (table, time column name, value column name, count column or None)
 GRAIN_TABLES = {
+    "month": (measurement_month, "month", "mean", "n"),
     "day": (measurement_day, "day", "mean", "n"),
     "hour": (measurement_hour, "hour", "mean", "n"),
     "raw": (measurement, "ts", "value", None),
 }
+
+
+def instrument_links(from_=None, to=None):
+    """The instruments behind the readings: one row per study, dataset,
+    building, space, instrument and parameter of `measurement_day`, within
+    [from_, to) when given. The catalog links an instrument to its study
+    only, so this is the exact link from an instrument to the places and the
+    series it measured."""
+    day = measurement_day
+    links = select(
+        day.c.study_id,
+        day.c.dataset_id,
+        day.c.building_id,
+        day.c.space_id,
+        day.c.instrument_id,
+        day.c.parameter,
+    ).distinct()
+    if from_:
+        links = links.where(day.c.day >= from_)
+    if to:
+        links = links.where(day.c.day < to)
+    return links.subquery("instrument_link")

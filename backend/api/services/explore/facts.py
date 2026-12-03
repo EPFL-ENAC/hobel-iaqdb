@@ -2,12 +2,21 @@
 table a grain reads, the FROM clause around it, the common WHERE clauses and
 the raw-grain cap."""
 
-from api.models.catalog import Building, Dataset, Space, Study
+from api.models.catalog import Building, Dataset, Instrument, Space, Study
 from api.models.explore import ExploreQuery
 from api.models.measurement import DatasetParameter
 from api.services.explore.dimensions import Frame
-from api.services.explore.filters import apply_criteria, apply_fact_filter, criteria_of
-from api.services.explore.tables import GRAIN_TABLES
+from api.services.explore.filters import (
+    apply_criteria,
+    apply_dataset_criteria,
+    apply_fact_filter,
+    criteria_of,
+)
+from api.services.explore.tables import (
+    GRAIN_TABLES,
+    WITHOUT_ID_INDEXES,
+    measurement_hour_bin,
+)
 from fastapi import HTTPException
 from sqlalchemy import func
 from sqlmodel import col, select
@@ -16,9 +25,21 @@ from sqlmodel.ext.asyncio.session import AsyncSession
 # raw readings a single request may scan; above it the client falls back to hour
 RAW_CAP = 20_000_000
 
+# catalog entity -> its model and the fact column that holds its id
+JOINS = {
+    "study": (Study, "study_id"),
+    "building": (Building, "building_id"),
+    "space": (Space, "space_id"),
+    "dataset": (Dataset, "dataset_id"),
+    "instrument": (Instrument, "instrument_id"),
+}
+
 
 class Fact:
     """A grain's table with its time and value columns, possibly aliased."""
+
+    # the entities a row joins: each reading has its own instrument
+    entities = ("study", "building", "space", "dataset", "instrument")
 
     def __init__(self, grain: str, alias: str | None = None):
         table, time, value, n = GRAIN_TABLES[grain]
@@ -29,15 +50,15 @@ class Fact:
         # readings behind a row: 1 at raw, the bucket count otherwise
         self.n = self.table.c[n] if n else None
         self.c = self.table.c
+        # whether a filter goes in as a literal list of ids (filters.py)
+        self.indexed = table.name not in WITHOUT_ID_INDEXES
 
     def frame(self) -> Frame:
         t = self.table
-        available = {
-            "study": (Study, col(Study.id) == t.c.study_id, ()),
-            "building": (Building, col(Building.id) == t.c.building_id, ()),
-            "space": (Space, col(Space.id) == t.c.space_id, ()),
-            "dataset": (Dataset, col(Dataset.id) == t.c.dataset_id, ()),
-        }
+        available = {}
+        for entity in self.entities:
+            model, column = JOINS[entity]
+            available[entity] = (model, col(model.id) == t.c[column], ())
         return Frame("fact", t, available, time=self.time, parameter=t.c.parameter)
 
     def records(self):
@@ -54,7 +75,29 @@ class Fact:
             statement = statement.where(self.time < query.to)
         if self.grain == "raw" and query.qualifier:
             statement = statement.where(self.c.value_qualifier.in_(query.qualifier))
-        return apply_fact_filter(self.table, statement, filter)
+        return apply_fact_filter(self.table, statement, filter, literal=self.indexed)
+
+
+def whole_months(query: ExploreQuery) -> bool:
+    """Whether the period starts and ends on a month: a monthly table then
+    selects the readings of a daily or an hourly one. `to` is exclusive."""
+    return all(day is None or day.day == 1 for day in (query.from_, query.to))
+
+
+class BinFact(Fact):
+    """grain=hour from `measurement_hour_bin` (bins.py): the hourly means by
+    series, month and bin. The time is the month, so a period must start and
+    end on a month."""
+
+    def __init__(self):
+        self.grain = "hour"
+        self.table = measurement_hour_bin
+        self.time = self.table.c.month
+        # the means are in bins: `low`, `high` and the sums replace them
+        self.value = None
+        self.n = self.table.c.n
+        self.c = self.table.c
+        self.indexed = False
 
 
 class SpaceFact(Fact):
@@ -62,6 +105,9 @@ class SpaceFact(Fact):
     readings over the query period, from `measurement_day`. Long-term
     references (annual guidelines) compare with it. The period, the
     parameters and the filter apply inside, so `where` adds nothing."""
+
+    # a space mean pools the instruments of the space: no instrument key
+    entities = ("study", "building", "space", "dataset")
 
     def __init__(self, query: ExploreQuery, filter: dict):
         day = Fact("day")
@@ -105,7 +151,7 @@ async def check_raw_cap(
         statement = statement.where(col(DatasetParameter.parameter).in_(parameters))
     criteria = criteria_of(filter)
     if "dataset" in criteria:
-        statement = apply_criteria(statement, Dataset, criteria["dataset"])
+        statement = apply_dataset_criteria(statement, criteria["dataset"])
     if "study" in criteria:
         statement = statement.join(Study, col(Study.id) == col(Dataset.study_id))
         statement = apply_criteria(statement, Study, criteria["study"])

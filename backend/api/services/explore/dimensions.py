@@ -8,8 +8,9 @@ from dataclasses import dataclass
 from typing import Any, Callable
 
 from api.models.explore import Dimension
+from api.services.explore.seasons import hemisphere_of, season_of, season_year_of
 from fastapi import HTTPException
-from sqlalchemy import case, extract, func
+from sqlalchemy import and_, case, extract, func, or_
 
 # The Köppen-Geiger climate zones of each main group: A tropical, B dry
 # (arid and semiarid), C temperate, D continental, E polar.
@@ -31,6 +32,52 @@ def climate_group_of(climate_zone: Any) -> Any:
     """The group of a zone, from the mapping; null for a zone outside it
     ("NA", at sea)."""
     return case(ZONE_GROUPS, value=climate_zone)
+
+
+@dataclass(frozen=True)
+class Bands:
+    """Ordered bands of a number, each up to and with its bound: bounds
+    (60, 300) make the bands [.., 60], (60, 300] and (300, ..). A band is
+    keyed by the bound below it, "0" for the first, so the keys sort as
+    numbers. A null number is in no band."""
+
+    bounds: tuple[int, ...]
+
+    @property
+    def keys(self) -> list[str]:
+        return ["0", *(str(b) for b in self.bounds)]
+
+    def of(self, value: Any) -> Any:
+        whens = [(value <= bound, key) for bound, key in zip(self.bounds, self.keys)]
+        return case(*whens, (value.isnot(None), self.keys[-1]))
+
+    def clause(self, value: Any, keys: list[str | None]) -> Any:
+        """The rows whose number is in one of the bands; None, with no number."""
+        unknown = [k for k in keys if k is not None and k not in self.keys]
+        if unknown:
+            raise HTTPException(
+                status_code=422,
+                detail=f"unknown bands {unknown}, expected one of {self.keys}",
+            )
+        clauses = []
+        for key in [k for k in keys if k is not None]:
+            i = self.keys.index(key)
+            parts = []
+            if i > 0:
+                parts.append(value > self.bounds[i - 1])
+            if i < len(self.bounds):
+                parts.append(value <= self.bounds[i])
+            clauses.append(and_(*parts))
+        if None in keys:
+            clauses.append(value.is_(None))
+        return or_(*clauses)
+
+
+# Seconds one reading covers: a minute, 5 and 15 minutes, an hour, a day and
+# two weeks. Loggers keep exact steps, so a step on a bound is the usual case.
+TIME_RESOLUTION = Bands((60, 300, 900, 3600, 86400, 1209600))
+# Months of the field campaign: 1, 3, 6, 12 and 24.
+STUDY_DURATION = Bands((1, 3, 6, 12, 24))
 
 
 class Frame:
@@ -93,6 +140,8 @@ class DimensionSpec:
     column: Callable[[Frame], Any]
     # only meaningful at this grain (hour_of_day needs hourly buckets)
     grain: str | None = None
+    # bands: buckets in the order of their keys, as numbers, not by count
+    ordered: bool = False
 
     def describe(self) -> Dimension:
         return Dimension(
@@ -131,6 +180,21 @@ def _band(key, label, entity, attr, step) -> DimensionSpec:
     )
 
 
+def _bands(key, label, entity, attr, bands: Bands, filter_path) -> DimensionSpec:
+    """A number in named bands (see `Bands`): the filter at `filter_path`
+    takes band keys, see filters.DERIVED_FIELDS and FRAME_FIELDS."""
+    return DimensionSpec(
+        key,
+        label,
+        entity,
+        filter_path,
+        None,
+        "category",
+        lambda f: bands.of(getattr(f.use(entity), attr)),
+        ordered=True,
+    )
+
+
 def _time(key, label, trunc, drill_to) -> DimensionSpec:
     return DimensionSpec(
         key,
@@ -148,6 +212,8 @@ DIMENSIONS: dict[str, DimensionSpec] = {
     for d in (
         _category("study", "Study", "study", "identifier", "identifier", "dataset"),
         _category("dataset", "Dataset", "dataset", "id", "$dataset.id", None),
+        # the data hub map shows the buildings a filter keeps, by their id
+        _category("building", "Building", "building", "id", "$building.id", None),
         _category(
             "country", "Country", "building", "country", "$building.country", "city"
         ),
@@ -227,8 +293,48 @@ DIMENSIONS: dict[str, DimensionSpec] = {
             10,
         ),
         _category("space_type", "Space type", "space", "type", "$space.type", None),
+        _bands(
+            "time_resolution",
+            "Time resolution",
+            "parameter",
+            "time_step",
+            TIME_RESOLUTION,
+            "$dataset.time_resolution",
+        ),
+        _bands(
+            "study_duration",
+            "Study duration",
+            "study",
+            "duration",
+            STUDY_DURATION,
+            "study_duration",
+        ),
         _category(
             "occupancy", "Occupancy", "space", "occupancy", "$space.occupancy", None
+        ),
+        _category(
+            "air_filtration",
+            "Air filtration",
+            "space",
+            "air_filtration",
+            "$space.air_filtration",
+            None,
+        ),
+        _category(
+            "instrument_grade",
+            "Instrument grade",
+            "instrument",
+            "equipment_grade_rating",
+            "$instrument.equipment_grade_rating",
+            None,
+        ),
+        _category(
+            "placement",
+            "Sampling location",
+            "instrument",
+            "placement",
+            "$instrument.placement",
+            None,
         ),
         DimensionSpec(
             "parameter",
@@ -250,6 +356,33 @@ DIMENSIONS: dict[str, DimensionSpec] = {
             None,
             "category",
             lambda f: extract("month", f.time_column()),
+        ),
+        DimensionSpec(
+            "hemisphere",
+            "Hemisphere",
+            "building",
+            None,
+            None,
+            "category",
+            lambda f: hemisphere_of(f.use("building")),
+        ),
+        DimensionSpec(
+            "season",
+            "Season",
+            "time",
+            None,
+            None,
+            "category",
+            lambda f: season_of(f.time_column(), f.use("building")),
+        ),
+        DimensionSpec(
+            "season_year",
+            "Season year",
+            "time",
+            None,
+            None,
+            "category",
+            lambda f: season_year_of(f.time_column()),
         ),
         DimensionSpec(
             "hour_of_day",

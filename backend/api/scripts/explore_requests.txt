@@ -1,0 +1,89 @@
+# The requests of the Explore page, read by explore_bench.py, as
+# `figure.round|name|path`. A figure sends its rounds one after the other,
+# because each round needs the answer of the round before. The figures send
+# at the same time. `filter=F` takes the filter of the run, and `R` takes its
+# year range, if it has one. A name that ends in [coverage] goes without a
+# year range or an instrument criterion, and one in [daycount] goes with one.
+# The `boot` lines load once with the page: a filter change does not send them.
+# The other 75 lines are what one click on Apply sends when all four chapters
+# are on the page (frontend code of 2026-12-03).
+boot.1|schema|/stats/schema
+boot.1|store-years|/stats/measurements?agg=coverage&by=parameter
+boot.1|study-names|/catalog/study-summaries?range=[0,999]
+hero.1|hero-datasets-by-study|/stats/metadata?by=study&entity=datasets&filter=F&R
+hero.1|hero-by-country|/stats/metadata?by=country&entity=datasets&filter=F&R
+hero.1|hero-records[coverage]|/stats/measurements?agg=coverage&by=parameter&filter=F&R
+hero.1|hero-records[daycount]|/stats/measurements?agg=count&by=parameter,year&filter=F&R
+bar.1|bar-datasets-by-study|/stats/metadata?by=study&entity=datasets&filter=F&R
+bar.1|bar-records[coverage]|/stats/measurements?agg=coverage&by=parameter&filter=F&R
+bar.1|bar-records[daycount]|/stats/measurements?agg=count&by=parameter&filter=F&R
+metadata.1|by-country|/stats/metadata?by=country&entity=datasets&filter=F&R
+metadata.1|by-building-type|/stats/metadata?by=building_type&entity=datasets&filter=F&R
+metadata.1|by-climate|/stats/metadata?by=climate_group&entity=datasets&filter=F&R
+metadata.1|by-ventilation|/stats/metadata?by=ventilation&entity=datasets&filter=F&R
+metadata.1|by-space-type|/stats/metadata?by=space_type&entity=spaces&filter=F&R
+metadata.1|by-time-resolution|/stats/metadata?by=time_resolution&entity=datasets&filter=F&R
+metadata.1|by-study-duration|/stats/metadata?by=study_duration&entity=studies&filter=F&R
+coverage.1|cov-records|/stats/measurements?agg=coverage&by=parameter&filter=F&R
+coverage.1|cov-spaces-by-param|/stats/metadata?by=parameter&entity=spaces&filter=F&R
+coverage.1|cov-studies-by-param|/stats/metadata?by=parameter&entity=studies&filter=F&R
+coverage.1|cov-datasets-by-study|/stats/metadata?by=study&entity=datasets&filter=F&R
+coverage.1|cov-spaces-by-study|/stats/metadata?by=study&entity=spaces&filter=F&R
+period.1|period|/stats/measurements?agg=count&by=year,dataset&filter=F&from=2000-01-01&grain=day&to=2027-01-01&R
+monthly.1|monthly|/stats/measurements?agg=count&by=month_of_year,parameter&filter=F&grain=day&R
+availability.1|availability|/stats/metadata?agg=availability&entity=buildings&filter=F&R
+distribution.1|dist-records|/stats/measurements?agg=coverage&by=parameter&filter=F&R
+distribution.2|dist-ctx-country|/stats/measurements?agg=coverage&by=country&filter=F&parameters=co2&R
+distribution.2|dist-ctx-city|/stats/measurements?agg=coverage&by=city&filter=F&parameters=co2&R
+distribution.2|dist-ctx-climate-group|/stats/measurements?agg=coverage&by=climate_group&filter=F&parameters=co2&R
+distribution.2|dist-ctx-climate-zone|/stats/measurements?agg=coverage&by=climate_zone&filter=F&parameters=co2&R
+distribution.2|dist-ctx-building-type|/stats/measurements?agg=coverage&by=building_type&filter=F&parameters=co2&R
+distribution.2|dist-ctx-ventilation|/stats/measurements?agg=coverage&by=ventilation&filter=F&parameters=co2&R
+distribution.2|dist-ctx-vent-type|/stats/measurements?agg=coverage&by=ventilation_type&filter=F&parameters=co2&R
+distribution.2|dist-ctx-space-type|/stats/measurements?agg=coverage&by=space_type&filter=F&parameters=co2&R
+distribution.3|dist-stats|/stats/measurements?agg=stats&by=country&filter=F&grain=hour&parameters=co2&R
+distribution.3|dist-exceedance|/stats/measurements?agg=exceedance&by=country&filter=F&grain=hour&parameters=co2&threshold=1200&R
+distribution.3|dist-db-median|/stats/measurements?agg=stats&by=parameter&grain=hour&parameters=co2
+exceedance.1|exc-sample-building-type|/stats/measurements?agg=stats&by=building_type,parameter&filter=F&grain=day&R
+exceedance.1|exc-sample-decade|/stats/measurements?agg=stats&by=construction_decade,parameter&filter=F&grain=day&R
+exceedance.1|exc-sample-vent-type|/stats/measurements?agg=stats&by=ventilation_type,parameter&filter=F&grain=day&R
+exceedance.1|exc-sample-climate|/stats/measurements?agg=stats&by=climate_group,parameter&filter=F&grain=day&R
+exceedance.2|exc-records|/stats/measurements?agg=coverage&by=parameter&filter=F&R
+exceedance.3|exc-overall|/stats/measurements?agg=exceedance&filter=F&grain=hour&parameters=co2&threshold=1200&R
+exceedance.3|exc-by-building-type|/stats/measurements?agg=exceedance&by=building_type&filter=F&grain=hour&parameters=co2&threshold=1200&R
+pattern.1|pattern-sample|/stats/measurements?agg=stats&by=parameter&filter=F&grain=day&R
+pattern.2|pattern-records|/stats/measurements?agg=coverage&by=parameter&filter=F&R
+pattern.3|pattern-years|/stats/measurements?agg=stats&by=year&filter=F&grain=day&parameters=co2&R
+pattern.4|pattern-stats|/stats/measurements?agg=stats&by=month_of_year&filter=F&grain=day&parameters=co2&R
+pattern.4|pattern-exceedance|/stats/measurements?agg=exceedance&by=month_of_year&filter=F&grain=hour&parameters=co2&threshold=1200&R
+pattern.4|pattern-hemispheres|/stats/measurements?agg=count&by=climate_group,hemisphere&filter=F&grain=day&parameters=co2&R
+group-ventilation.1|group-vent-count|/stats/measurements?agg=count&by=ventilation_type,parameter&filter=F&grain=day&R
+group-ventilation.2|group-vent-records|/stats/measurements?agg=coverage&by=parameter&filter=F&R
+group-ventilation.3|group-vent-stats|/stats/measurements?agg=stats&by=ventilation_type&filter=F&grain=hour&parameters=co2&R
+group-climate.1|group-climate-count|/stats/measurements?agg=count&by=climate_group,parameter&filter=F&grain=day&R
+group-climate.2|group-climate-records|/stats/measurements?agg=coverage&by=parameter&filter=F&R
+group-climate.3|group-climate-stats|/stats/measurements?agg=stats&by=climate_group&filter=F&grain=hour&parameters=co2&R
+group-building.1|group-building-count|/stats/measurements?agg=count&by=building_type,parameter&filter=F&grain=day&R
+group-building.2|group-building-records|/stats/measurements?agg=coverage&by=parameter&filter=F&R
+group-building.3|group-building-stats|/stats/measurements?agg=stats&by=building_type&filter=F&grain=hour&parameters=co2&R
+relationship.1|rel-partners-occ-density|/stats/relationships?agg=partners&filter=F&x=space.occupancy_density&R
+relationship.1|rel-partners-occ-number|/stats/relationships?agg=partners&filter=F&x=space.occupancy_number&R
+relationship.1|rel-partners-floor-area|/stats/relationships?agg=partners&filter=F&x=space.floor_area&R
+relationship.1|rel-partners-volume|/stats/relationships?agg=partners&filter=F&x=space.space_volume&R
+relationship.1|rel-partners-airtightness|/stats/relationships?agg=partners&filter=F&x=building.airtightness&R
+relationship.1|rel-partners-constr-year|/stats/relationships?agg=partners&filter=F&x=building.construction_year&R
+relationship.1|rel-partners-altitude|/stats/relationships?agg=partners&filter=F&x=building.altitude&R
+relationship.2|rel-records|/stats/measurements?agg=coverage&by=parameter&filter=F&R
+relationship.3|rel-pairs-occ-density|/stats/relationships?agg=pairs&filter=F&x=space.occupancy_density&y=co2&R
+relationship.3|rel-pairs-occ-number|/stats/relationships?agg=pairs&filter=F&x=space.occupancy_number&y=co2&R
+relationship.3|rel-pairs-floor-area|/stats/relationships?agg=pairs&filter=F&x=space.floor_area&y=co2&R
+relationship.3|rel-pairs-volume|/stats/relationships?agg=pairs&filter=F&x=space.space_volume&y=co2&R
+relationship.3|rel-pairs-airtightness|/stats/relationships?agg=pairs&filter=F&x=building.airtightness&y=co2&R
+relationship.3|rel-pairs-constr-year|/stats/relationships?agg=pairs&filter=F&x=building.construction_year&y=co2&R
+relationship.3|rel-pairs-altitude|/stats/relationships?agg=pairs&filter=F&x=building.altitude&y=co2&R
+correlation.1|corr-records|/stats/measurements?agg=coverage&by=parameter&filter=F&R
+correlation.2|matrix-spearman|/stats/relationships?agg=matrix&filter=F&method=spearman&parameters=air_temperature,co2,no2,pm2_5,relative_humidity&R
+pair.1|pair-records|/stats/measurements?agg=coverage&by=parameter&filter=F&R
+pair.2|pair-partners-co2|/stats/relationships?agg=partners&filter=F&x=co2&R
+pair.3|pair-pairs|/stats/relationships?agg=pairs&filter=F&method=spearman&x=co2&y=pm2_5&R
+pair.3|pair-partners-pm25|/stats/relationships?agg=partners&filter=F&x=pm2_5&R

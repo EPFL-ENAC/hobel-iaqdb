@@ -1,7 +1,7 @@
 ---
 status: accepted
 issue: 129
-last_updated: 2026-11-24
+last_updated: 2026-11-30
 summary: Three query-shaped stats endpoints over raw measurements in a TimescaleDB hypertable (continuous aggregates as a derived cache), one response envelope, and a click model where every drill-down is a filter refinement of the same request. Implemented on branch feat/129; §15 lists where the code refined the design.
 ---
 
@@ -246,7 +246,7 @@ shared.
 | `entity` | `studies\|buildings\|spaces\|datasets` | metadata route only. |
 | `fields` | comma-separated | `agg=availability` only; defaults to all nullable fields of the entity. |
 | `x`, `y` | slug or metric key | relationships `agg=pairs`: `y` is fitted as a function of `x`, so a metric key goes in `x` (`y` is always a slug); `x` alone (a slug) for `agg=partners`. A metric key is a numeric catalog column from a closed list (`space.occupancy_density`, `space.occupancy_number`, `space.floor_area`, `space.space_volume`, `building.airtightness`, `building.construction_year`, `building.altitude`). |
-| `method` | `pearson` (default) or `spearman` | relationships only. |
+| `method` | `pearson` (default) or `spearman` | relationships `agg=pairs` and `agg=matrix` only. On `pairs`, it sets `fit.r` and the r within each study; `slope`, `intercept` and `r2` stay the least-squares fit (#229). |
 
 Canonical form: the frontend sorts list values and serialises the filter with
 sorted keys and no `undefined` entries. The backend re-canonicalises before
@@ -274,6 +274,8 @@ parameter dictionary with benchmarks, and the catalog version.
 | `month` | `date_trunc('month')` | `from`/`to` | `day` |
 | `day` | `date_trunc('day')` | `from`/`to` | — |
 | `month_of_year` | `extract(month)` | — | — |
+| `hemisphere` | the sign of `building.lat`, else `building.country` (#232) | — | — |
+| `season` | `extract(month)` by hemisphere, months 12, 1 and 2 are winter in the north (#232) | — | — |
 | `hour_of_day` | `extract(hour)`, requires `grain=hour` | — | — |
 
 The registry is a Python dict `key → (column expression, filter_path,
@@ -295,7 +297,8 @@ line there and nothing on the frontend.
     "n": 18342,                         // grain-level observations matched
     "n_records": 5320011,               // raw records behind them
     "version": 42,                      // catalog version the result was computed on
-    "available_parameters": null        // filled only when buckets is empty
+    "available_parameters": null,       // filled only when buckets is empty
+    "min_spaces": 3                     // agg=stats and exceedance only: the spaces for `enough` (#232)
   },
   "buckets": [
     { "key": ["CH"], "n": 4021, "n_records": 1200034,
@@ -349,6 +352,8 @@ dimensions require. At `grain=raw` the same SQL runs over the hypertable,
 | `stats` | `stats {…}` | `percentile_cont(array[.05,.25,.5,.75,.95]) within group (order by mean)`, weighted mean, `stddev_samp(mean)`, `min(mean)`, `max(mean)` (the same series as the percentiles, so box plots are consistent) |
 | `exceedance` | `exceedance {threshold, n_above, share}` | `count(*) filter (where mean > :threshold)` |
 
+The `stats` and `exceedance` buckets also give the sample behind each group: `n_datasets`, `n_buildings`, `n_spaces`, and `enough` when `n_spaces` reaches `meta.min_spaces`. The counts come from the same rows as the statistics or the share. This comes from #232 (`232-group-sample-size.md`, `232-exceedance-by-segment.md`). The charts hide the buckets with `enough` false.
+
 `by=parameter&agg=coverage` is also the query behind the dynamic variable
 selector (#108): it lists what exists under the current filter, in one call,
 without a dedicated route.
@@ -363,11 +368,15 @@ instrument_id, ts)` so only co-located, co-timed readings pair).
 - `agg=pairs&x=co2&y=air_temperature[&by=country]`: self-join on
   `(dataset_id, space_id, hour)`. Two statements: (1) per group
   `count, regr_slope, regr_intercept, regr_r2, corr` over **all** matched rows;
-  (2) a deterministic sample of points, `row_number() over (order by
-  dataset_id, space_id, hour) % step = 0` with `step = ceil(n / 2000)` (the
+  (2) a deterministic sample of points per group, `row_number() over
+  (partition by the keys order by dataset_id, space_id, hour) % step = 0`
+  with `step = ceil(n / quota)` and `quota = ceil(2000 / groups)` (the
   aggregates have no `id`), so the trend line is exact and the dots are a
-  stable, cacheable sample. Bucket carries `fit`, `points`, `n` and
-  `sampled` (true only when `step > 1`).
+  stable, cacheable sample. Each group gets its share of the dots, however
+  small (#229, `229-split-relationships.md`). Bucket carries `fit`, `points`,
+  `n` and `sampled` (true only when the group has more rows than its quota).
+  With `method=spearman`, statement (1) reads x and y ranked inside the group,
+  and inside the group and the study, as the Spearman matrix does.
 - a metric `x` with a parameter `y` (chart 13, CO2 × occupancy): `y` is first
   aggregated per `(dataset, space)`, then joined to the space column; one point
   `(metric, mean)` per space, `y` fitted on the metric over all spaces (how the
@@ -379,8 +388,8 @@ instrument_id, ts)` so only co-located, co-timed readings pair).
   `dataset_id, space_id, hour`), then a single `SELECT` computes
   `corr(a, b)` and `count(a) filter (where b is not null)` for every pair.
   Spearman ranks each column, per pair, within the rows where the other
-  parameter is present (`rank() over (partition by b is not null order by
-  a)`, ties get their lowest rank). Cells are buckets keyed `[x, y]` (slugs
+  parameter is present, and per study for the r within each study. Ties get
+  their average rank, `(rank() + cume_dist() * count()) / 2`. Cells are buckets keyed `[x, y]` (slugs
   sorted) with `n` and `fit.r`. Max 10 parameters (45 cells).
 - `agg=partners&x=co2`: which parameters were measured with `x`, for the y
   menu of chart 18. One statement: the distinct `(dataset_id, space_id, hour)`
@@ -392,6 +401,8 @@ instrument_id, ts)` so only co-located, co-timed readings pair).
   scan: grouped by `(dataset_id, space_id, hour)`, the groups with two
   parameters or more unnest their `array_agg(distinct parameter)`; one bucket
   per parameter keyed `[slug]`, `n` the rows it shares. No `x`, no `by`, no `fit`.
+
+The buckets of `pairs` and `matrix` also give the sample behind each r. `n_spaces` and `enough` come from #226 (`226-correlation-minimum-sample.md`). Below the minimum sample size, a bucket has no `fit`. `n_studies` and `within` come from #229 (`229-studies-behind-each-r.md`). `within.studies` lists each study by identifier, with its own `n`, `n_spaces`, `enough` and r. `within.median` is the median of these r.
 
 ## 8. Click model
 
@@ -632,6 +643,12 @@ class Bucket(BaseModel):
     fit: Fit | None = None
     points: list[tuple[float, float]] | None = None
     sampled: bool | None = None
+    n_datasets: int | None = None  # stats, exceedance (#232)
+    n_buildings: int | None = None  # stats, exceedance (#232)
+    n_spaces: int | None = None  # relationships (#226), stats, exceedance (#232)
+    enough: bool | None = None
+    n_studies: int | None = None  # relationships (#229)
+    within: Within | None = None  # {median, studies: [{study, n, n_spaces, enough, r}]}
 
 
 class Meta(BaseModel):
@@ -649,6 +666,7 @@ class Meta(BaseModel):
     n_records: int | None = None
     version: int
     available_parameters: list[str] | None = None
+    min_spaces: int | None = None  # stats, exceedance (#232)
 
 
 class ExploreResult(BaseModel):
@@ -747,7 +765,10 @@ Read with §1–§14; code wins where they still disagree.
 | `dataset_parameter` | also `n_unlinked`, `n_statistical` | those live in `dataset.load_report` |
 | data upload skip | MD5 skips the load too | MD5 skips the upload only, the load always runs (§3) |
 | catalog fan-out | not considered | `coverage`, the raw cap and `metadata` with `parameters` reason at study level; `measurements`, `relationships` and the empty-state suggestion filter the fact rows themselves |
-| pairs sample | `id % step` | `row_number() % step`, `sampled` true only when sampling happened (§7) |
+| pairs sample | `id % step` | `row_number() % step` per group, `sampled` true only when sampling happened (§7, #229) |
+| pairs method | Pearson only | `method` sets `fit.r` and the r within each study (§7, #229) |
+| sample behind an r | `n` only | also `n_spaces`, `enough` (#226), `n_studies` and the r within each study (#229) (§7) |
+| sample behind a group | `n` only | `stats` and `exceedance` buckets also give `n_datasets`, `n_buildings`, `n_spaces`, `enough`, and `meta.min_spaces` the minimum (#232) (§7) |
 | dictionary | #107's CSV | provisional `parameters.csv` in `api/data`, synced at boot and data upload; references loaded into each database from a CSV by `make import-benchmarks` |
 | frequencies routes | deleted | deleted; the five `PlotsDrawer` charts became one `MetadataTreemapChart` over `/stats/metadata` |
 | bulk data upload indexes | drop all three secondary indexes | drop only `(parameter, ts)`; FK columns keep an index (migration `a97d374f471c`) because a re-run recreates studies and each cascaded delete scanned the hypertable (§3) |

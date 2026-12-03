@@ -14,18 +14,19 @@ from api.models.catalog import (
     Study,
     StudyRead,
     StudySummariesResult,
-    StudySummary,
 )
 from api.services.building import BuildingService
 from api.services.catalog_version import CatalogVersionService
 from api.services.dataset import DatasetService
+from api.services.explore.cache import respond
 from api.services.instrument import InstrumentService
 from api.services.publish import refresh_after_delete
 from api.services.space import SpaceService
 from api.services.study import StudyService
-from api.utils.colors import string_to_color
+from api.services.study_readme import study_readme
 from enacit4r_sql.utils.query import paramAsArray, paramAsDict
-from fastapi import APIRouter, BackgroundTasks, Depends, Query
+from fastapi import APIRouter, BackgroundTasks, Depends, Query, Request
+from fastapi.responses import PlainTextResponse
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 router = APIRouter()
@@ -44,50 +45,19 @@ async def _published_data_changed(
 
 @router.get("/study-summaries", response_model=StudySummariesResult)
 async def get_study_summaries(
+    request: Request,
     filter: str = Query(None),
     sort: str = Query(None),
     range: str = Query(None),
     session: AsyncSession = Depends(get_session),
 ) -> StudySummariesResult:
-    """Get all study summaries"""
-    service = StudyService(session)
-    res = await service.find(
-        paramAsDict(filter), paramAsArray(sort), paramAsArray(range)
-    )
-    if res is None:
-        return StudySummariesResult(studies=[])
-    # Make study summary from study
-    summaries = [
-        StudySummary(
-            id=study.id,
-            identifier=study.identifier,
-            name=study.name,
-            description=study.description,
-            countries=list(
-                set(
-                    [
-                        building.country
-                        for building in study.buildings
-                        if building.country
-                    ]
-                )
-            ),
-            cities=list(
-                set(
-                    [
-                        f"{building.city}, {building.country}"
-                        for building in study.buildings
-                        if building.city and building.country
-                    ]
-                )
-            ),
-            color=string_to_color(study.identifier),
-        )
-        for study in res.data
-    ]
-    return StudySummariesResult(
-        data=summaries, total=res.total, skip=res.skip, limit=res.limit
-    )
+    """Get the summaries of the studies: their places, years and counts.
+    Every change of a published study bumps the catalog version: the
+    summaries are cached under it, as the explore responses are."""
+    version = await CatalogVersionService(session).get()
+    params = {"filter": filter, "sort": sort, "range": range}
+    params = {name: value for name, value in params.items() if value is not None}
+    return await respond(request, session, "study-summaries", params, version)
 
 
 @router.get("/studies", response_model=StudiesResult)
@@ -118,6 +88,21 @@ async def get_study(
     else:
         res = await service.get_by_identifier(id)
     return res
+
+
+@router.get("/study/{id}/readme", response_class=PlainTextResponse)
+async def get_study_readme(
+    session: AsyncSession = Depends(get_session),
+    *,
+    id: str,
+) -> PlainTextResponse:
+    """The README of a study's files, in Markdown, built from the catalog"""
+    service = StudyService(session)
+    if id.isdigit():
+        study = await service.get(int(id))
+    else:
+        study = await service.get_by_identifier(id)
+    return PlainTextResponse(study_readme(study), media_type="text/markdown")
 
 
 @router.delete("/study/{id}")

@@ -1,34 +1,56 @@
 <template>
   <article class="chart-card" :class="{ 'chart-card--split': $slots.panel }">
+    <!-- the first line, across the whole card, ends with the download: at the card's top right -->
+    <div class="chart-card__top">
+      <div class="chart-card__eyebrow">{{ eyebrow }}</div>
+      <ImageMenu
+        :eyebrow="eyebrow"
+        :title="title"
+        :note="note"
+        :parts="parts"
+        :image="image"
+        :data-export="dataExport"
+      />
+    </div>
     <div class="chart-card__lead">
       <header class="chart-card__header">
-        <div class="chart-card__heading">
-          <div class="chart-card__eyebrow">{{ eyebrow }}</div>
-          <h3 class="chart-card__title">{{ title }}</h3>
-        </div>
-        <!-- menus that change what the figure shows, e.g. its context -->
-        <div v-if="$slots.actions" class="chart-card__actions">
-          <slot name="actions" />
-        </div>
+        <h3 class="chart-card__title">{{ title }}</h3>
+        <p v-if="note && !noteTip" class="chart-card__note">{{ note }}</p>
       </header>
-      <!-- what the figure plots, said as a sentence of menus under the title -->
+      <!-- the menus that pick what the figure plots, e.g. its pollutant: under the text, on every card -->
       <div v-if="$slots.controls" class="chart-card__controls">
         <slot name="controls" />
+        <!-- the note as a tooltip at the end of the controls: the heading keeps one height -->
+        <span v-if="noteTip && note" class="chart-card__tip" role="button" tabindex="0" :aria-label="note">
+          <q-icon name="info_outline" size="18px" />
+          <q-tooltip max-width="320px" anchor="top middle" self="bottom middle" :offset="[0, 6]">{{ note }}</q-tooltip>
+        </span>
       </div>
       <template v-if="$slots.panel">
         <div class="chart-card__panel">
           <slot name="panel" />
         </div>
-        <div v-if="$slots.footer" class="figure-footer" :class="{ 'figure-footer--blank': footerBlank }">
-          <slot name="footer" />
+        <div v-if="$slots.footer || timeNote" class="figure-footer" :class="{ 'figure-footer--blank': footerBlank }">
+          <div class="chart-card__footer">
+            <slot name="footer" />
+          </div>
+          <TimeNoteLink v-if="timeNote" />
         </div>
       </template>
     </div>
     <div class="chart-card__body">
       <slot />
     </div>
-    <div v-if="!$slots.panel && $slots.footer" class="figure-footer" :class="{ 'figure-footer--blank': footerBlank }">
-      <slot name="footer" />
+    <!-- the card's own links and hints, then the link to the note on time steps -->
+    <div
+      v-if="!$slots.panel && ($slots.footer || timeNote)"
+      class="figure-footer"
+      :class="{ 'figure-footer--blank': footerBlank }"
+    >
+      <div class="chart-card__footer">
+        <slot name="footer" />
+      </div>
+      <TimeNoteLink v-if="timeNote" />
     </div>
   </article>
 </template>
@@ -37,18 +59,60 @@
 /**
  * A figure of an explore chapter: what it counts, the question it answers,
  * the chart, then its footer. With a `panel`, the heading, the panel and the
- * footer stand left of the chart on wide screens.
+ * footer stand left of the chart on wide screens. Its menu downloads the
+ * figure as an image, drawn by the parts it holds and by `image`.
  */
+import ImageMenu from '@/components/explore/ImageMenu.vue';
+import TimeNoteLink from '@/components/explore/TimeNoteLink.vue';
+import {
+  DATA_EXPORT,
+  IMAGE_PARTS,
+  type DataExport,
+  type Draw,
+  type FigureImage,
+} from '@/components/explore/figureImage';
+
 interface Props {
   /** what is counted, e.g. "Datasets by country" */
   eyebrow: string;
   /** the question the figure answers */
   title: string;
+  /** how to read the figure: what one point, bar or row is */
+  note?: string;
   /** the footer has nothing to show this time: it keeps its place, without its rule */
   footerBlank?: boolean;
+  /** what the figure adds to its image, e.g. its ECharts chart or its legend */
+  image?: FigureImage;
+  /** the figure shows readings: its footer links to the note on how their time steps are combined */
+  timeNote?: boolean;
+  /**
+   * the note goes in a tooltip at the end of the controls, not under the title:
+   * cards side by side then start their charts level. The image keeps the note.
+   */
+  noteTip?: boolean;
 }
 
-withDefaults(defineProps<Props>(), { footerBlank: false });
+withDefaults(defineProps<Props>(), {
+  note: '',
+  footerBlank: false,
+  image: () => ({}),
+  timeNote: false,
+  noteTip: false,
+});
+/** the drawings of the parts the card holds, in the order they set up */
+const parts: Draw[] = [];
+provide(IMAGE_PARTS, {
+  add(draw) {
+    parts.push(draw);
+    return () => parts.splice(parts.indexOf(draw), 1);
+  },
+});
+
+/** the download of the underlying data a part of the card attaches to the menu, if any */
+const dataExport = ref<DataExport | null>(null);
+provide(DATA_EXPORT, (action) => {
+  dataExport.value = action;
+});
 </script>
 
 <style scoped lang="scss">
@@ -67,14 +131,7 @@ withDefaults(defineProps<Props>(), { footerBlank: false });
   }
 }
 
-// the heading on the left, the menus on the right; on narrow cards the
-// menus wrap under the title
 .chart-card__header {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 16px 32px;
   margin-bottom: 40px;
 }
 
@@ -86,18 +143,6 @@ withDefaults(defineProps<Props>(), { footerBlank: false });
   margin: -16px 0 32px;
   font-size: 0.9375rem;
   color: $grey-7;
-}
-
-.chart-card__actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 16px;
-
-  // under the title on a phone: the menus take the card's width
-  @media (max-width: $breakpoint-xs-max) {
-    width: 100%;
-  }
 }
 
 .chart-card__lead {
@@ -130,6 +175,10 @@ withDefaults(defineProps<Props>(), { footerBlank: false });
     grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
     column-gap: 48px;
 
+    .chart-card__top {
+      grid-column: 1 / -1;
+    }
+
     .chart-card__panel {
       flex: 1;
     }
@@ -141,12 +190,26 @@ withDefaults(defineProps<Props>(), { footerBlank: false });
   }
 }
 
+.chart-card__top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 12px;
+
+  // the line stays as tall as the eyebrow
+  .image-menu {
+    margin-top: -6px;
+    margin-bottom: -6px;
+  }
+}
+
 .chart-card__eyebrow {
+  min-width: 0;
   font-size: 0.8125rem;
   letter-spacing: 0.02em;
   text-transform: uppercase;
   color: $grey-10;
-  margin-bottom: 12px;
 }
 
 .chart-card__title {
@@ -155,5 +218,45 @@ withDefaults(defineProps<Props>(), { footerBlank: false });
   line-height: 1.3;
   color: $grey-10;
   margin: 0;
+}
+
+// under the title, as a chart's subtitle: a screenshot that keeps the title keeps it
+.chart-card__note {
+  max-width: 60ch;
+  margin: 8px 0 0;
+  font-size: 0.875rem;
+  line-height: 1.45;
+  color: $grey-8;
+}
+
+// beside the controls, as the glossary tips: a hover or a focus shows the note
+.chart-card__tip {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  margin-left: -4px;
+  color: $grey-8;
+  cursor: help;
+
+  &:hover,
+  &:focus-visible {
+    color: $grey-10;
+  }
+}
+
+// on a phone the menu takes the whole line: the tip stays beside it
+@media (max-width: $breakpoint-xs-max) {
+  .chart-card__controls:has(.chart-card__tip) {
+    flex-wrap: nowrap;
+  }
+}
+
+// the card's own footer items: one of them can push itself right with an auto margin
+.chart-card__footer {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 24px;
+  min-width: 0;
 }
 </style>

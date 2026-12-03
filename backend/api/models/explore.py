@@ -5,7 +5,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-Entity = Literal["studies", "buildings", "spaces", "datasets"]
+Entity = Literal["studies", "buildings", "spaces", "datasets", "instruments"]
 # space: one long-term mean per (dataset, space) over the query period
 Grain = Literal["day", "hour", "raw", "space"]
 Source = Literal["metadata", "measurements", "relationships"]
@@ -32,7 +32,9 @@ def _split(value: str | list[str]) -> list[str]:
 class Dimension(BaseModel):
     key: str
     label: str
-    entity: Literal["study", "building", "space", "dataset", "parameter", "time"]
+    entity: Literal[
+        "study", "building", "space", "dataset", "instrument", "parameter", "time"
+    ]
     filter_path: str | None
     drill_to: str | None
     kind: Literal["category", "time"]
@@ -150,6 +152,28 @@ class Fit(BaseModel):
     r: float | None
 
 
+class StudyFit(BaseModel):
+    """One study behind a relationship bucket (#229), its pairs alone."""
+
+    # the identifier, as the `study` dimension keys a study
+    study: str
+    n: int
+    n_spaces: int
+    # whether the study reaches the minimum sample size by itself
+    enough: bool
+    # only if enough, and if neither variable is constant in the study
+    r: float | None = None
+
+
+class Within(BaseModel):
+    """The studies behind a relationship bucket (#229): the ones with an r
+    first, by r ascending, then the others by n descending; and the median
+    of their r, with no median without one."""
+
+    median: float | None = None
+    studies: list[StudyFit]
+
+
 class Bucket(BaseModel):
     key: list[str | None]
     n: int
@@ -161,10 +185,19 @@ class Bucket(BaseModel):
     fit: Fit | None = None
     points: list[tuple[float, float]] | None = None
     sampled: bool | None = None
+    # stats and exceedance (#232): the datasets and buildings behind n
+    n_datasets: int | None = None
+    n_buildings: int | None = None
     # relationships: the spaces behind n, and whether n and n_spaces reach the
-    # minimum sample size for a correlation; below it there is no r and no fit
+    # minimum sample size for a correlation; below it there is no r and no fit.
+    # stats and exceedance (#232): the spaces behind n, and whether they reach
+    # the minimum for a group; below it the bucket keeps its numbers
     n_spaces: int | None = None
     enough: bool | None = None
+    # relationships (#229): the studies behind n, and the r within each study,
+    # as a pooled r can come from the differences between studies
+    n_studies: int | None = None
+    within: Within | None = None
 
 
 class Meta(BaseModel):
@@ -182,6 +215,8 @@ class Meta(BaseModel):
     n_records: int | None = None
     version: int
     available_parameters: list[str] | None = None
+    # stats and exceedance (#232): the spaces a bucket needs for `enough`
+    min_spaces: int | None = None
 
 
 class ExploreResult(BaseModel):

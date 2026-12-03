@@ -3,22 +3,81 @@
     <div class="explore-container">
       <h2 :id="headingId" class="explore-chapter__title">{{ title }}</h2>
       <p v-if="lead" class="explore-chapter__lead">{{ lead }}</p>
-      <div class="explore-chapter__figures">
-        <slot />
+      <div ref="figures" class="explore-chapter__figures" :class="{ 'explore-chapter__figures--waiting': !shown }">
+        <slot v-if="shown" />
       </div>
     </div>
   </section>
 </template>
 
 <script setup lang="ts">
-/** A chapter of the explore page: a heading, its lead, then its rows of figures. */
+/**
+ * A chapter of the explore page: a heading, its lead, then its rows of figures.
+ * The figures mount when the chapter comes within one screen of the viewport, so
+ * the charts further down do not load with the first ones and do not slow them
+ * (docs/199-explore-load-performance.md). Until then the chapter holds one screen
+ * of height, which keeps the next chapters out of range.
+ *
+ * The observer stays on after that: `visible` tells the figures whether the
+ * chapter is still within one screen of the viewport. A figure out of view
+ * defers its reload after a filter change until the chapter comes back
+ * (docs/199-explore-filter-change-latency.md).
+ */
+import { CHAPTER_VISIBLE } from '@/composables/useFilterUpdates';
+
 interface Props {
   title: string;
   lead?: string;
+  /**
+   * false: the chapter does not watch the scroll yet, because the figures above
+   * it are not laid out and its position is not final
+   */
+  ready?: boolean;
 }
 
-withDefaults(defineProps<Props>(), { lead: '' });
+const props = withDefaults(defineProps<Props>(), { lead: '', ready: true });
 const headingId = useId();
+
+const figures = useTemplateRef<HTMLElement>('figures');
+const shown = ref(false);
+/** within one screen of the viewport now; `shown` stays true once it was */
+const visible = ref(false);
+provide(CHAPTER_VISIBLE, readonly(visible));
+let observer: IntersectionObserver | undefined;
+
+function watchScroll() {
+  const box = figures.value;
+  if (observer || !box) return;
+  if (typeof IntersectionObserver === 'undefined') {
+    shown.value = true;
+    visible.value = true;
+    return;
+  }
+  // the first callback comes after the next layout: it sees the figures that
+  // the page mounted above in the same update
+  observer = new IntersectionObserver(
+    (entries) => {
+      const entry = entries[entries.length - 1];
+      if (!entry) return;
+      visible.value = entry.isIntersecting;
+      if (entry.isIntersecting) shown.value = true;
+    },
+    { rootMargin: '100% 0px' },
+  );
+  observer.observe(box);
+}
+
+onMounted(() => {
+  if (props.ready) watchScroll();
+});
+watch(
+  () => props.ready,
+  (ready) => {
+    if (ready) watchScroll();
+  },
+  { flush: 'post' },
+);
+onBeforeUnmount(() => observer?.disconnect());
 </script>
 
 <style scoped lang="scss">
@@ -59,5 +118,9 @@ const headingId = useId();
   @media (max-width: $breakpoint-sm-max) {
     gap: 24px;
   }
+}
+
+.explore-chapter__figures--waiting {
+  min-height: 100vh;
 }
 </style>

@@ -44,6 +44,16 @@ import-benchmarks:
 import-benchmarks-check:
 	uv run dotenv -f "$(env_path)" run python -m api.scripts.import_benchmarks --check "$(csv)"
 
+# `make fill-time-steps` fills dataset_parameter.time_step for the data loaded before migration 5c1e7a9b3f20,
+# one dataset per transaction (run it again to continue); add ALLOW_PROD=1 when S3_PATH_PREFIX is production
+fill-time-steps:
+	uv run dotenv -f "$(env_path)" run python -m api.scripts.fill_time_steps $(if $(ALLOW_PROD),--allow-prod)
+
+# `make explore-bench` times the requests of the default Explore page against a running backend
+# (docs/199-explore-load-performance.md); args="--cold" misses every cache, args="--mode seq" runs them one by one
+explore-bench:
+	uv run python -m api.scripts.explore_bench $(args)
+
 # `make data-upload` uploads all of UPLOAD_DATA, `make data-upload <identifier>...` only those studies,
 # `make data-upload 27 87` positions 27 to 87 (as printed in [n/total]), `make data-upload 27` 27 to the end;
 # add ALLOW_PROD=1 to upload when S3_PATH_PREFIX is production

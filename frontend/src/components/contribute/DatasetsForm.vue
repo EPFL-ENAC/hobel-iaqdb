@@ -4,7 +4,9 @@
       No datasets defined yet.
       <div class="q-mt-md">
         <q-btn
-          color="secondary"
+          outline
+          no-caps
+          color="grey-8"
           icon="add"
           label="Add dataset"
           :disable="uploading"
@@ -35,7 +37,9 @@
           <q-btn
             @click="onShowDataFile"
             :disable="uploading"
-            color="secondary"
+            outline
+          no-caps
+          color="grey-8"
             label="Add dataset"
             icon="add"
             size="sm"

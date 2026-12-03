@@ -29,7 +29,10 @@
       :title="entry.title"
       @click="entry.row?.clickable && emit('select', entry.row)"
     >
-      <span class="ranked-table__label" role="rowheader" :title="entry.label">{{ entry.label }}</span>
+      <span class="ranked-table__label row items-center justify-end no-wrap q-gutter-x-xs" role="rowheader" :title="entry.label">
+        <span class="ellipsis">{{ entry.label }}</span>
+        <GlossaryTip v-if="!entry.summary && entry.row" :term="entry.key" :fallback="entry.label" />
+      </span>
       <span class="ranked-table__track" role="cell">
         <span class="ranked-table__bar" :class="entry.barClass" :style="entry.barStyle" />
       </span>
@@ -66,7 +69,10 @@
       @click="entry.row?.clickable && emit('select', entry.row)"
     >
       <span class="ranked-stack__line">
-        <span class="ranked-table__label ranked-stack__label" role="rowheader">{{ entry.label }}</span>
+        <span class="ranked-table__label ranked-stack__label row items-center no-wrap q-gutter-x-xs" role="rowheader">
+          <span class="ellipsis">{{ entry.label }}</span>
+          <GlossaryTip v-if="!entry.summary && entry.row" :term="entry.key" :fallback="entry.label" />
+        </span>
         <span class="ranked-stack__values">
           <span class="ranked-table__value" role="cell">{{ entry.value }}</span>
           <span v-for="(cell, i) in entry.cells" :key="i" class="ranked-table__value" role="cell">{{ cell }}</span>
@@ -89,6 +95,9 @@
  * then optionally one hatched row standing for the rows left out.
  */
 import type { RankedColumn, RankedRow, RankedSummary } from '@/components/explore/ranked';
+import { drawRanked } from '@/components/explore/figureDrawings';
+import { ACCENT, MUTED_FILL, useImagePart } from '@/components/explore/figureImage';
+import GlossaryTip from '@/components/GlossaryTip.vue';
 
 interface Props {
   /** in the order shown */
@@ -155,6 +164,10 @@ interface Entry {
   cells: string[];
   barStyle: Record<string, string>;
   barClass: Record<string, boolean>;
+  /** the bar's length, 0..1 of the longest */
+  share: number;
+  /** the bar in the figure's image: a colour, a hatch, or `none` */
+  fill: string;
   title: string | undefined;
   summary: boolean;
   /** absent on the hatched line */
@@ -162,7 +175,8 @@ interface Entry {
 }
 
 function barStyle(value: number, color: string | undefined): Record<string, string> {
-  return color ? { width: widthOf(value), background: color } : { width: widthOf(value) };
+  const width = `${shareOf(value) * 100}%`;
+  return color ? { width, background: color } : { width };
 }
 
 const entries = computed<Entry[]>(() => {
@@ -177,6 +191,8 @@ const entries = computed<Entry[]>(() => {
       cells: props.columns.map((column) => (props.rows.length ? column.format(props.rows) : '')),
       barStyle: barStyle(summary.value ?? 0, summary.color),
       barClass: { 'ranked-table__bar--blank': summary.value === null },
+      share: shareOf(summary.value ?? 0),
+      fill: summary.value === null ? 'none' : (summary.color ?? ACCENT),
       title: summary.title,
       summary: true,
       row: undefined,
@@ -189,11 +205,16 @@ const entries = computed<Entry[]>(() => {
       cells: props.columns.map((column) => column.format([row])),
       barStyle: barStyle(row.value, row.color),
       barClass: { 'ranked-table__bar--muted': !row.color && !isHighlighted(row) },
+      share: shareOf(row.value),
+      fill: row.color ?? (isHighlighted(row) ? ACCENT : MUTED_FILL),
       title: row.title,
       summary: false,
       row,
     });
   const other = props.other;
+  // grey when the rows it stands for have colours of their own, or are all
+  // left out of the highlight
+  const otherMuted = !!other && (other.rows.some((row) => row.color) || !other.rows.some(isHighlighted));
   if (other)
     lines.push({
       key: ' other',
@@ -201,12 +222,9 @@ const entries = computed<Entry[]>(() => {
       value: display(other.value),
       cells: props.columns.map((column) => column.format(other.rows)),
       barStyle: barStyle(other.value, undefined),
-      barClass: {
-        'ranked-table__bar--other': true,
-        // grey when the rows it stands for have colours of their own, or
-        // are all left out of the highlight
-        'ranked-table__bar--other-muted': other.rows.some((row) => row.color) || !other.rows.some(isHighlighted),
-      },
+      barClass: { 'ranked-table__bar--other': true, 'ranked-table__bar--other-muted': otherMuted },
+      share: shareOf(other.value),
+      fill: otherMuted ? 'url(#hatch-muted)' : 'url(#hatch)',
       title: t('ranked_bars.other_hint', other.rows.length),
       summary: false,
       row: undefined,
@@ -221,13 +239,36 @@ function display(value: number): string {
   return props.formatValue ? props.formatValue(value) : value.toLocaleString();
 }
 
-function widthOf(value: number): string {
-  return max.value > 0 ? `${(value / max.value) * 100}%` : '0';
+function shareOf(value: number): number {
+  return max.value > 0 ? value / max.value : 0;
 }
 
 function isHighlighted(row: RankedRow<T>): boolean {
   return !highlightedKeys.value || highlightedKeys.value.has(row.key);
 }
+
+// the image draws the inline layout, whatever the card's: it has the room
+useImagePart((width) =>
+  drawRanked(
+    {
+      labelHeader: props.labelHeader,
+      barHeader: props.barHeader,
+      valueHeader: props.valueHeader,
+      columnHeaders: props.columns.map((column) => column.header),
+      // a percentage, as the grid takes it
+      labelShare: props.labelWidth.endsWith('%') ? parseFloat(props.labelWidth) / 100 : 0.3,
+      lines: entries.value.map((entry) => ({
+        label: entry.label,
+        value: entry.value,
+        cells: entry.cells,
+        share: entry.share,
+        fill: entry.fill,
+        summary: entry.summary,
+      })),
+    },
+    width,
+  ),
+);
 </script>
 
 <style scoped lang="scss">
@@ -294,12 +335,19 @@ function isHighlighted(row: RankedRow<T>): boolean {
   }
 }
 
+// as tall as with a search field (28px) in the label header, as the pollutants
+// have: tables side by side start their rows level
+.ranked-table__row.ranked-table__head {
+  min-height: calc(28px + 6px + 8px);
+}
+
 .ranked-table__head .ranked-table__label {
   // the drill path's focus rings and tooltips are not clipped
   overflow: visible;
 }
 
 .ranked-table__label {
+  min-width: 0;
   text-align: right;
   white-space: nowrap;
   overflow: hidden;

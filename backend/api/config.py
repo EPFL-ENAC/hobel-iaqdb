@@ -49,6 +49,12 @@ class Config(BaseSettings):
     DOWNLOAD_MAX_CONCURRENT: int = 2
     DOWNLOAD_TMP_DIR: str | None = None  # system temp dir when unset
 
+    # Explore cache: after a data change or a deploy, one process computes
+    # the stale responses again, most read first (docs/199-explore-load-performance.md)
+    EXPLORE_WARMUP: bool = True
+    # seconds of computing per warm-up run
+    EXPLORE_WARMUP_BUDGET: int = 900
+
     # SMTP relay; when SMTP_HOST is empty, emails are logged instead of sent
     SMTP_HOST: str = "mail.epfl.ch"
     SMTP_PORT: int = 25

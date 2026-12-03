@@ -1,44 +1,35 @@
 <template>
-  <q-page class="q-mb-lg">
-    <div class="q-pt-md q-pb-md bg-accent text-white">
-      <div class="row">
-        <div class="col"></div>
-        <div class="col-8">
-          <span class="text-h4 text-weight-light">{{
-            t('contribute_title')
-          }}</span>
-        </div>
-        <div class="col"></div>
-      </div>
-    </div>
-    <q-separator />
-    <div class="row q-mt-lg">
+  <q-page class="contribute-page">
+    <div class="row">
       <div class="col"></div>
-      <div class="col-8">
+      <div class="col-12 col-md-8 contribute-page__column">
+        <h1 class="contribute-page__title">{{ t('contribute_title') }}</h1>
         <div v-if="showIntro">
           <q-card flat>
             <q-card-section class="q-pa-none">
-              <q-markdown no-heading-anchor-links :src="ContributeMd" />
+              <q-markdown no-heading-anchor-links :src="ContributeMd" class="page-prose" />
             </q-card-section>
           </q-card>
-          <q-btn
-            color="primary"
-            :label="t('start')"
-            @click="onStart"
-            class="q-mt-lg"
-          />
-          <q-btn
-            color="secondary"
-            :flat="!contrib.inProgress"
-            :label="t('resume')"
-            :disable="!contrib.inProgress"
-            @click="onResume"
-            class="q-mt-lg on-right"
-          />
+          <div class="contribute-page__actions">
+            <q-btn
+              unelevated
+              no-caps
+              color="primary"
+              :label="t('start')"
+              @click="onStart"
+            />
+            <q-btn
+              outline
+              no-caps
+              color="grey-8"
+              :label="t('resume')"
+              :disable="!contrib.inProgress"
+              @click="onResume"
+            />
+          </div>
         </div>
         <div v-else>
           <study-stepper
-            class="q-mt-md"
             @pause="showIntro = true"
             @submit="onSubmit"
           />
@@ -85,3 +76,43 @@ function onUploaded() {
   showIntro.value = true;
 }
 </script>
+
+<style scoped lang="scss">
+.contribute-page {
+  padding-bottom: 64px;
+}
+
+// on a phone or a tablet the column takes the full width, with the gutter of the other pages
+.contribute-page__column {
+  @media (max-width: $breakpoint-sm-max) {
+    padding: 0 24px;
+  }
+
+  @media (max-width: $breakpoint-xs-max) {
+    padding: 0 16px;
+  }
+}
+
+// the study page's title: no band, dark grey on white, the text close below
+.contribute-page__title {
+  max-width: 40ch;
+  margin: 0;
+  padding: 48px 0 32px;
+  font-size: clamp(1.75rem, 1.2rem + 1.4vw, 2.5rem);
+  font-weight: 400;
+  line-height: 1.2;
+  letter-spacing: -0.01em;
+  color: $grey-10;
+
+  @media (max-width: $breakpoint-xs-max) {
+    padding: 32px 0 24px;
+  }
+}
+
+.contribute-page__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 40px;
+}
+</style>

@@ -2,6 +2,7 @@ import json
 import logging
 import os
 import tempfile
+from collections import defaultdict
 
 from api.db import AsyncSession
 from api.models.catalog import (
@@ -16,15 +17,18 @@ from api.models.catalog import (
     StudiesResult,
     Study,
     StudyDraft,
+    StudySummariesResult,
+    StudySummary,
     Variable,
 )
 from api.services.s3 import copy_objects, delete_objects, s3_client
 from api.services.study_file import StudyFileService
 from enacit4r_sql.utils.query import QueryBuilder
 from fastapi import HTTPException
+from sqlalchemy import func
 from sqlalchemy.orm import selectinload
 from sqlalchemy.sql import text
-from sqlmodel import select
+from sqlmodel import col, select
 
 
 class StudyQueryBuilder(QueryBuilder):
@@ -36,12 +40,6 @@ class StudyQueryBuilder(QueryBuilder):
     def build_query_with_joins(self, total_count, filter):
         start, end, query = self.build_query(total_count)
         query = self._apply_joins(query, filter)
-        query = query.options(
-            selectinload(Study.contributors),
-            selectinload(Study.buildings),
-            selectinload(Study.instruments),
-            selectinload(Study.datasets),
-        )
         return start, end, query
 
     def _apply_joins(self, query, filter):
@@ -134,8 +132,9 @@ class StudyService:
 
         return study
 
-    async def find(self, filter: dict, sort: list, range: list) -> StudiesResult:
-        """Get all studies matching filter and range"""
+    async def _page(self, filter: dict, sort: list, range: list, *options):
+        """Count the studies matching filter, then get the page that range asks for,
+        loading the relations that options name"""
         builder = StudyQueryBuilder(
             Study, filter, sort, range, {"$building": Building, "$space": Space}
         )
@@ -148,17 +147,81 @@ class StudyService:
         # Main query
         start, end, query = builder.build_query_with_joins(total_count, filter)
         if total_count == 0:
-            return StudiesResult(
-                total=total_count, skip=start, limit=end - start + 1, data=[]
-            )
+            return total_count, start, end - start + 1, []
 
         # Execute query
-        results = await self.session.exec(query)
-        studies = results.all()
+        results = await self.session.exec(query.options(*options))
+        return total_count, start, end - start + 1, results.all()
 
-        return StudiesResult(
-            total=total_count, skip=start, limit=end - start + 1, data=studies
+    async def find(self, filter: dict, sort: list, range: list) -> StudiesResult:
+        """Get all studies matching filter and range"""
+        total, skip, limit, studies = await self._page(
+            filter,
+            sort,
+            range,
+            selectinload(Study.contributors),
+            selectinload(Study.buildings),
+            selectinload(Study.instruments),
+            selectinload(Study.datasets),
         )
+        return StudiesResult(total=total, skip=skip, limit=limit, data=studies)
+
+    async def find_summaries(
+        self, filter: dict, sort: list, range: list
+    ) -> StudySummariesResult:
+        """Get the summaries of the studies matching filter and range. The places
+        and the counts come from grouped queries on the page's studies: no building
+        or dataset row is loaded, the data hub lists all the studies at once"""
+        total, skip, limit, studies = await self._page(filter, sort, range)
+        ids = [study.id for study in studies]
+
+        buildings_counts = dict(
+            (
+                await self.session.exec(
+                    select(Building.study_id, func.count())
+                    .where(col(Building.study_id).in_(ids))
+                    .group_by(Building.study_id)
+                )
+            ).all()
+        )
+        datasets_counts = dict(
+            (
+                await self.session.exec(
+                    select(Dataset.study_id, func.count())
+                    .where(col(Dataset.study_id).in_(ids))
+                    .group_by(Dataset.study_id)
+                )
+            ).all()
+        )
+        # a building without a country names no place, nor its city
+        places = await self.session.exec(
+            select(Building.study_id, Building.country, Building.city)
+            .where(col(Building.study_id).in_(ids), col(Building.country).is_not(None))
+            .distinct()
+        )
+        countries: dict[int, set[str]] = defaultdict(set)
+        cities: dict[int, set[str]] = defaultdict(set)
+        for study_id, country, city in places.all():
+            countries[study_id].add(country)
+            if city:
+                cities[study_id].add(f"{city}, {country}")
+
+        summaries = [
+            StudySummary(
+                id=study.id,
+                identifier=study.identifier,
+                name=study.name,
+                description=study.description,
+                countries=sorted(countries[study.id]),
+                cities=sorted(cities[study.id]),
+                start_year=study.start_year,
+                end_year=study.end_year,
+                buildings_count=buildings_counts.get(study.id, 0),
+                datasets_count=datasets_counts.get(study.id, 0),
+            )
+            for study in studies
+        ]
+        return StudySummariesResult(total=total, skip=skip, limit=limit, data=summaries)
 
     async def save(self, study_draft: StudyDraft) -> Study:
         """Save the study draft in the database, replacing the existing study

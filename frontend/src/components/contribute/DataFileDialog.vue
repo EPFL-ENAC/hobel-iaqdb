@@ -2,7 +2,7 @@
   <q-dialog :maximized="$q.screen.lt.sm" v-model="showDialog" @hide="onHide">
     <q-card :style="$q.screen.lt.sm ? '' : 'width: 1000px; max-width: 90vw'">
       <q-card-actions v-if="$q.screen.lt.sm" align="right">
-        <q-btn flat icon="close" color="primary" v-close-popup />
+        <q-btn flat icon="close" color="grey-8" v-close-popup />
       </q-card-actions>
       <q-card-section>
         <div class=" q-mb-md">
@@ -39,8 +39,10 @@
         </div>
       </q-card-section>
       <q-card-actions v-if="$q.screen.gt.xs" align="right">
-        <q-btn flat :label="t('cancel')" color="secondary" v-close-popup />
+        <q-btn flat no-caps :label="t('cancel')" color="grey-10" v-close-popup />
         <q-btn
+          unelevated
+          no-caps
           :label="update ? t('update') : t('add')"
           color="primary"
           @click="onAddDataFile"

@@ -66,10 +66,12 @@
  * "Show N datasets" applies it at once; closing drops it.
  */
 import BuildingsSection from '@/components/filters/BuildingsSection.vue';
+import MeasurementSection from '@/components/filters/MeasurementSection.vue';
 import PeopleSection from '@/components/filters/PeopleSection.vue';
+import PollutantsSection from '@/components/filters/PollutantsSection.vue';
 import SpacesSection from '@/components/filters/SpacesSection.vue';
-import WhatWhenSection from '@/components/filters/WhatWhenSection.vue';
 import WhereSection from '@/components/filters/WhereSection.vue';
+import YearsSection from '@/components/filters/YearsSection.vue';
 import { exploreFilter, exploreRange } from '@/api/explore';
 import {
   FILTER_DRAFT,
@@ -84,7 +86,8 @@ import {
 import { useExploreQuery } from '@/composables/useExploreQuery';
 import { useFilterSummary } from '@/composables/useFilterSummary';
 import { DEFAULT_MEASUREMENT_YEARS, rebound } from '@/stores/filters';
-import { useQuasar } from 'quasar';
+import type { ExploreParams } from '@/models';
+import { debounce, useQuasar } from 'quasar';
 
 interface Props {
   modelValue: boolean;
@@ -92,7 +95,7 @@ interface Props {
   section?: FilterSection;
 }
 
-const props = withDefaults(defineProps<Props>(), { section: 'what' });
+const props = withDefaults(defineProps<Props>(), { section: 'pollutants' });
 const emit = defineEmits<{ 'update:modelValue': [value: boolean] }>();
 const { t } = useI18n();
 const summary = useFilterSummary();
@@ -102,11 +105,13 @@ const $q = useQuasar();
 const small = computed(() => $q.screen.lt.md);
 
 const SECTIONS: Record<FilterSection, Component> = {
-  what: WhatWhenSection,
+  pollutants: PollutantsSection,
+  years: YearsSection,
   where: WhereSection,
   buildings: BuildingsSection,
   spaces: SpacesSection,
   people: PeopleSection,
+  measurement: MeasurementSection,
 };
 
 const draft = reactive(appliedDraft());
@@ -134,11 +139,14 @@ watch(
 function open(): void {
   Object.assign(draft, appliedDraft());
   current.value = props.section;
+  // the applied filters count at once; the edits that follow wait for a pause
+  recount.cancel();
+  counted.value = countParams();
 }
 
 /** the datasets the draft leaves, with a selected pollutant when there are some */
-const totalQuery = useExploreQuery('metadata', () =>
-  props.modelValue
+function countParams(): ExploreParams | null {
+  return props.modelValue
     ? {
         entity: 'datasets',
         by: ['study'],
@@ -146,8 +154,27 @@ const totalQuery = useExploreQuery('metadata', () =>
         ...exploreRange(draft),
         ...(draft.parameters.length ? { parameters: [...draft.parameters] } : {}),
       }
-    : null,
+    : null;
+}
+
+/**
+ * The count follows the draft 300 ms after its last edit: a slider drag or a
+ * run of clicks sends one request, not one for each step. A closed dialog
+ * stops counting at once.
+ */
+const counted = shallowRef<ExploreParams | null>(countParams());
+const recount = debounce(() => (counted.value = countParams()), 300);
+watch(
+  countParams,
+  (next) => {
+    if (next) return recount();
+    recount.cancel();
+    counted.value = null;
+  },
+  { deep: true },
 );
+onBeforeUnmount(() => recount.cancel());
+const totalQuery = useExploreQuery('metadata', () => counted.value);
 const total = {
   count: computed(() => totalQuery.result.value?.meta.n ?? null),
   loading: totalQuery.loading,
@@ -174,7 +201,8 @@ function apply(): void {
   grid-template-columns: 240px minmax(0, 1fr);
   width: 1180px;
   max-width: 96vw;
-  height: 560px;
+  // seven sections: the tabs scroll when the screen is shorter
+  height: 640px;
   max-height: 92vh;
   border-radius: 4px;
   overflow: hidden;
@@ -196,12 +224,14 @@ function apply(): void {
 .filter-dialog__nav {
   display: flex;
   flex-direction: column;
+  overflow-y: auto;
   background: $grey-3;
 
   @media (max-width: $breakpoint-sm-max) {
     grid-area: nav;
     flex-direction: row;
     overflow-x: auto;
+    overflow-y: hidden;
     scrollbar-width: none;
     border-bottom: 1px solid $grey-4;
   }

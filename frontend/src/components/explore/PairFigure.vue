@@ -1,7 +1,7 @@
 <template>
   <div ref="root">
-    <ChartCard :eyebrow="eyebrow" :title="title">
-      <template #actions>
+    <ChartCard :eyebrow="eyebrow" :title="title" :note="note" :image="image" time-note>
+      <template #controls>
         <span class="figure-field">
           <span class="pair-figure__label">{{ t('explore_figures.correlation.method') }}</span>
           <FigureToggle :model-value="method" :options="methodOptions" @update:model-value="onMethod" />
@@ -38,18 +38,50 @@
             @update:model-value="onY"
           />
         </span>
+        <FigureMenu
+          :label="t('explore_figures.split.label')"
+          :model-value="split"
+          :options="splitOptions"
+          @update:model-value="onSplit"
+        />
       </template>
-      <div class="pair-figure__body">
+      <!-- split: one small chart per group, under the menus -->
+      <template v-if="splitShown">
+        <!-- at least one small chart tall: a row of them is always taller, so no blank band under it -->
+        <FigureFrame :height="PANEL_HEIGHT" fit="content" :loading="loading" :error="error" :empty="emptyMessage">
+          <SplitPanels
+            :dimension="splitShown"
+            :buckets="pairsRequest.result.value?.buckets ?? []"
+            :method="method"
+            :title="pairTitle"
+            :option-of="panelOption"
+            :facts-of="panelFacts"
+            :points-label="t('explore_figures.studies.paired_hours')"
+            :height="PANEL_HEIGHT"
+          />
+        </FigureFrame>
+        <p class="pair-figure__note pair-figure__note--split">{{ t('explore_figures.pair.note') }}</p>
+      </template>
+      <div v-else class="pair-figure__body">
         <aside class="pair-figure__facts">
           <div class="pair-figure__r">
             <span class="pair-figure__r-symbol">r</span>
             <span class="pair-figure__r-value">{{ r === null ? '–' : r.toFixed(2) }}</span>
           </div>
           <div class="pair-figure__method">{{ methodLabel }}</div>
+          <StudySpread :within="within" />
           <dl class="pair-figure__list">
             <template v-for="fact in facts" :key="fact.label">
               <dt>{{ fact.label }}</dt>
-              <dd>{{ fact.value }}</dd>
+              <!-- the number of studies opens their list -->
+              <dd v-if="fact.studies">
+                <StudiesDialog
+                  :title="pairTitle"
+                  v-bind="{ method, r, within, pointsLabel: t('explore_figures.studies.paired_hours') }"
+                  >{{ fact.value }}</StudiesDialog
+                >
+              </dd>
+              <dd v-else>{{ fact.value }}</dd>
             </template>
           </dl>
           <p class="pair-figure__note">{{ t('explore_figures.pair.note') }}</p>
@@ -58,6 +90,8 @@
           <e-charts autoresize :init-options="initOptions" :option="option" :update-options="updateOptions" />
         </FigureFrame>
       </div>
+      <!-- its download sits in the card's export menu, its dialog here, so it opens once the menu closes -->
+      <RelationshipDownload v-if="x && y && !emptyMessage" :x="x" :y="y" :count="observationCount" />
     </ChartCard>
   </div>
 </template>
@@ -66,23 +100,31 @@
 /**
  * Any two variables measured in the same space at the same hour: a sample of
  * the hourly pairs as dots, the least-squares line over every pair, and the
- * correlation by the method picked. A correlation matrix cell opens its pair here.
+ * correlation by the method picked. "Split by" draws one small chart per
+ * group (#229). A correlation matrix cell opens its pair here.
  */
 import ECharts from 'vue-echarts';
-import type { EChartsOption } from 'echarts';
 import { use } from 'echarts/core';
 import { LineChart, ScatterChart } from 'echarts/charts';
 import { SVGRenderer } from 'echarts/renderers';
 import { GridComponent, TooltipComponent } from 'echarts/components';
 import ChartCard from '@/components/explore/ChartCard.vue';
+import { drawECharts, type FigureImage } from '@/components/explore/figureImage';
 import FigureFrame from '@/components/explore/FigureFrame.vue';
+import FigureMenu from '@/components/explore/FigureMenu.vue';
 import FigureToggle from '@/components/explore/FigureToggle.vue';
-import { FIGURE_ACCENT, GRID, MUTED, initOptions, shortParameterName, updateOptions } from '@/components/plots/charts';
+import SplitPanels from '@/components/explore/SplitPanels.vue';
+import StudiesDialog from '@/components/explore/StudiesDialog.vue';
+import StudySpread from '@/components/explore/StudySpread.vue';
+import { initOptions, shortParameterName, updateOptions } from '@/components/plots/charts';
+import { type ScatterSpec, scatterOption, splitRanges } from '@/components/plots/scatter';
 import { exploreFilter, exploreRange } from '@/api/explore';
 import { useChartFormat } from '@/composables/useChartFormat';
-import { useParametersWithRecords } from '@/composables/useContextScope';
+import { useParametersWithRecords, useSplitChoice } from '@/composables/useContextScope';
 import { useExploreRequest } from '@/composables/useExploreQuery';
-import type { ExploreParams } from '@/models';
+import type { ExploreBucket, ExploreParams } from '@/models';
+import RelationshipDownload from '@/components/explore/RelationshipDownload.vue';
+import { onFiltersApplied, useLatestRun } from '@/composables/useFilterUpdates';
 
 use([SVGRenderer, ScatterChart, LineChart, GridComponent, TooltipComponent]);
 
@@ -95,20 +137,20 @@ interface Props {
 
 type Method = 'pearson' | 'spearman';
 
-withDefaults(defineProps<Props>(), { height: 320 });
+const props = withDefaults(defineProps<Props>(), { height: 320 });
 const { t, locale } = useI18n();
 const { formatValue } = useChartFormat();
-const filtersStore = useFiltersStore();
 const exploreStore = useExploreStore();
 
-/** the pair the figure opens on, when both have data together */
-const DEFAULT_X = 'pm2_5';
-const DEFAULT_Y = 'pm10';
+/** the pair the figure opens on, when both have data together: the one most survey respondents asked for (#229) */
+const DEFAULT_X = 'co2';
+const DEFAULT_Y = 'pm2_5';
 
 const root = ref<HTMLElement | null>(null);
 const x = ref<string | null>(null);
 const y = ref<string | null>(null);
 const method = ref<Method>('spearman');
+const { split, splitOptions } = useSplitChoice();
 /** variables measured together with x, enough for a correlation */
 const partners = ref<Set<string>>(new Set());
 /** variables measured together with y, enough for a correlation; null while there is no y */
@@ -119,12 +161,10 @@ const coverage = useParametersWithRecords();
 const probe = useExploreRequest('relationships');
 /** the partners of y: the X menu */
 const probeY = useExploreRequest('relationships');
-/** the dots and the least-squares line, with Pearson's r */
+/** the dots, the least-squares line and r by the method, per group of the split */
 const pairsRequest = useExploreRequest('relationships');
-/** Spearman's r of the pair: a matrix of two */
-const rankRequest = useExploreRequest('relationships');
 
-const loading = computed(() => pairsRequest.loading.value || rankRequest.loading.value);
+const loading = computed(() => pairsRequest.loading.value);
 const error = computed(() => pairsRequest.error.value);
 const emptyMessage = computed(() => {
   if (pairsRequest.empty.value) return t('plots.no_common_hours');
@@ -144,18 +184,33 @@ const methodOptions = computed<{ value: Method; label: string }[]>(() => [
   { value: 'pearson', label: t('plots.pearson') },
   { value: 'spearman', label: t('plots.spearman') },
 ]);
-const bucket = computed(() => pairsRequest.result.value?.buckets[0] ?? null);
+/** the split of the result on show, which the menu runs ahead of while it loads */
+const splitShown = computed(() => pairsRequest.result.value?.meta.dimensions[0] ?? null);
+/** all the pairs, without a split */
+const bucket = computed(() => (splitShown.value ? null : (pairsRequest.result.value?.buckets[0] ?? null)));
+
+/** the hourly pairs behind the chart, all of them or the split's */
+const observationCount = computed(() => {
+  const buckets = pairsRequest.result.value?.buckets ?? [];
+  return buckets.length ? buckets.reduce((sum, b) => sum + b.n, 0) : undefined;
+});
+const pairTitle = computed(() => `${shortParameterName(x.value ?? '')} × ${shortParameterName(y.value ?? '')}`);
 
 /** the method, or why there is no r */
 const methodLabel = computed(() =>
   bucket.value?.enough === false ? t('plots.too_little_data') : t(`explore_figures.pair.${method.value}`),
 );
 
-/** Pearson's from the pairs, Spearman's from the matrix of two */
-const r = computed<number | null>(() => {
-  if (method.value === 'pearson') return bucket.value?.fit?.r ?? null;
-  return rankRequest.result.value?.buckets[0]?.fit?.r ?? null;
-});
+/** by the method of the request */
+const r = computed<number | null>(() => bucket.value?.fit?.r ?? null);
+const within = computed(() => bucket.value?.within);
+
+/** what one dot is, for the pair shown */
+const note = computed(() =>
+  x.value && y.value
+    ? t('explore_figures.pair.reading', { x: shortParameterName(x.value), y: shortParameterName(y.value) })
+    : '',
+);
 
 function unitOf(slug: string | null): string {
   return exploreStore.schema?.parameters.find((p) => p.slug === slug)?.unit ?? '';
@@ -168,6 +223,9 @@ const facts = computed(() => {
   const points = b.points?.length ?? 0;
   return [
     { label: t('explore_figures.pair.pairs'), value: t('explore_figures.pair.hours', { count: b.n.toLocaleString(locale.value) }) },
+    ...(b.n_studies !== undefined
+      ? [{ label: t('explore_figures.pair.studies'), value: b.n_studies.toLocaleString(locale.value), studies: true }]
+      : []),
     ...(b.n_spaces !== undefined
       ? [{ label: t('explore_figures.pair.spaces'), value: b.n_spaces.toLocaleString(locale.value) }]
       : []),
@@ -208,13 +266,14 @@ async function partnersOf(request: typeof probe, slug: string): Promise<Set<stri
  * The first pick is probed alone; past it one request names every variable
  * measured with another, not a probe each.
  */
-async function settleX(): Promise<boolean> {
+async function settleX(live: () => boolean): Promise<boolean> {
   await coverage.refresh();
+  if (!live()) return false;
   const offered = coverage.options.value.map((opt) => opt.value);
   const first = x.value && offered.includes(x.value) ? x.value : offered.includes(DEFAULT_X) ? DEFAULT_X : offered[0];
   if (first) {
     const found = await partnersOf(probe, first);
-    if (!found) return false;
+    if (!found || !live()) return false;
     if (found.size) {
       x.value = first;
       partners.value = found;
@@ -222,20 +281,20 @@ async function settleX(): Promise<boolean> {
     }
   }
   const partnered = await probe.load({ agg: 'partnered', ...scope() });
-  if (!partnered) return false;
+  if (!partnered || !live()) return false;
   const withAny = new Set(partnered.buckets.flatMap((b) => (b.n && b.key[0] ? [b.key[0]] : [])));
   x.value = offered.find((slug) => withAny.has(slug)) ?? null;
-  return loadPartners();
+  return loadPartners(live);
 }
 
-/** The partners of x, for the Y menu. */
-async function loadPartners(): Promise<boolean> {
+/** The partners of x, for the Y menu; `live` false: a newer refresh replaced this one. */
+async function loadPartners(live: () => boolean = () => true): Promise<boolean> {
   if (!x.value) {
     partners.value = new Set();
     return true;
   }
   const found = await partnersOf(probe, x.value);
-  if (!found) return false;
+  if (!found || !live()) return false;
   partners.value = found;
   return true;
 }
@@ -249,31 +308,31 @@ function settleY(preferred: string | null = null): void {
 }
 
 /** The partners of y, for the X menu; x is one of them, as y is a partner of x. */
-async function narrowX(): Promise<void> {
+async function narrowX(live: () => boolean = () => true): Promise<void> {
   if (!y.value) {
     partnersOfY.value = null;
     return;
   }
   const found = await partnersOf(probeY, y.value);
-  if (found) partnersOfY.value = found;
+  if (found && live()) partnersOfY.value = found;
 }
 
 function reload(): void {
   const pair = x.value && y.value ? { x: x.value, y: y.value } : null;
-  void pairsRequest.load(pair ? { agg: 'pairs', ...pair, ...scope() } : null);
-  void rankRequest.load(
-    pair && method.value === 'spearman'
-      ? { agg: 'matrix', parameters: [pair.x, pair.y], method: 'spearman', ...scope() }
-      : null,
-  );
+  const by = split.value ? { by: [split.value] } : {};
+  void pairsRequest.load(pair ? { agg: 'pairs', ...pair, method: method.value, ...by, ...scope() } : null);
 }
+
+/** a newer refresh stops the rounds of the one under way */
+const beginRefresh = useLatestRun();
 
 /** Settle both menus, then load: on mount and when the filters are applied. */
 async function refresh(): Promise<void> {
-  if (!(await settleX())) return;
+  const live = beginRefresh();
+  if (!(await settleX(live))) return;
   settleY();
   reload();
-  await narrowX();
+  await narrowX(live);
 }
 
 async function onX(value: string | null): Promise<void> {
@@ -295,10 +354,13 @@ function onMethod(value: Method): void {
   reload();
 }
 
+function onSplit(value: string | null): void {
+  split.value = value;
+  reload();
+}
+
 onMounted(() => void refresh());
-filtersStore.$onAction(({ name, after }) => {
-  if (name === 'notifyUpdate') after(() => void refresh());
-});
+onFiltersApplied(() => void refresh());
 // a correlation matrix cell opens its pair here
 exploreStore.$onAction(({ name, args }) => {
   if (name !== 'showPair') return;
@@ -313,86 +375,55 @@ exploreStore.$onAction(({ name, args }) => {
   });
 });
 
-const option = computed<EChartsOption>(() => {
-  const b = bucket.value;
-  const points = b?.points || [];
-  if (!b || !points.length) return {};
-  const xs = points.map(([px]) => px);
-  const ys = points.map(([, py]) => py);
-  const lo = Math.min(...xs);
-  const hi = Math.max(...xs);
-  const fit = b.fit;
-  const line =
-    fit?.slope != null && fit.intercept != null
-      ? [
-          [lo, fit.slope * lo + fit.intercept],
-          [hi, fit.slope * hi + fit.intercept],
-        ]
-      : [];
+const PAIR_STYLE = { dot: 6, opacity: 0.75, yTicks: 3 };
+const PANEL_STYLE = { dot: 4, opacity: 0.6, yTicks: 3 };
+/** height of each small chart of a split */
+const PANEL_HEIGHT = 180;
+
+/** the scatter of the pair, alone or as a small chart of the split */
+function specOf(b: ExploreBucket): ScatterSpec {
   const xName = [x.value ? shortParameterName(x.value) : '', unitOf(x.value)].filter(Boolean).join(' ');
   const yName = [y.value ? shortParameterName(y.value) : '', unitOf(y.value)].filter(Boolean).join(' ');
-  const axisLabel = { color: MUTED, fontSize: 11, formatter: (v: number) => formatValue(v) };
   return {
-    tooltip: {
-      trigger: 'item',
-      formatter: (p) => {
-        const item = Array.isArray(p) ? p[0] : p;
-        if (!item || item.seriesType !== 'scatter') return '';
-        const [px, py] = item.value as [number, number];
-        return `${xName}: <b>${formatValue(px)}</b><br/>${yName}: <b>${formatValue(py)}</b>`;
-      },
-    },
-    grid: { left: 0, right: 16, top: 28, bottom: 24, containLabel: true },
-    xAxis: {
-      type: 'value',
-      scale: true,
-      // concentrations stay on the positive side; the trend line is clipped
-      ...(lo >= 0 ? { min: 0 } : {}),
-      name: `${xName} →`,
-      nameLocation: 'end',
-      nameGap: 8,
-      nameTextStyle: { color: MUTED, fontSize: 11, align: 'right', verticalAlign: 'top', padding: [14, 0, 0, 0] },
-      axisLine: { lineStyle: { color: GRID } },
-      axisTick: { show: false },
-      axisLabel,
-      splitLine: { show: false },
-    },
-    yAxis: {
-      type: 'value',
-      scale: true,
-      ...(Math.min(...ys) >= 0 ? { min: 0 } : {}),
-      splitNumber: 3,
-      name: `↑ ${yName}`,
-      nameLocation: 'end',
-      nameGap: 12,
-      nameTextStyle: { color: MUTED, fontSize: 11, align: 'left' },
-      axisLine: { show: false },
-      axisTick: { show: false },
-      axisLabel,
-      splitLine: { lineStyle: { color: GRID, width: 1 } },
-    },
-    series: [
-      {
-        type: 'scatter',
-        data: points,
-        symbolSize: 6,
-        itemStyle: { color: FIGURE_ACCENT, opacity: 0.75 },
-        cursor: 'default',
-      },
-      ...(line.length
-        ? [
-            {
-              type: 'line' as const,
-              data: line,
-              symbol: 'none',
-              silent: true,
-              lineStyle: { color: '#212121', width: 1.5 },
-            },
-          ]
-        : []),
-    ],
+    points: b.points ?? [],
+    fit: b.fit,
+    style: PAIR_STYLE,
+    xZero: true,
+    formatX: formatValue,
+    formatY: formatValue,
+    tooltip: (px, py) => `${xName}: <b>${formatValue(px)}</b><br/>${yName}: <b>${formatValue(py)}</b>`,
+    names: { x: xName, y: yName },
   };
-});
+}
+
+const option = computed(() => (bucket.value ? scatterOption(specOf(bucket.value)) : {}));
+
+/** every group on the same axes */
+const ranges = computed(() =>
+  splitRanges(pairsRequest.result.value?.buckets ?? [], { xZero: true, yTicks: PANEL_STYLE.yTicks }),
+);
+
+function panelOption(b: ExploreBucket) {
+  return scatterOption({ ...specOf(b), style: PANEL_STYLE, ranges: ranges.value });
+}
+
+function panelFacts(b: ExploreBucket): string[] {
+  return [
+    t('plots.spaces_count', b.n_spaces ?? 0),
+    t('explore_figures.pair.hours', { count: b.n.toLocaleString(locale.value) }),
+  ];
+}
+
+/** the facts beside the chart go in the image's footer */
+const image = computed<FigureImage>(() => ({
+  draw: (width) => drawECharts(option.value, width, props.height),
+  pollutants: [x.value, y.value].filter((slug): slug is string => !!slug),
+  notes: [
+    `r = ${r.value === null ? '–' : r.value.toFixed(2)}, ${methodLabel.value}`,
+    facts.value.map((fact) => `${fact.label}: ${fact.value}`).join(' · '),
+    t('explore_figures.pair.note'),
+  ],
+}));
 </script>
 
 <style scoped lang="scss">
@@ -470,6 +501,10 @@ const option = computed<EChartsOption>(() => {
   font-size: 0.8125rem;
   line-height: 1.5;
   color: $grey-8;
+}
+
+.pair-figure__note--split {
+  margin-top: 16px;
 }
 
 .pair-figure__plot {

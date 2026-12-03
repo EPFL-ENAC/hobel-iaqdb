@@ -1,8 +1,11 @@
 import json
+from datetime import datetime
 
-from api.models.catalog import Building
+from api.models.catalog import Building, Instrument, Space, Study
+from api.models.measurement import DatasetParameter
 from api.services.explore.cache import cache
 from api.services.measurement import MeasurementService
+from sqlmodel import select
 from tests.fixtures import make_catalog, make_fixture
 
 
@@ -160,6 +163,99 @@ async def test_count_within_time_range(client, session, clean_db, tmp_path):
     ]
 
 
+async def test_buildings_and_spaces_count_by_their_own_readings(
+    client, session, clean_db, tmp_path
+):
+    # without a range too: only S3 in B2 has pm2_5, though D2 shares the
+    # study with B1's S1 and S2
+    await loaded_fixture(session, clean_db, tmp_path)
+    for entity in ("spaces", "buildings"):
+        response = await client.get(
+            "/stats/metadata",
+            params={"entity": entity, "by": "country", "parameters": "pm2_5"},
+        )
+        assert response.json()["buckets"] == [{"key": ["DE"], "n": 1}], entity
+    response = await client.get(
+        "/stats/metadata", params={"entity": "spaces", "by": "parameter"}
+    )
+    assert {b["key"][0]: b["n"] for b in response.json()["buckets"]} == {
+        "co2": 2,
+        "air_temperature": 2,
+        "pm2_5": 1,
+    }
+    # without a pollutant, every space of the catalog in scope counts
+    response = await client.get(
+        "/stats/metadata", params={"entity": "spaces", "by": "country"}
+    )
+    assert buckets_of(response.json()) == {
+        ("CH",): {"key": ["CH"], "n": 2},
+        ("DE",): {"key": ["DE"], "n": 1},
+    }
+
+
+async def test_buildings_by_id_follow_the_filters(client, session, clean_db, tmp_path):
+    # the data hub map shows the buildings of these buckets
+    fx = await loaded_fixture(session, clean_db, tmp_path)
+    b1, b2 = str(fx.buildings["B1"]), str(fx.buildings["B2"])
+
+    async def ids(**params) -> set:
+        response = await client.get(
+            "/stats/metadata",
+            params={"entity": "buildings", "by": "building", **params},
+        )
+        assert response.status_code == 200
+        return {b["key"][0] for b in response.json()["buckets"]}
+
+    assert await ids() == {b1, b2}
+    assert await ids(filter=json.dumps({"$building": {"country": "CH"}})) == {b1}
+    # only S3 in B2 has pm2_5
+    assert await ids(parameters="pm2_5") == {b2}
+
+
+async def test_statistics_only_pollutant_counts_every_space_of_the_study(
+    client, session, clean_db, tmp_path
+):
+    # D2 also lists relative humidity, with no daily readings of it: only
+    # statistics, which name no space, so every space of the study counts
+    fx = await loaded_fixture(session, clean_db, tmp_path)
+    session.add(
+        DatasetParameter(
+            dataset_id=fx.datasets["D2"],
+            parameter="relative_humidity",
+            unit="%",
+            n_records=10,
+            n_missing=0,
+            first_at=datetime(2023, 3, 1),
+            last_at=datetime(2023, 3, 2),
+            n_buildings=0,
+            n_spaces=0,
+        )
+    )
+    await session.commit()
+    cache.clear()
+    response = await client.get(
+        "/stats/metadata", params={"entity": "spaces", "by": "parameter"}
+    )
+    assert {b["key"][0]: b["n"] for b in response.json()["buckets"]} == {
+        "co2": 2,
+        "air_temperature": 2,
+        "pm2_5": 1,
+        "relative_humidity": 3,
+    }
+    response = await client.get(
+        "/stats/metadata",
+        params={
+            "entity": "buildings",
+            "by": "country",
+            "parameters": "relative_humidity",
+        },
+    )
+    assert buckets_of(response.json()) == {
+        ("CH",): {"key": ["CH"], "n": 1},
+        ("DE",): {"key": ["DE"], "n": 1},
+    }
+
+
 async def test_empty_state_lists_available_parameters(
     client, session, clean_db, tmp_path
 ):
@@ -206,6 +302,91 @@ async def test_availability(client, session, clean_db, tmp_path):
     )
     keys = {b["key"][0] for b in response.json()["buckets"]}
     assert "occupancy_density" in keys and "id" not in keys and "identifier" not in keys
+
+
+async def test_availability_counts_unknown_as_no_value(client, session, clean_db):
+    cache.clear()
+    fx = await make_catalog(session)
+    b1 = await session.get(Building, fx.buildings["B1"])
+    b2 = await session.get(Building, fx.buildings["B2"])
+    b1.socioeconomic_status = " Unknown"
+    b2.socioeconomic_status = "low-income"
+    b1.age_group = ""
+    session.add_all([b1, b2])
+    await session.commit()
+    response = await client.get(
+        "/stats/metadata",
+        params={
+            "entity": "buildings",
+            "agg": "availability",
+            "fields": "socioeconomic_status,age_group,construction_year",
+        },
+    )
+    assert {b["key"][0]: b["availability"] for b in response.json()["buckets"]} == {
+        "socioeconomic_status": {"present": 1, "total": 2},
+        "age_group": {"present": 0, "total": 2},
+        "construction_year": {"present": 1, "total": 2},
+    }
+
+
+async def test_instrument_availability_follows_the_filters(
+    client, session, clean_db, tmp_path
+):
+    fx = await loaded_fixture(session, clean_db, tmp_path)
+    instruments = {
+        i.identifier: i for i in (await session.exec(select(Instrument))).all()
+    }
+    instruments["I1"].placement = "desk"
+    instruments["I1"].equipment_grade_rating = "research"
+    instruments["I2"].placement = "unknown"
+    session.add_all(instruments.values())
+    await session.commit()
+
+    async def availability(**params) -> dict:
+        response = await client.get(
+            "/stats/metadata",
+            params={
+                "entity": "instruments",
+                "agg": "availability",
+                "fields": "placement,equipment_grade_rating",
+                **params,
+            },
+        )
+        assert response.status_code == 200, response.text
+        return {b["key"][0]: b["availability"] for b in response.json()["buckets"]}
+
+    assert await availability() == {
+        "placement": {"present": 1, "total": 2},
+        "equipment_grade_rating": {"present": 1, "total": 2},
+    }
+    # I1 measured in both buildings, I2 in B2 only
+    swiss = json.dumps({"$building": {"country": "CH"}})
+    assert await availability(filter=swiss) == {
+        "placement": {"present": 1, "total": 1},
+        "equipment_grade_rating": {"present": 1, "total": 1},
+    }
+    in_s3 = json.dumps({"$space": {"id": [fx.spaces["S3"]]}})
+    assert (await availability(filter=in_s3))["placement"] == {
+        "present": 1,
+        "total": 2,
+    }
+    # D2's pm2_5 series overlaps the range, but I2's only reading (the
+    # 2023-03-07 sample) falls after it: I2 does not count
+    before_sample = {"from": "2023-03-01", "to": "2023-03-07"}
+    assert (await availability(**before_sample))["placement"] == {
+        "present": 1,
+        "total": 1,
+    }
+    # a range after every reading leaves no instrument
+    assert (await availability(**{"from": "2030-01-01"}))["placement"] == {
+        "present": 0,
+        "total": 0,
+    }
+    response = await client.get(
+        "/stats/metadata",
+        params={"entity": "instruments", "by": "placement", "parameters": "co2"},
+    )
+    assert response.json()["buckets"] == [{"key": ["desk"], "n": 1}]
 
 
 async def test_building_descriptor_and_band_dimensions(client, session, clean_db):
@@ -340,3 +521,141 @@ async def test_unknown_climate_group_is_refused(client, clean_db):
             },
         )
         assert response.status_code == 422, group
+
+
+async def test_space_and_instrument_dimensions(client, session, clean_db, tmp_path):
+    await loaded_fixture(session, clean_db, tmp_path)
+    spaces = (await session.exec(select(Space))).all()
+    for space in spaces:
+        space.air_filtration = "yes" if space.identifier == "S1" else None
+    # I1 logs every series, I2 only the 24-h gravimetric pm2_5 sample of S3
+    instruments = (await session.exec(select(Instrument))).all()
+    grades = {"I1": "low-cost", "I2": "reference-grade"}
+    for instrument in instruments:
+        instrument.equipment_grade_rating = grades[instrument.identifier]
+        instrument.placement = "wall mounted"
+    session.add(Study(identifier="study-b", name="Study B"))
+    await session.commit()
+
+    async def counts(entity: str, by: str, filter: dict | None = None) -> dict:
+        params = {"entity": entity, "by": by}
+        if filter is not None:
+            params["filter"] = json.dumps(filter)
+        response = await client.get("/stats/metadata", params=params)
+        assert response.status_code == 200, response.text
+        return {b["key"][0]: b["n"] for b in response.json()["buckets"]}
+
+    assert await counts("spaces", "air_filtration") == {"yes": 1, None: 2}
+    assert await counts("studies", "instrument_grade") == {
+        "low-cost": 1,
+        "reference-grade": 1,
+        None: 1,
+    }
+    assert await counts("studies", "placement") == {"wall mounted": 1, None: 1}
+    # an entity counts for an instrument only if it holds readings of it:
+    # the reference instrument measured D2, in S3 of the school B2
+    reference = {"$instrument": {"equipment_grade_rating": "reference-grade"}}
+    assert await counts("datasets", "study", reference) == {"study-a": 1}
+    assert await counts("buildings", "building_type", reference) == {"school": 1}
+    assert await counts("spaces", "space_type", reference) == {"classroom": 1}
+    low_cost = {"$instrument": {"equipment_grade_rating": "low-cost"}}
+    assert await counts("spaces", "space_type", low_cost) == {
+        "office": 1,
+        "meeting room": 1,
+        "classroom": 1,
+    }
+
+
+async def test_time_resolution_counts_and_drills(client, session, clean_db, tmp_path):
+    fx = await loaded_fixture(session, clean_db, tmp_path)
+
+    async def get(entity: str, by: str, filter: dict | None = None, **params):
+        params = {"entity": entity, "by": by, **params}
+        if filter is not None:
+            params["filter"] = json.dumps({"$dataset": filter})
+        response = await client.get("/stats/metadata", params=params)
+        assert response.status_code == 200, response.text
+        return response.json()
+
+    # D1 reads every 10 minutes, D2 every hour: one row per parameter
+    body = await get("datasets", "time_resolution,parameter")
+    assert buckets_of(body) == {
+        ("300", "air_temperature"): {"key": ["300", "air_temperature"], "n": 1},
+        ("300", "co2"): {"key": ["300", "co2"], "n": 1},
+        ("900", "pm2_5"): {"key": ["900", "pm2_5"], "n": 1},
+    }
+    # a click keeps the parameters in the band, and the spaces that read them
+    body = await get("spaces", "space_type", {"time_resolution": "300"})
+    assert buckets_of(body) == {  # S1 and S2
+        ("office",): {"key": ["office"], "n": 1},
+        ("meeting room",): {"key": ["meeting room"], "n": 1},
+    }
+    body = await get("datasets", "parameter", {"time_resolution": "300"})
+    assert {b["key"][0] for b in body["buckets"]} == {"co2", "air_temperature"}
+    # the same row as `parameters`: D1 has no pm2_5, D2 no 10-minute readings
+    body = await get(
+        "datasets", "dataset", {"time_resolution": "300"}, parameters="pm2_5"
+    )
+    assert body["buckets"] == []
+    # the empty state reads the readings of the band
+    assert body["meta"]["available_parameters"] == ["air_temperature", "co2"]
+
+    # bands in the order of their bounds, not by count; no time step last
+    pm = await session.get(DatasetParameter, (fx.datasets["D2"], "pm2_5"))
+    pm.time_step = 30
+    temperature = await session.get(
+        DatasetParameter, (fx.datasets["D1"], "air_temperature")
+    )
+    temperature.time_step = None
+    session.add_all([pm, temperature])
+    await session.commit()
+    cache.clear()
+    body = await get("spaces", "time_resolution")
+    assert body["buckets"] == [
+        {"key": ["0"], "n": 1},
+        {"key": ["300"], "n": 2},
+        {"key": [None], "n": 2},
+    ]
+    body = await get("datasets", "parameter", {"time_resolution": ["0", None]})
+    assert {b["key"][0] for b in body["buckets"]} == {"pm2_5", "air_temperature"}
+
+
+async def test_study_duration_counts_and_drills(client, session, clean_db):
+    cache.clear()
+    await make_catalog(session)  # study-a has no duration
+    session.add_all(
+        [
+            Study(identifier=f"s-{months}", name=f"{months} months", duration=months)
+            for months in (1, 2, 3, 12, 30, 36)
+        ]
+        + [Study(identifier="s-none", name="No duration")]
+    )
+    await session.commit()
+
+    async def get(by: str, filter: dict | None = None):
+        params = {"entity": "studies", "by": by}
+        if filter is not None:
+            params["filter"] = json.dumps(filter)
+        return await client.get("/stats/metadata", params=params)
+
+    response = await get("study_duration")
+    assert response.status_code == 200, response.text
+    # a band is keyed by its lower bound, and the bands keep their order
+    assert response.json()["buckets"] == [
+        {"key": ["0"], "n": 1},
+        {"key": ["1"], "n": 2},
+        {"key": ["6"], "n": 1},
+        {"key": ["24"], "n": 2},
+        {"key": [None], "n": 2},
+    ]
+    response = await get("study", {"study_duration": "24"})
+    assert {b["key"][0] for b in response.json()["buckets"]} == {"s-30", "s-36"}
+    response = await get("study", {"study_duration": ["0", None]})
+    assert {b["key"][0] for b in response.json()["buckets"]} == {
+        "s-1",
+        "s-none",
+        "study-a",
+    }
+    for band in ["5", ["1", "7"], {"a": 1}, 3]:
+        response = await get("study", {"study_duration": band})
+        assert response.status_code == 422, band

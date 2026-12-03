@@ -2,7 +2,7 @@ import { defineStore } from 'pinia';
 import { BuildingsLayerManager } from '@/layers/buildings';
 import { ClimateZonesLayerManager } from '@/layers/climate_zones';
 import type { Map } from 'maplibre-gl';
-import type { FilterParams } from '@/stores/filters';
+import type { FeatureFilter } from '@/layers/models';
 
 export type LayerSelection = {
   id: string;
@@ -10,14 +10,14 @@ export type LayerSelection = {
 };
 
 export const useMapStore = defineStore('map', () => {
-  const catalogStore = useCatalogStore();
-  
+  const router = useRouter();
+
   const map = ref<Map>();
-  const filtersApplied = ref<number>(0);
   const showMap = ref(true);
 
+  const buildingsLayer = new BuildingsLayerManager((id) => router.resolve(studyRoute(id)).href, openStudy);
   const layerManagers = [
-    new BuildingsLayerManager(onStudySelected),
+    buildingsLayer,
     new ClimateZonesLayerManager(),
   ];
 
@@ -26,12 +26,22 @@ export const useMapStore = defineStore('map', () => {
     visible: lm.isDefaultVisible(),
   }));
 
-  function onStudySelected(id: string) {
-    if (catalogStore.showStudyDetails && catalogStore.study?.identifier === id) {
-      catalogStore.showStudyDetails = false;
-    } else {
-      void catalogStore.loadStudy(id).then(() => catalogStore.showStudyDetails = true);
-    }
+  /** The page of a study, as the study list and the Explore charts open it. */
+  function studyRoute(id: string) {
+    return { path: '/study', query: { id } };
+  }
+
+  /**
+   * Go to the page of a study.
+   * @param id the study identifier
+   */
+  function openStudy(id: string) {
+    void router.push(studyRoute(id));
+  }
+
+  /** The building features the map shows now, after the filters. */
+  function shownBuildings() {
+    return buildingsLayer.shownFeatures();
   }
 
   /**
@@ -57,20 +67,19 @@ export const useMapStore = defineStore('map', () => {
   }
 
   /**
-   * Apply the data filters to the layers.
-   * @param filters the data filters parameters
+   * Show only the features that pass the filter, on the visible layers.
+   * @param keep whether a feature shows, from its properties
    */
-  function applyFilters(filters: FilterParams) {
+  function applyFilters(keep: FeatureFilter) {
     if (!map.value) return;
     layerSelections.map((layer) => {
       if (map.value && layer.visible) {
         const manager = getLayerManager(layer.id);
         if (manager) {
-          manager.filter(map.value, filters);
+          manager.filter(map.value, keep);
         }
       }
     });
-    filtersApplied.value++;
   }
 
   /**
@@ -104,11 +113,12 @@ export const useMapStore = defineStore('map', () => {
     showMap,
     map,
     layerSelections,
-    filtersApplied,
     applyFilters,
     applyLayerVisibility,
     initLayers,
     getLayerManager,
     findLayer,
+    openStudy,
+    shownBuildings,
   };
 });

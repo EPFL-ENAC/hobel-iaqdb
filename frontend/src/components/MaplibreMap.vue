@@ -12,13 +12,11 @@
 
 <script setup lang="ts">
 import 'maplibre-gl/dist/maplibre-gl.css';
-import '@maplibre/maplibre-gl-geocoder/dist/maplibre-gl-geocoder.css';
-import * as maplibregl from 'maplibre-gl';
-import MaplibreGeocoder from '@maplibre/maplibre-gl-geocoder';
 import {
   AttributionControl,
   FullscreenControl,
   GeolocateControl,
+  type LngLatBoundsLike,
   Map,
   type MapMouseEvent,
   NavigationControl,
@@ -28,16 +26,16 @@ import {
 } from 'maplibre-gl';
 import maplibreWorkerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
 import { DivControl } from '@/utils/control';
-import { geocoderApi } from '@/utils/geocoder';
 
 interface Props {
   styleSpec?: string | StyleSpecification | undefined;
   center?: [number, number];
   zoom?: number;
+  // a box to open the map on, in place of the center and the zoom
+  bounds?: LngLatBoundsLike | undefined;
   minZoom?: number;
   maxZoom?: number;
   position?: boolean | string | undefined;
-  geocoder?: boolean | string | undefined;
   attribution?: string;
   height?: string;
   width?: string;
@@ -47,10 +45,10 @@ const props = withDefaults(defineProps<Props>(), {
   styleSpec: '/style.json',
   center: () => [6.5667, 46.5197], // Default to EPFL location
   zoom: 12,
+  bounds: undefined,
   minZoom: 0,
   maxZoom: 22,
   position: false,
-  geocoder: false,
   height: '100%',
   width: '100%',
 });
@@ -62,7 +60,6 @@ const emit = defineEmits(['map:loaded', 'map:click']);
 // https://maplibre.org/maplibre-gl-js/docs/#installation
 setWorkerUrl(maplibreWorkerUrl);
 
-const { locale } = useI18n({ useScope: 'global' });
 const DEFAULT_ATTRIBUTION =
   '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank">OpenStreetMap</a>, <a href="https://www.epfl.ch/" target="_blank">EPFL</a>';
 
@@ -76,6 +73,7 @@ onMounted(() => {
     style: props.styleSpec || '/style.json',
     center: props.center,
     zoom: props.zoom,
+    ...(props.bounds ? { bounds: props.bounds, fitBoundsOptions: { padding: 40 } } : {}),
     minZoom: props.minZoom,
     maxZoom: props.maxZoom,
     attributionControl: false,
@@ -92,17 +90,6 @@ onMounted(() => {
       customAttribution: props.attribution || DEFAULT_ATTRIBUTION,
     }),
   );
-
-  if (props.geocoder === true || props.geocoder === 'true') {
-    map.addControl(
-      new MaplibreGeocoder(geocoderApi, {
-        maplibregl,
-        showResultsWhileTyping: true,
-        language: locale.value,
-      }),
-      'top-left',
-    );
-  }
 
   map.on('click', (event: MapMouseEvent) => {
     emit('map:click', event, map);

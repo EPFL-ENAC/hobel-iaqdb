@@ -10,6 +10,8 @@ import pytest_asyncio
 from api.config import config
 from api.db import get_engine, get_session
 from api.main import app
+from api.services.explore.cache import cache
+from api.services.explore.tables import CONTINUOUS_AGGREGATES
 from api.services.parameter import ParameterService
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy import text
@@ -35,6 +37,7 @@ CATALOG_TABLES = (
     "study_file",
     "study",
     "benchmark",
+    "explore_cache",
 )
 
 
@@ -69,9 +72,11 @@ async def clean_db(engine):
             text(f"TRUNCATE {', '.join(CATALOG_TABLES)} RESTART IDENTITY CASCADE")
         )
         await conn.execute(text("UPDATE catalog_version SET version = 1"))
+    # every test starts at version 1: no entry of another test may match
+    cache.clear()
     async with engine.connect() as conn:
         conn = await conn.execution_options(isolation_level="AUTOCOMMIT")
-        for view in ("measurement_hour", "measurement_day"):
+        for view in CONTINUOUS_AGGREGATES:
             await conn.execute(
                 text(f"CALL refresh_continuous_aggregate('{view}', NULL, NULL)")
             )

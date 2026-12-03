@@ -1,12 +1,11 @@
 import type { Map } from 'maplibre-gl';
 import { LayerManager } from '@/layers/models';
-import type { FilterParams } from '@/stores/filters';
 
 const VERSION = '2024-07-01T14:54';
 const CDN_URL = `https://enacit4r-cdn.epfl.ch/iaq/${VERSION}/koppen_geiger/1991_2020`;
 //const CDN_URL = 'https://enacit4r-cdn.epfl.ch/iaqdb/tiles/koppen_geiger/1991_2020';
 
-export class ClimateZonesLayerManager extends LayerManager<FilterParams> {
+export class ClimateZonesLayerManager extends LayerManager {
   getId(): string {
     return 'climate-zones';
   }
@@ -101,8 +100,8 @@ export class ClimateZonesLayerManager extends LayerManager<FilterParams> {
     map.setLayoutProperty('climate-zones', 'visibility', visibility);
   }
 
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars
-  filter(map: Map, filter: FilterParams): void {
+  /** The zones cover the world: no filter applies. */
+  filter(): void {
     return;
   }
 }

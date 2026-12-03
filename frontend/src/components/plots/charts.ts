@@ -8,13 +8,16 @@ import type {
 } from '@/models';
 import { useExploreStore } from '@/stores/explore';
 import { cityName, useFiltersStore } from '@/stores/filters';
+import { applyExploreParams } from '@/api/explore';
 import {
   ageGroupOptions,
   buildingTypeOptions,
   climateGroupOptions,
   climateOptions,
   countryOptions,
+  equipmentGradeOptions,
   mechanicalVentilationTypeOptions,
+  occupancyOptions,
   outdoorEnvOptions,
   socioeconomicStatusOptions,
   spaceTypeOptions,
@@ -41,6 +44,42 @@ export const FIGURE_REST = '#d9d9d9';
 export const FIGURE_CHECK = '#2e6b75';
 /** too sparse to rely on */
 export const FIGURE_GAP = '#e5392b';
+/**
+ * Lines of several groups, in this order (#232): a group keeps its colour
+ * whatever the others shown. Checked for colour-blind separation on white.
+ */
+export const SERIES_COLORS = ['#257de0', '#f47230', '#00b894', '#f2a600', '#ee7fac'];
+/** the line of an unknown group */
+export const SERIES_UNKNOWN = '#9e9e9e';
+
+/**
+ * A plot's grid: the axes, their labels and their titles inside the margins.
+ * `containLabel` would leave the titles out.
+ */
+export function plotGrid(margins: { left: number; right: number; top: number; bottom: number }) {
+  return { ...margins, outerBoundsMode: 'same' as const, outerBoundsContain: 'all' as const };
+}
+
+/**
+ * An axis title in the figures' style: the y title above the axis, read from
+ * its left end; the x title under the labels, at the axis' right end.
+ */
+export function axisTitle(axis: 'x' | 'y', name: string) {
+  const style = { color: MUTED, fontSize: 11 };
+  if (axis === 'x')
+    return {
+      name,
+      nameLocation: 'end' as const,
+      nameGap: 0,
+      nameTextStyle: { ...style, align: 'right' as const, verticalAlign: 'top' as const, padding: [24, 0, 0, 0] },
+    };
+  return { name, nameLocation: 'end' as const, nameGap: 12, nameTextStyle: { ...style, align: 'left' as const } };
+}
+
+/** A quantity with its unit, as an axis says it: "Daily mean (ppm)". */
+export function withUnitName(name: string, unit: string | null | undefined): string {
+  return unit ? `${name} (${unit})` : name;
+}
 
 /**
  * https://echarts.apache.org/en/api.html#echarts.init
@@ -151,6 +190,12 @@ export const STATS_CONTEXTS = [
   'space_type',
 ];
 
+/**
+ * The dimensions a relationship chart can split by, in menu order (#229).
+ * Filtration joins them with #235.
+ */
+export const SPLIT_DIMENSIONS = ['building_type', 'ventilation', 'ventilation_type'];
+
 /** Label lists for the dimensions whose keys are codes. */
 const KEY_OPTIONS: Record<string, OptionItem[]> = {
   country: countryOptions,
@@ -164,9 +209,31 @@ const KEY_OPTIONS: Record<string, OptionItem[]> = {
     { value: 'balanced mechanical ventilation', label: 'Balanced mechanical' },
   ],
   space_type: spaceTypeOptions,
+  occupancy: occupancyOptions,
+  air_filtration: yesNoOptions,
+  instrument_grade: equipmentGradeOptions,
   outdoor_env: outdoorEnvOptions,
   age_group: ageGroupOptions,
   socioeconomic_status: socioeconomicStatusOptions,
+  // bands keyed by the bound below them, each up to and with the next one:
+  // backend/api/services/explore/dimensions.py, TIME_RESOLUTION and STUDY_DURATION
+  time_resolution: [
+    { value: '0', label: '1 min or less' },
+    { value: '60', label: '1–5 min' },
+    { value: '300', label: '5–15 min' },
+    { value: '900', label: '15 min–1 h' },
+    { value: '3600', label: '1 h–1 day' },
+    { value: '86400', label: '1 day–2 weeks' },
+    { value: '1209600', label: 'Over 2 weeks' },
+  ],
+  study_duration: [
+    { value: '0', label: '1 month or less' },
+    { value: '1', label: '2–3 months' },
+    { value: '3', label: '4–6 months' },
+    { value: '6', label: '7–12 months' },
+    { value: '12', label: '1–2 years' },
+    { value: '24', label: 'Over 2 years' },
+  ],
 };
 
 /**
@@ -326,8 +393,11 @@ export function onBucketClick(chart: ChartClick, bucket: ExploreBucket): Explore
   if (chart.dimension.key === 'study') {
     void chart.router.push({ path: '/study', query: { id: key } });
   } else {
-    const refined = refine(chart.params, chart.dimension, key);
-    void chart.router.push({ path: '/data-hub', query: { filter: JSON.stringify(refined.filter) } });
+    // the bar's own scope, not its criteria alone: the pollutants and the
+    // years it was drawn for come with it, into the filters the data hub reads (#238)
+    applyExploreParams(refine(chart.params, chart.dimension, key));
+    useMapStore().showMap = false;
+    void chart.router.push('/data-hub');
   }
   return null;
 }

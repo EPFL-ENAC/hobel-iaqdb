@@ -1,46 +1,99 @@
 <template>
-  <div>
-    <div>
-      <div>
-        <div class="float-left text-bold">{{ study?.start_year }}</div>
-        <div class="float-right text-bold">{{ study?.end_year }}</div>
-      </div>
-      <q-linear-progress animation-speed="0" size="30px" color="secondary" :value="progress">
-        <div class="absolute-full flex flex-center">
-          <q-badge color="white" text-color="accent" :label="progressLabel" />
-        </div>
-      </q-linear-progress>
+  <dl v-if="study" class="study-facts">
+    <div class="study-facts__group">
+      <dt class="study-facts__label">{{ t('study_details.period') }}</dt>
+      <dd class="study-facts__value study-facts__period">
+        <span class="study-facts__years">{{ years ?? t('study_details.unknown_years') }}</span>
+        <span v-if="status" class="study-facts__status" :class="`study-facts__status--${status}`">
+          {{ t(`study_details.status.${status}`) }}
+        </span>
+      </dd>
     </div>
-    <fields-list :dbobject="study" :items="items" />
-    <div class="text-bold q-mt-md">{{ t('Contributors') }}</div>
-    <template
-      v-for="contributor in study?.contributors"
-      :key="contributor.id"
-    >
-      <fields-list :dbobject="contributor" :items="contactItems" />
-    </template>
-    <div class="text-bold q-mt-md">{{ t('Marker paper') }}</div>
-    <fields-list :dbobject="study" :items="refItems" />
-    <div class="q-mt-md">
-      <div class="text-bold">{{ t('study.license') }}</div>
-      <div class="on-right q-mt-sm">
-        <div class="text-caption">{{ licenseLabel }}</div>
-        <div class="text-help q-mt-xs">{{ licenseDescription }}</div>
-      </div>
+
+    <div class="study-facts__group">
+      <dt class="study-facts__label">{{ t('study_details.website') }}</dt>
+      <dd class="study-facts__value">
+        <a v-if="websiteUrl" :href="websiteUrl" target="_blank" rel="noopener" class="epfl">{{
+          shortUrl(websiteUrl)
+        }}</a>
+        <span v-else-if="study.website">{{ study.website }}</span>
+        <span v-else class="study-facts__none">{{ t('study_details.none') }}</span>
+      </dd>
     </div>
-    <div class="q-mt-md">
-      <div class="text-bold">IAQ ID</div>
-      <q-btn flat class="q-mt-sm text-caption" icon-right="link" no-caps :to="`/study?id=${study?.identifier}`" :label="study?.identifier"> </q-btn>
+
+    <div class="study-facts__group">
+      <dt class="study-facts__label">{{ t('study_details.contributors') }}</dt>
+      <dd class="study-facts__value">
+        <ul v-if="contributors.length" class="study-facts__people">
+          <li v-for="person in contributors" :key="person.id">
+            <div class="study-facts__name">{{ person.name }}</div>
+            <div v-if="person.institution" class="study-facts__muted">{{ person.institution }}</div>
+            <a
+              v-if="person.email_public && person.email"
+              :href="`mailto:${person.email}`"
+              class="epfl study-facts__email"
+            >
+              {{ person.email }}
+            </a>
+          </li>
+        </ul>
+        <span v-else class="study-facts__none">{{ t('study_details.none') }}</span>
+      </dd>
     </div>
-  </div>
+
+    <div class="study-facts__group">
+      <dt class="study-facts__label">{{ t('study_details.reference') }}</dt>
+      <dd class="study-facts__value">
+        <template v-if="study.citation || study.doi">
+          <p v-if="study.citation" class="study-facts__citation">{{ study.citation }}</p>
+          <div v-if="doiUrl" class="study-facts__doi">
+            <span class="study-facts__muted">{{ t('study_details.doi') }}</span>
+            <a :href="doiUrl" target="_blank" rel="noopener" class="epfl">{{ study.doi }}</a>
+          </div>
+        </template>
+        <span v-else class="study-facts__none">{{ t('study_details.none') }}</span>
+      </dd>
+    </div>
+
+    <div class="study-facts__group">
+      <dt class="study-facts__label">{{ t('study_details.license') }}</dt>
+      <dd class="study-facts__value">
+        <template v-if="license">
+          <div class="study-facts__name">{{ license.label }}</div>
+          <div class="study-facts__muted">{{ license.description }}</div>
+        </template>
+        <span v-else-if="study.license">{{ study.license }}</span>
+        <span v-else class="study-facts__none">{{ t('study_details.none') }}</span>
+      </dd>
+    </div>
+
+    <div class="study-facts__group">
+      <dt class="study-facts__label">{{ t('study_details.iaq_id') }}</dt>
+      <dd class="study-facts__value study-facts__id">
+        <span class="study-facts__code">{{ study.identifier }}</span>
+        <q-btn
+          flat
+          dense
+          round
+          size="sm"
+          color="grey-8"
+          icon="content_copy"
+          :aria-label="t('study_details.copy_id')"
+          :title="t('study_details.copy_id')"
+          @click="onCopyId"
+        />
+      </dd>
+    </div>
+  </dl>
 </template>
 
 <script setup lang="ts">
+import { copyToClipboard } from 'quasar';
 import { licenseOptions } from '@/utils/options';
-import FieldsList from '@/components/FieldsList.vue';
-import type { FieldItem } from '@/components/FieldsList.vue';
-import type { Study, Person } from '@/models';
-import { httpUrl } from '@/utils/strings';
+import { notifyError, notifyInfo } from '@/utils/notify';
+import { httpUrl, yearsRange } from '@/utils/strings';
+
+type Status = 'not_started' | 'in_progress' | 'completed';
 
 const catalogStore = useCatalogStore();
 const { t } = useI18n();
@@ -49,61 +102,170 @@ const currentYear = new Date().getFullYear();
 
 const study = computed(() => catalogStore.study);
 
-const progress = computed(() => {
-  if (!study.value) return 0;
-  if (!study.value.end_year) return 0.5;
-  if (!study.value.start_year) return study.value.end_year > currentYear ? 0.5 : 1;
-  return study.value.start_year > currentYear ? 0 : study.value.end_year > currentYear ? 0.5 : 1;
+const years = computed(() => yearsRange(study.value?.start_year, study.value?.end_year));
+
+/** Where the study stands this year. None when no year is known: there is nothing to tell it from. */
+const status = computed<Status | null>(() => {
+  const start = study.value?.start_year;
+  const end = study.value?.end_year;
+  if (!start && !end) return null;
+  if (start && start > currentYear) return 'not_started';
+  if (!end || end > currentYear) return 'in_progress';
+  return 'completed';
 });
-const progressLabel = computed(() =>
-  progress.value <= 0
-    ? t('not_started')
-    : progress.value >= 1
-      ? t('completed')
-      : t('in_progress'),
-);
 
-const licenseLabel = computed(
-  () => licenseOptions.find((lic) => lic.value === study.value?.license)?.label,
-);
-const licenseDescription = computed(
-  () => licenseOptions.find((lic) => lic.value === study.value?.license)?.description,
-);
+const websiteUrl = computed(() => httpUrl(study.value?.website));
 
-const items: FieldItem[] = [
-  {
-    field: 'website',
-    label: 'Website',
-    link: (val: Study) => httpUrl(val.website),
-  },
-];
+const contributors = computed(() => study.value?.contributors ?? []);
 
-const refItems: FieldItem[] = [
-  {
-    field: 'citation',
-    label: 'Citation',
-  },
-  {
-    field: 'doi',
-    label: 'DOI',
-    link: (val: Study) => httpUrl(val.doi) ?? (val.doi ? `https://doi.org/${val.doi}` : undefined),
-  },
-];
+const doiUrl = computed(() => {
+  const doi = study.value?.doi;
+  return httpUrl(doi) ?? (doi ? `https://doi.org/${doi}` : undefined);
+});
 
-const contactItems: FieldItem[] = [
-  {
-    field: 'name',
-    label: 'Name',
-  },
-  {
-    field: 'email',
-    label: 'Email',
-    visible: (val: Person) => val.email_public,
-    link: (val: Person) => `mailto:${val.email}`,
-  },
-  {
-    field: 'institution',
-    label: 'Institution / Company',
-  },
-];
+const license = computed(() => licenseOptions.find((option) => option.value === study.value?.license));
+
+/** The address as people read it: without the protocol and the last slash. */
+function shortUrl(url: string) {
+  return url.replace(/^https?:\/\//i, '').replace(/\/$/, '');
+}
+
+function onCopyId() {
+  if (!study.value) return;
+  void copyToClipboard(study.value.identifier)
+    .then(() => notifyInfo(t('study_details.id_copied')))
+    .catch(notifyError);
+}
 </script>
+
+<style scoped lang="scss">
+// a fact sheet: a small uppercase label over each value, thin lines between the groups, no bands
+.study-facts {
+  margin: 0;
+  font-size: 0.9375rem;
+  line-height: 1.5;
+  color: $grey-10;
+}
+
+.study-facts__group {
+  padding: 1rem 0;
+
+  &:first-child {
+    padding-top: 0;
+  }
+
+  & + & {
+    border-top: 1px solid $grey-4;
+  }
+}
+
+.study-facts__label {
+  margin-bottom: 0.375rem;
+  font-size: 0.75rem;
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: $grey-7;
+}
+
+.study-facts__value {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.study-facts__period {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+}
+
+// the years as a key number: large and light
+.study-facts__years {
+  font-size: 1.5rem;
+  font-weight: 300;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+}
+
+// a tag, not a button: a light pill, a dot of the state's color before its name
+.study-facts__status {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4em;
+  padding: 0.15em 0.7em;
+  border: 1px solid $grey-4;
+  border-radius: 999px;
+  background: $grey-2;
+  font-size: 0.75rem;
+  font-weight: 500;
+  line-height: 1.4;
+  color: $grey-9;
+
+  &::before {
+    content: '';
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: currentColor;
+  }
+
+  &--not_started {
+    color: $grey-7;
+  }
+
+  &--in_progress {
+    border-color: $figure-accent-tint;
+    background: $figure-accent-tint;
+    color: $figure-accent-strong;
+  }
+}
+
+.study-facts__people {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.study-facts__name {
+  font-weight: 500;
+}
+
+.study-facts__muted {
+  font-size: 0.875rem;
+  color: $grey-7;
+}
+
+// a line of its own, under the institution
+.study-facts__email {
+  display: inline-block;
+  font-size: 0.875rem;
+}
+
+.study-facts__none {
+  color: $grey-6;
+}
+
+.study-facts__citation {
+  margin: 0 0 0.25rem;
+}
+
+.study-facts__doi {
+  display: flex;
+  gap: 0.375rem;
+  font-size: 0.875rem;
+}
+
+.study-facts__id {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.study-facts__code {
+  min-width: 0;
+  font-size: 0.875rem;
+  font-variant-numeric: tabular-nums;
+  color: $grey-9;
+}
+</style>

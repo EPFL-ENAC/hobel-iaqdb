@@ -1,20 +1,4 @@
 import { defineStore, type StateTree } from 'pinia';
-import { withRange } from '@/utils/numbers';
-
-export type FilterParams = {
-  countries?: string[] | null;
-  cities?: string[] | null;
-  construction_years?: [number, number] | undefined;
-  altitudes?: [number, number] | undefined;
-  climate_zones?: string[] | null;
-  building_types?: string[] | null;
-  age_groups?: string[] | null;
-  socioeconomic_status?: string[] | null;
-  outdoor_envs?: string[] | null;
-  mechanical_ventilation?: string | null;
-  mechanical_ventilation_types?: string[] | null;
-  study_ids: string[] | null;
-};
 
 /** The filters as values: the store's, or a draft being edited before it is applied. */
 export interface FilterFields {
@@ -31,6 +15,13 @@ export interface FilterFields {
   outdoor_envs: string[];
   mechanical_ventilation: string | null;
   mechanical_ventilation_types: string[];
+  space_types: string[];
+  /** space use: occupied, unoccupied, mixed */
+  occupancies: string[];
+  air_filtrations: string[];
+  instrument_grades: string[];
+  /** where the instruments sample: wall, ceiling, desk */
+  placements: string[];
 }
 
 export const DEFAULT_CONSTRUCTION_YEARS = { min: 1800, max: new Date().getFullYear() };
@@ -126,6 +117,11 @@ export const useFiltersStore = defineStore(
     const outdoor_envs = ref<string[]>([]);
     const mechanical_ventilation = ref<string | null>(null);
     const mechanical_ventilation_types = ref<string[]>([]);
+    const space_types = ref<string[]>([]);
+    const occupancies = ref<string[]>([]);
+    const air_filtrations = ref<string[]>([]);
+    const instrument_grades = ref<string[]>([]);
+    const placements = ref<string[]>([]);
 
     const updates = ref(0);
 
@@ -143,29 +139,15 @@ export const useFiltersStore = defineStore(
       outdoor_envs.value = [];
       mechanical_ventilation.value = null;
       mechanical_ventilation_types.value = [];
+      space_types.value = [];
+      occupancies.value = [];
+      air_filtrations.value = [];
+      instrument_grades.value = [];
+      placements.value = [];
     }
 
     function notifyUpdate() {
       updates.value = updates.value + 1;
-    }
-
-    function asParams(): FilterParams {
-      const constructionsRange: [number, number] = [construction_years.value.min, construction_years.value.max];
-      const altitudesRange: [number, number] = [altitudes.value.min, altitudes.value.max];
-      return {
-        countries: countries.value.length > 0 ? [...countries.value] : null,
-        cities: cities.value.length > 0 ? [...cities.value] : null,
-        construction_years: withRange(constructionsRange, [DEFAULT_CONSTRUCTION_YEARS.min, DEFAULT_CONSTRUCTION_YEARS.max]) ? constructionsRange : undefined,
-        altitudes: withRange(altitudesRange, [DEFAULT_ALTITUDES.min, DEFAULT_ALTITUDES.max]) ? altitudesRange : undefined,
-        climate_zones: climate_zones.value ? [...climate_zones.value] : [],
-        building_types: building_types.value ? [...building_types.value] : [],
-        age_groups: age_groups.value ? [...age_groups.value] : [],
-        socioeconomic_status: socioeconomic_status.value ? [...socioeconomic_status.value] : [],
-        outdoor_envs: outdoor_envs.value ? [...outdoor_envs.value] : [],
-        mechanical_ventilation: mechanical_ventilation.value,
-        mechanical_ventilation_types: mechanical_ventilation_types.value ? [...mechanical_ventilation_types.value] : [],
-        study_ids: study_ids.value ? [...study_ids.value] : [],
-      };
     }
 
     return {
@@ -182,9 +164,13 @@ export const useFiltersStore = defineStore(
       outdoor_envs,
       mechanical_ventilation,
       mechanical_ventilation_types,
+      space_types,
+      occupancies,
+      air_filtrations,
+      instrument_grades,
+      placements,
       updates,
       reset,
-      asParams,
       notifyUpdate,
     };
   },

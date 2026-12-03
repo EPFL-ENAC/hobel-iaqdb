@@ -103,6 +103,66 @@ async def test_dataset_parameter_summary(session, clean_db, tmp_path):
     assert co2.n_buildings == 1 and co2.n_spaces == 2  # S9 is unlinked
     assert co2.first_at == fx.series[("co2", "S1")][0][0]
     assert co2.last_at == fx.series[("co2", "S1")][-1][0]
+    # readings every 10 minutes; S1 ends on a 70-minute gap, S9 has one reading
+    assert co2.time_step == 600
+
+
+async def test_time_step_takes_the_period_of_a_sample(session, clean_db, tmp_path):
+    fx, _ = await load_all(session, clean_db, tmp_path)
+    pm = await session.get(DatasetParameter, (fx.datasets["D2"], "pm2_5"))
+    # hourly readings, and one 24-hour sample of another instrument: the median
+    assert pm.time_step == 3600
+    # the sample alone: its period, though no reading follows it
+    sample = Row(
+        "D2",
+        "B2",
+        "S3",
+        "pm2_5",
+        "12",
+        "µg/m³",
+        start=START.isoformat(),
+        end=(START + timedelta(days=1)).isoformat(),
+        data_type="time_integrated",
+    )
+    path = write_csv(tmp_path / "sample.csv", [sample])
+    await MeasurementService(clean_db).load(fx.datasets["D2"], [path])
+    await session.refresh(pm)
+    assert pm.time_step == 86400
+    # one reading, no period: no time step
+    reading = Row("D2", "B2", "S3", "pm2_5", "12", "µg/m³", timestamp=START.isoformat())
+    path = write_csv(tmp_path / "reading.csv", [reading])
+    await MeasurementService(clean_db).load(fx.datasets["D2"], [path])
+    await session.refresh(pm)
+    assert pm.time_step is None
+
+
+async def test_fill_time_steps_of_data_loaded_before(session, clean_db, tmp_path):
+    """Migration 5c1e7a9b3f20 leaves the time steps empty. The fill sets the
+    values of a data upload, one dataset at a time, and a second run skips
+    the datasets already filled."""
+    await load_all(session, clean_db, tmp_path)
+
+    async def time_steps():
+        columns = select(
+            DatasetParameter.dataset_id,
+            DatasetParameter.parameter,
+            DatasetParameter.time_step,
+        )
+        return {(d, p): step for d, p, step in (await session.exec(columns)).all()}
+
+    uploaded = await time_steps()
+    assert None not in uploaded.values()
+    await session.exec(text("UPDATE dataset_parameter SET time_step = NULL"))
+    await session.commit()
+    service = MeasurementService(clean_db)
+    ids = await service.datasets_without_time_step()
+    assert ids == sorted({d for d, _ in uploaded})
+    await service.fill_time_steps(ids[0])
+    assert await service.datasets_without_time_step() == ids[1:]
+    for dataset_id in ids[1:]:
+        await service.fill_time_steps(dataset_id)
+    assert await time_steps() == uploaded
+    assert await service.datasets_without_time_step() == []
 
 
 async def test_continuous_aggregates_match_raw(session, clean_db, tmp_path):
