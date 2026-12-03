@@ -80,6 +80,7 @@ import { useDrillStack } from '@/composables/useDrillStack';
 import { useExploreRequest } from '@/composables/useExploreQuery';
 import { useFigureReference } from '@/composables/useFigureReference';
 import type { ExploreBenchmark, ExploreParams, ExploreResult } from '@/models';
+import { onFiltersApplied, useLatestRun } from '@/composables/useFilterUpdates';
 
 interface Props {
   /** what the pollutant is crossed with, e.g. "ventilation" */
@@ -107,7 +108,6 @@ const i18n = useI18n();
 const { t } = i18n;
 const { formatValue, describeSample, describeHidden } = useChartFormat();
 const router = useRouter();
-const filtersStore = useFiltersStore();
 const exploreStore = useExploreStore();
 
 /** the pollutants measured in at least one known group, under the filters; null until known */
@@ -122,6 +122,8 @@ const grouped = computed(() => {
 const parameters = useParameterChoice({ among: grouped });
 const { parameter, parameterOptions, parameterLabel, noDataMessage } = parameters;
 const showAll = ref(false);
+/** a newer refresh stops the rounds of the one under way */
+const beginRefresh = useLatestRun();
 
 const statsRequest = useExploreRequest('measurements');
 const shown = shallowRef<{ level: Level; loaded: ExploreResult } | null>(null);
@@ -189,6 +191,7 @@ const hint = computed(() => {
 
 /** Settle the pollutant, then restart from the groups: on mount and when the filters are applied. */
 async function refresh(): Promise<void> {
+  const live = beginRefresh();
   await groupedRequest.load(
     exploreStore.dimension(first.value)
       ? {
@@ -201,7 +204,9 @@ async function refresh(): Promise<void> {
         }
       : null,
   );
+  if (!live()) return;
   await parameters.refresh();
+  if (!live()) return;
   await restart();
 }
 
@@ -222,9 +227,7 @@ function onReference(b: ExploreBenchmark): void {
 }
 
 onMounted(() => void refresh());
-filtersStore.$onAction(({ name, after }) => {
-  if (name === 'notifyUpdate') after(() => void refresh());
-});
+onFiltersApplied(() => void refresh());
 
 function restart(): Promise<void> {
   const slug = parameter.value;

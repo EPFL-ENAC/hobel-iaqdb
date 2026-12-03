@@ -11,6 +11,7 @@ from api.config import config
 from api.db import get_engine, get_session
 from api.main import app
 from api.services.explore.cache import cache
+from api.services.explore.tables import CONTINUOUS_AGGREGATES
 from api.services.parameter import ParameterService
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy import text
@@ -75,7 +76,7 @@ async def clean_db(engine):
     cache.clear()
     async with engine.connect() as conn:
         conn = await conn.execution_options(isolation_level="AUTOCOMMIT")
-        for view in ("measurement_hour", "measurement_day"):
+        for view in CONTINUOUS_AGGREGATES:
             await conn.execute(
                 text(f"CALL refresh_continuous_aggregate('{view}', NULL, NULL)")
             )

@@ -6,6 +6,7 @@ from datetime import timedelta
 import pytest
 from api.models.catalog import Building, Dataset, Instrument, Space, Study
 from api.models.explore import ExploreQuery
+from api.services.explore import relationships
 from api.services.explore.cache import cache
 from api.services.explore.relationships import RelationshipService
 from api.services.measurement import MeasurementService
@@ -221,6 +222,72 @@ async def test_pairs_with_a_catalog_metric(client, session, clean_db, tmp_path):
         params={"agg": "pairs", "x": "co2", "y": "space.occupancy_density"},
     )
     assert response.status_code == 422
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [
+        {"agg": "pairs", "x": "space.occupancy_density", "y": "co2"},
+        {"agg": "pairs", "x": "space.floor_area", "y": "air_temperature"},
+        {"agg": "pairs", "x": "space.occupancy_density", "y": "co2", "by": ["country"]},
+        {
+            "agg": "pairs",
+            "x": "space.floor_area",
+            "y": "co2",
+            "from": "2023-03-01",
+            "to": "2023-04-01",
+        },
+        {
+            "agg": "pairs",
+            "x": "space.floor_area",
+            "y": "co2",
+            "filter": {"$space": {"type": "office"}},
+        },
+        {"agg": "partners", "x": "space.occupancy_density"},
+        {"agg": "partners", "x": "space.floor_area", "to": "2023-03-01"},
+    ],
+)
+async def test_metric_routes_read_whole_months(
+    session, clean_db, tmp_path, monkeypatch, fields
+):
+    """Over whole months, the metric pairs and partners read
+    `measurement_month` and give the result of `measurement_day`."""
+    await loaded_fixture(session, clean_db, tmp_path)
+    if "filter" in fields:
+        fields = {**fields, "filter": json.dumps(fields["filter"])}
+    query = ExploreQuery(**fields)
+    assert relationships.space_grain("hour", query) == "month"
+    assert relationships.space_grain("day", query) == "month"
+
+    def rounded(value):
+        # the monthly means sum the daily means in another order
+        if isinstance(value, float):
+            return float(f"{value:.9g}")
+        if isinstance(value, dict):
+            return {k: rounded(v) for k, v in value.items()}
+        if isinstance(value, (list, tuple)):
+            return [rounded(v) for v in value]
+        return value
+
+    async def run():
+        cache.clear()
+        return rounded(
+            (await RelationshipService(session).query(query, 1)).model_dump()
+        )
+
+    monthly = await run()
+    monkeypatch.setattr(relationships, "whole_months", lambda query: False)
+    assert relationships.space_grain("hour", query) == "day"
+    assert monthly == await run()
+    if fields["agg"] == "pairs" and "to" not in fields:
+        assert monthly["buckets"] and monthly["buckets"][0]["points"]
+
+
+def test_metric_routes_read_days_within_a_month():
+    for period in ({"from": "2023-03-02"}, {"to": "2023-03-04"}):
+        query = ExploreQuery(agg="pairs", x="space.floor_area", y="co2", **period)
+        assert relationships.space_grain("hour", query) == "day"
+        assert relationships.space_grain("raw", query) == "raw"
 
 
 async def test_matrix_pearson_and_spearman(client, session, clean_db, tmp_path):

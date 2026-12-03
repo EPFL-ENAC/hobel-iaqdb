@@ -12,7 +12,11 @@ from api.services.explore.filters import (
     apply_fact_filter,
     criteria_of,
 )
-from api.services.explore.tables import GRAIN_TABLES
+from api.services.explore.tables import (
+    GRAIN_TABLES,
+    WITHOUT_ID_INDEXES,
+    measurement_hour_bin,
+)
 from fastapi import HTTPException
 from sqlalchemy import func
 from sqlmodel import col, select
@@ -46,6 +50,8 @@ class Fact:
         # readings behind a row: 1 at raw, the bucket count otherwise
         self.n = self.table.c[n] if n else None
         self.c = self.table.c
+        # whether a filter goes in as a literal list of ids (filters.py)
+        self.indexed = table.name not in WITHOUT_ID_INDEXES
 
     def frame(self) -> Frame:
         t = self.table
@@ -69,7 +75,29 @@ class Fact:
             statement = statement.where(self.time < query.to)
         if self.grain == "raw" and query.qualifier:
             statement = statement.where(self.c.value_qualifier.in_(query.qualifier))
-        return apply_fact_filter(self.table, statement, filter)
+        return apply_fact_filter(self.table, statement, filter, literal=self.indexed)
+
+
+def whole_months(query: ExploreQuery) -> bool:
+    """Whether the period starts and ends on a month: a monthly table then
+    selects the readings of a daily or an hourly one. `to` is exclusive."""
+    return all(day is None or day.day == 1 for day in (query.from_, query.to))
+
+
+class BinFact(Fact):
+    """grain=hour from `measurement_hour_bin` (bins.py): the hourly means by
+    series, month and bin. The time is the month, so a period must start and
+    end on a month."""
+
+    def __init__(self):
+        self.grain = "hour"
+        self.table = measurement_hour_bin
+        self.time = self.table.c.month
+        # the means are in bins: `low`, `high` and the sums replace them
+        self.value = None
+        self.n = self.table.c.n
+        self.c = self.table.c
+        self.indexed = False
 
 
 class SpaceFact(Fact):

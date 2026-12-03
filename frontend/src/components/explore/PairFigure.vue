@@ -124,6 +124,7 @@ import { useParametersWithRecords, useSplitChoice } from '@/composables/useConte
 import { useExploreRequest } from '@/composables/useExploreQuery';
 import type { ExploreBucket, ExploreParams } from '@/models';
 import RelationshipDownload from '@/components/explore/RelationshipDownload.vue';
+import { onFiltersApplied, useLatestRun } from '@/composables/useFilterUpdates';
 
 use([SVGRenderer, ScatterChart, LineChart, GridComponent, TooltipComponent]);
 
@@ -139,7 +140,6 @@ type Method = 'pearson' | 'spearman';
 const props = withDefaults(defineProps<Props>(), { height: 320 });
 const { t, locale } = useI18n();
 const { formatValue } = useChartFormat();
-const filtersStore = useFiltersStore();
 const exploreStore = useExploreStore();
 
 /** the pair the figure opens on, when both have data together: the one most survey respondents asked for (#229) */
@@ -266,13 +266,14 @@ async function partnersOf(request: typeof probe, slug: string): Promise<Set<stri
  * The first pick is probed alone; past it one request names every variable
  * measured with another, not a probe each.
  */
-async function settleX(): Promise<boolean> {
+async function settleX(live: () => boolean): Promise<boolean> {
   await coverage.refresh();
+  if (!live()) return false;
   const offered = coverage.options.value.map((opt) => opt.value);
   const first = x.value && offered.includes(x.value) ? x.value : offered.includes(DEFAULT_X) ? DEFAULT_X : offered[0];
   if (first) {
     const found = await partnersOf(probe, first);
-    if (!found) return false;
+    if (!found || !live()) return false;
     if (found.size) {
       x.value = first;
       partners.value = found;
@@ -280,20 +281,20 @@ async function settleX(): Promise<boolean> {
     }
   }
   const partnered = await probe.load({ agg: 'partnered', ...scope() });
-  if (!partnered) return false;
+  if (!partnered || !live()) return false;
   const withAny = new Set(partnered.buckets.flatMap((b) => (b.n && b.key[0] ? [b.key[0]] : [])));
   x.value = offered.find((slug) => withAny.has(slug)) ?? null;
-  return loadPartners();
+  return loadPartners(live);
 }
 
-/** The partners of x, for the Y menu. */
-async function loadPartners(): Promise<boolean> {
+/** The partners of x, for the Y menu; `live` false: a newer refresh replaced this one. */
+async function loadPartners(live: () => boolean = () => true): Promise<boolean> {
   if (!x.value) {
     partners.value = new Set();
     return true;
   }
   const found = await partnersOf(probe, x.value);
-  if (!found) return false;
+  if (!found || !live()) return false;
   partners.value = found;
   return true;
 }
@@ -307,13 +308,13 @@ function settleY(preferred: string | null = null): void {
 }
 
 /** The partners of y, for the X menu; x is one of them, as y is a partner of x. */
-async function narrowX(): Promise<void> {
+async function narrowX(live: () => boolean = () => true): Promise<void> {
   if (!y.value) {
     partnersOfY.value = null;
     return;
   }
   const found = await partnersOf(probeY, y.value);
-  if (found) partnersOfY.value = found;
+  if (found && live()) partnersOfY.value = found;
 }
 
 function reload(): void {
@@ -322,12 +323,16 @@ function reload(): void {
   void pairsRequest.load(pair ? { agg: 'pairs', ...pair, method: method.value, ...by, ...scope() } : null);
 }
 
+/** a newer refresh stops the rounds of the one under way */
+const beginRefresh = useLatestRun();
+
 /** Settle both menus, then load: on mount and when the filters are applied. */
 async function refresh(): Promise<void> {
-  if (!(await settleX())) return;
+  const live = beginRefresh();
+  if (!(await settleX(live))) return;
   settleY();
   reload();
-  await narrowX();
+  await narrowX(live);
 }
 
 async function onX(value: string | null): Promise<void> {
@@ -355,9 +360,7 @@ function onSplit(value: string | null): void {
 }
 
 onMounted(() => void refresh());
-filtersStore.$onAction(({ name, after }) => {
-  if (name === 'notifyUpdate') after(() => void refresh());
-});
+onFiltersApplied(() => void refresh());
 // a correlation matrix cell opens its pair here
 exploreStore.$onAction(({ name, args }) => {
   if (name !== 'showPair') return;

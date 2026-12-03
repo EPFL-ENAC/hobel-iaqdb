@@ -24,8 +24,8 @@ from api.services.explore.envelope import (
     key_text,
     number,
 )
-from api.services.explore.facts import Fact, check_raw_cap
-from api.services.explore.filters import parse_filter
+from api.services.explore.facts import Fact, check_raw_cap, whole_months
+from api.services.explore.filters import parse_filter, resolve_fact_filter
 from api.services.explore.load import heavy, sort_memory
 from api.services.explore.schema import METRICS
 from fastapi import HTTPException
@@ -229,6 +229,7 @@ class RelationshipService:
             # partners scans every parameter, not only x
             scanned = [] if agg in ("partners", "partnered") else slugs
             await check_raw_cap(self.session, filter, scanned)
+        filter = await resolve_fact_filter(self.session, filter)
         # the metric routes read one row per space and day: light
         async with heavy(self.session, query.x not in METRICS):
             buckets, grain_label = await self._dispatch(
@@ -376,7 +377,7 @@ class RelationshipService:
     def _per_space(self, grain, query, filter):
         """y per (dataset, space): the mean of its readings, weighted by the
         readings behind each aggregate row."""
-        fact = Fact(space_grain(grain))
+        fact = Fact(space_grain(grain, query))
         inner = select(
             fact.c.dataset_id.label("dataset_id"),
             fact.c.space_id.label("space_id"),
@@ -532,7 +533,7 @@ class RelationshipService:
         if query.by:
             raise HTTPException(status_code=422, detail="partners takes no `by`")
         entity, attr = query.x.split(".")
-        fact = Fact(space_grain(grain))
+        fact = Fact(space_grain(grain, query))
         spaces = select(
             fact.c.parameter, fact.c.dataset_id, fact.c.space_id, fact.c.building_id
         )
@@ -601,12 +602,15 @@ class RelationshipService:
         return union_all(*cells)
 
 
-def space_grain(grain: str) -> str:
+def space_grain(grain: str, query: ExploreQuery) -> str:
     """The table a per-space query reads. The weighted mean of the daily rows
     equals the one of the hourly rows, and a range of whole days selects the
-    same readings in both: hour reads day, 24 times fewer rows. Raw stays raw,
-    as its qualifier filter has no aggregate."""
-    return "day" if grain in ("hour", "day") else grain
+    same readings in both: hour reads day, 24 times fewer rows. In the same
+    way, a range of whole months reads month, about 30 times fewer rows than
+    day. Raw stays raw, as its qualifier filter has no aggregate."""
+    if grain not in ("hour", "day"):
+        return grain
+    return "month" if whole_months(query) else "day"
 
 
 def attr_of(spec) -> str:

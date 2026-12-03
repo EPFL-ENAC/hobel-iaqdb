@@ -69,6 +69,7 @@ import { exploreFilter, exploreRange } from '@/api/explore';
 import { useChartFormat } from '@/composables/useChartFormat';
 import { useExploreRequest } from '@/composables/useExploreQuery';
 import type { ExploreBucket } from '@/models';
+import { onFiltersApplied } from '@/composables/useFilterUpdates';
 
 /** datasets are not scored: their files' unit and format apply to a few columns only */
 type ScoredEntity = 'studies' | 'buildings' | 'spaces';
@@ -84,7 +85,6 @@ const props = withDefaults(defineProps<Props>(), { limit: 15 });
 const i18n = useI18n();
 const { t } = i18n;
 const { formatCount, formatShare, withPollutants } = useChartFormat();
-const filtersStore = useFiltersStore();
 const exploreStore = useExploreStore();
 /** the selected pollutants, which the figure counts together */
 const eyebrowText = computed(() => withPollutants(props.eyebrow, exploreStore.parameters));
@@ -142,9 +142,7 @@ function reload(): void {
 
 onMounted(reload);
 watch(entity, reload);
-filtersStore.$onAction(({ name, after }) => {
-  if (name === 'notifyUpdate') after(reload);
-});
+onFiltersApplied(reload);
 
 /**
  * No entity matches the filters. `meta.n` counts filled values here, so a

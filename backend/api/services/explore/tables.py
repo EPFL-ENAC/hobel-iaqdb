@@ -39,9 +39,56 @@ def _aggregate(name: str, bucket: str) -> Table:
 
 measurement_hour = _aggregate("measurement_hour", "hour")
 measurement_day = _aggregate("measurement_day", "day")
+# the metric pairs and partners over whole months (relationships.space_grain)
+measurement_month = _aggregate("measurement_month", "month")
+
+# the width of a bin of `measurement_hour_bin`, in the unit of the parameter.
+# The migration that creates the view holds the same widths: a change here
+# needs a migration that creates the view again.
+BIN_WIDTHS = {"co2": 10, "tvoc": 1}
+
+# the hourly means of each series and month, by bin: bin k holds the means in
+# (k * width, (k + 1) * width]
+measurement_hour_bin = Table(
+    "measurement_hour_bin",
+    aggregates_metadata,
+    Column("dataset_id", Integer),
+    Column("study_id", Integer),
+    Column("building_id", Integer),
+    Column("space_id", Integer),
+    Column("instrument_id", Integer),
+    Column("parameter", String),
+    Column("month", TIMESTAMP),
+    Column("bin", Float),
+    # hourly means in the bin, and the readings behind them
+    Column("hours", BigInteger),
+    Column("n", BigInteger),
+    # sums of mean * n, of mean and of mean * mean
+    Column("weighted", Float),
+    Column("total", Float),
+    Column("squares", Float),
+    # the lowest and the highest hourly mean in the bin
+    Column("low", Float),
+    Column("high", Float),
+)
+
+# the views without an index on the id columns (create_group_indexes =
+# false): a filter reaches them as a subquery, because there a literal list of
+# ids only adds planning time (filters.apply_fact_filter)
+WITHOUT_ID_INDEXES = frozenset({"measurement_hour_bin", "measurement_month"})
+
+# the continuous aggregates, in the order of their refresh: a view after the
+# view it reads
+CONTINUOUS_AGGREGATES = (
+    "measurement_hour",
+    "measurement_day",
+    "measurement_hour_bin",
+    "measurement_month",
+)
 
 # grain -> (table, time column name, value column name, count column or None)
 GRAIN_TABLES = {
+    "month": (measurement_month, "month", "mean", "n"),
     "day": (measurement_day, "day", "mean", "n"),
     "hour": (measurement_hour, "hour", "mean", "n"),
     "raw": (measurement, "ts", "value", None),

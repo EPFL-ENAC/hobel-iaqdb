@@ -2,8 +2,10 @@
 process memory, the `explore_cache` table, the computation, and the warm-up
 job that computes the stale rows again."""
 
+import asyncio
 import gzip
 import json
+import time
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -11,11 +13,13 @@ from api.models.explore import ExploreQuery
 from api.models.measurement import ExploreCacheEntry
 from api.scripts.explore_bench import REQUESTS, url_of
 from api.services.catalog_version import CatalogVersionService
+from api.services.explore import cache as explore_cache
 from api.services.explore import warmup
-from api.services.explore.cache import cache, key_of
+from api.services.explore.cache import cache, key_of, unless_gone
 from api.services.explore.load import heavy
 from api.services.explore.routes import ROUTES, explore_params
 from sqlalchemy import text
+from sqlmodel.ext.asyncio.session import AsyncSession
 from tests.fixtures import make_catalog
 from tests.test_stats_metadata import loaded_fixture
 
@@ -293,3 +297,87 @@ async def test_metric_queries_read_days_with_the_hourly_result(
         ):
             assert gx == pytest.approx(ex)
             assert gy == pytest.approx(ey)
+
+
+class LeavingClient:
+    """The receive side of a GET whose client closes the connection after
+    `after` seconds, as uvicorn gives it."""
+
+    def __init__(self, after: float):
+        self.after = after
+        self.sent_body = False
+
+    async def receive(self) -> dict:
+        if not self.sent_body:
+            self.sent_body = True
+            return {"type": "http.request", "body": b"", "more_body": False}
+        await asyncio.sleep(self.after)
+        return {"type": "http.disconnect"}
+
+
+async def running(engine, marker: str) -> int:
+    """The statements of the other connections whose text holds `marker`."""
+    async with engine.connect() as conn:
+        rows = await conn.execute(
+            text(
+                "SELECT count(*) FROM pg_stat_activity"
+                " WHERE state = 'active' AND pid <> pg_backend_pid()"
+                " AND query LIKE :marker"
+            ),
+            {"marker": f"%{marker}%"},
+        )
+        return rows.scalar_one()
+
+
+async def test_a_client_that_leaves_stops_its_query(session, clean_db):
+    """The page aborts the requests of an old filter: their query stops in
+    Postgres, and the session works for the next request."""
+    marker = "explore_cancel_test"
+
+    async def slow():
+        await session.exec(text(f"SELECT pg_sleep(5) AS {marker}"))
+        return "done"
+
+    started = time.perf_counter()
+    found = await unless_gone(LeavingClient(0.2), slow(), ("slot",))
+    assert found is None
+    assert time.perf_counter() - started < 2
+    await session.rollback()
+    for _ in range(20):
+        if not await running(clean_db, marker):
+            break
+        await asyncio.sleep(0.05)
+    assert await running(clean_db, marker) == 0
+    assert (await session.exec(text("SELECT 1"))).one() == (1,)
+
+
+async def test_a_waiting_request_keeps_the_computation(session, clean_db, monkeypatch):
+    """If its client leaves while another request waits for the same answer,
+    the computation goes on, and both requests get it once computed."""
+    calls = []
+    real = explore_cache.compute_entry
+
+    async def slow_compute(session, route, params, version):
+        calls.append(route)
+        await asyncio.sleep(0.4)
+        return await real(session, route, params, version)
+
+    monkeypatch.setattr(explore_cache, "compute_entry", slow_compute)
+    await make_catalog(session)
+    params = {"entity": "buildings", "by": ["country"]}
+    slot = cache.slot_of("metadata", params, 1)
+
+    async def other():
+        async with AsyncSession(clean_db, expire_on_commit=False) as own:
+            await asyncio.sleep(0.05)
+            return await cache.get(own, "metadata", params, 1)
+
+    waiting = asyncio.ensure_future(other())
+    first = await unless_gone(
+        LeavingClient(0.2), cache.get(session, "metadata", params, 1), slot
+    )
+    second = await waiting
+    assert first is not None and first[1] == "computed"
+    assert second[1] == "memory"
+    assert calls == ["metadata"]
+    assert cache.waiting == {} and cache.locks == {}
