@@ -84,6 +84,7 @@ class Row:
     instrument: str = "I1"
     statistic: str = ""
     qualifier: str = ""
+    context: str = ""
 
     def as_csv(self) -> dict:
         return {
@@ -101,6 +102,7 @@ class Row:
             "real_unit": self.unit,
             "inferred_unit": self.inferred_unit,
             "value_qualifier": self.qualifier,
+            "context_json": self.context,
         }
 
 

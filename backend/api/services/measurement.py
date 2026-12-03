@@ -72,6 +72,7 @@ OPTIONAL_COLUMNS = (
     "statistic",
     "inferred_unit",
     "value_qualifier",
+    "context_json",
 )
 # a header this close to an absent column is a misspelling of it, and its
 # data would be silently dropped: rejected. Low enough for `value_qualifer`,
@@ -98,6 +99,27 @@ CSV_OPTIONS = (
     "header = true, all_varchar = true, union_by_name = true,"
     " quote = '\"', escape = '\"'"
 )
+# The processed CSVs put the size of a particle count in `context_json`, under
+# the slug PARTICLE_NUMBER: a cumulative size (`particle_size_threshold_um`), a
+# size bin (`particle_size_bin` "0.3-0.5 µm", or `particle_size_bin_lower_um`
+# and `_upper_um`) or a size fraction (`particle_size_fraction`). Each size has
+# a parameter of its own (docs/236-particle-number-size-bins.md), as (lower µm,
+# upper µm, size fraction, slug): a cumulative size has no lower limit. A size
+# not listed here, and a fluorescent particle count (`fluorescence_class`), is
+# an unknown parameter: no size is mixed with another.
+PARTICLE_NUMBER = "particle_number_concentration"
+PARTICLE_SIZES = (
+    (None, 1.0, None, "pn1"),
+    (None, 2.5, None, "pn25"),
+    (None, 10.0, None, "pn10"),
+    (0.3, 0.5, None, "pn_0_3_0_5"),
+    (0.5, 1.0, None, "pn_0_5_1"),
+    (1.0, 2.5, None, "pn_1_2_5"),
+    (2.5, 5.0, None, "pn_2_5_5"),
+    (5.0, 10.0, None, "pn_5_10"),
+    (None, None, "ultrafine particles", "total_ufp"),
+)
+SIZE_BIN = r"^\s*([0-9.]+)\s*-\s*([0-9.]+)"
 # advisory lock (pg_advisory_lock(int)) serializing every measurement writer
 WRITE_LOCK = 0x1A0F
 _local_write_lock = asyncio.Lock()
@@ -192,10 +214,18 @@ def _classified_sql(files: list[str], columns: set[str]) -> str:
     def c(name: str) -> str:
         return f'"{name}"' if name in columns else "NULL::VARCHAR"
 
+    def size(key: str) -> str:
+        return f"json_extract_string(context, '$.{key}')"
+
+    def size_bin(group: int) -> str:
+        bin_ = size("particle_size_bin")
+        return f"try_cast(regexp_extract({bin_}, '{SIZE_BIN}', {group}) AS DOUBLE)"
+
     return f"""
-    WITH raw AS (
+    WITH source AS (
         SELECT
-            coalesce(trim(parameter), '') AS slug,
+            coalesce(trim(parameter), '') AS source_slug,
+            {c("context_json")} AS context_text,
             coalesce(trim(data_type), '') AS data_type,
             coalesce(trim({c("statistic")}), '') AS statistic,
             nullif(trim(building_id), '') AS building_ident,
@@ -213,6 +243,42 @@ def _classified_sql(files: list[str], columns: set[str]) -> str:
                      THEN NULL ELSE trim({c("inferred_unit")}) END
             ) AS unit
         FROM read_csv({files_sql}, {CSV_OPTIONS})
+    ),
+    sized AS (
+        SELECT *,
+            {size("fluorescence_class")} AS fluorescence,
+            {size("particle_size_fraction")} AS size_fraction,
+            coalesce(
+                try_cast({size("particle_size_bin_lower_um")} AS DOUBLE),
+                {size_bin(1)}
+            ) AS size_lower,
+            coalesce(
+                try_cast({size("particle_size_threshold_um")} AS DOUBLE),
+                try_cast({size("particle_size_bin_upper_um")} AS DOUBLE),
+                {size_bin(2)}
+            ) AS size_upper
+        FROM (
+            SELECT *, CASE WHEN source_slug = '{PARTICLE_NUMBER}'
+                                AND json_valid(context_text)
+                           THEN context_text END AS context
+            FROM source
+        )
+    ),
+    raw AS (
+        SELECT s.* EXCLUDE (source_slug, context_text, context, fluorescence,
+                            size_fraction, size_lower, size_upper),
+            CASE WHEN coalesce(fluorescence, size_fraction, size_lower::VARCHAR,
+                               size_upper::VARCHAR) IS NULL
+                 THEN source_slug
+                 WHEN fluorescence IS NULL AND z.slug IS NOT NULL THEN z.slug
+                 ELSE source_slug || ' [' || concat_ws(' ', fluorescence,
+                     size_fraction, coalesce(size_lower || '-', '≤')
+                     || size_upper || ' µm') || ']' END AS slug
+        FROM sized s
+        LEFT JOIN particle_sizes z
+            ON z.lower IS NOT DISTINCT FROM s.size_lower
+           AND z.upper IS NOT DISTINCT FROM s.size_upper
+           AND z.fraction IS NOT DISTINCT FROM s.size_fraction
     ),
     typed AS (
         SELECT r.*, d.factor, d.off, d.unit AS accepted_unit, k.slug AS known_slug,
@@ -297,6 +363,13 @@ class MeasurementReader:
                 for p in parameters
                 for unit, conv in p.conversions.items()
             ],
+        )
+        con.execute(
+            "CREATE TABLE particle_sizes"
+            " (lower DOUBLE, upper DOUBLE, fraction VARCHAR, slug VARCHAR)"
+        )
+        con.executemany(
+            "INSERT INTO particle_sizes VALUES (?, ?, ?, ?)", PARTICLE_SIZES
         )
         con.execute("CREATE TABLE buildings (identifier VARCHAR, id INTEGER)")
         con.executemany(
