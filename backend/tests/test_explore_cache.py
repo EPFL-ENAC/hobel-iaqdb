@@ -381,3 +381,65 @@ async def test_a_waiting_request_keeps_the_computation(session, clean_db, monkey
     assert second[1] == "memory"
     assert calls == ["metadata"]
     assert cache.waiting == {} and cache.locks == {}
+
+
+async def test_the_computation_stops_once_every_client_left(
+    session, clean_db, monkeypatch
+):
+    """A request in line keeps no computation going once its own client left:
+    it leaves the line, and the computation it waited for stops."""
+    calls = []
+
+    async def slow_compute(session, route, params, version):
+        calls.append(route)
+        await asyncio.sleep(5)
+
+    monkeypatch.setattr(explore_cache, "compute_entry", slow_compute)
+    params = {"entity": "buildings", "by": ["country"]}
+    slot = cache.slot_of("metadata", params, 1)
+
+    async def other():
+        async with AsyncSession(clean_db, expire_on_commit=False) as own:
+            await asyncio.sleep(0.05)
+            work = cache.get(own, "metadata", params, 1)
+            return await unless_gone(LeavingClient(0.25), work, slot)
+
+    started = time.perf_counter()
+    waiting = asyncio.ensure_future(other())
+    work = cache.get(session, "metadata", params, 1)
+    first = await unless_gone(LeavingClient(0.1), work, slot)
+    second = await waiting
+    assert first is None and second is None
+    assert time.perf_counter() - started < 2
+    assert calls == ["metadata"]
+    assert cache.waiting == {} and cache.locks == {}
+    assert slot not in cache.memory
+
+
+async def test_clear_keeps_the_requests_in_line(session, clean_db, monkeypatch):
+    """`clear()` while a request waits for a computation: the request stays
+    in line, and the line is empty once it has its answer."""
+    real = explore_cache.compute_entry
+
+    async def slow_compute(session, route, params, version):
+        await asyncio.sleep(0.3)
+        return await real(session, route, params, version)
+
+    monkeypatch.setattr(explore_cache, "compute_entry", slow_compute)
+    await make_catalog(session)
+    params = {"entity": "buildings", "by": ["country"]}
+    slot = cache.slot_of("metadata", params, 1)
+
+    async def other():
+        async with AsyncSession(clean_db, expire_on_commit=False) as own:
+            await asyncio.sleep(0.05)
+            return await cache.get(own, "metadata", params, 1)
+
+    first = asyncio.ensure_future(cache.get(session, "metadata", params, 1))
+    second = asyncio.ensure_future(other())
+    await asyncio.sleep(0.15)
+    cache.clear()
+    assert cache.others_wait(slot, first)
+    assert (await first)[1] == "computed"
+    assert (await second)[1] == "memory"
+    assert cache.waiting == {}

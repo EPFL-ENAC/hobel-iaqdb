@@ -44,6 +44,8 @@ PERCENTILES = literal_column(f"ARRAY{list(SHARES)}")
 MIN_GROUP_SPACES = 3
 # the aggregations whose buckets give the sample behind them (#232)
 SAMPLED = ("stats", "exceedance")
+# the sample of a group without rows: no dataset, building or space (`_sample`)
+NO_SAMPLE = (0, 0, 0)
 
 
 def _sample(fact: Fact) -> list:
@@ -154,15 +156,21 @@ class MeasurementQueryService:
         found = (await self.session.exec(statement)).all()
         samples = await self._month_sample(query, filter, specs)
         size = len(keys)
+
+        def sample(key: tuple) -> tuple:
+            # a group that a stale `measurement_month` lacks counts as no
+            # sample: it gets `enough` false, and the charts hide it
+            return samples.get(key, NO_SAMPLE)
+
         if agg == "exceedance":
             # without keys an empty scan still yields one row, of null hours
-            rows = [(*row, *samples[tuple(row[:size])]) for row in found if row[size]]
+            rows = [(*row, *sample(tuple(row[:size]))) for row in found if row[size]]
         else:
             by_key: dict[tuple, list] = {}
             for row in found:
                 by_key.setdefault(tuple(row[:size]), []).append(row[size:])
             rows = [
-                self._binned_stats(key, found, samples[key])
+                self._binned_stats(key, found, sample(key))
                 for key, found in by_key.items()
             ]
         return [self._bucket(agg, query, size, row) for row in rows]
