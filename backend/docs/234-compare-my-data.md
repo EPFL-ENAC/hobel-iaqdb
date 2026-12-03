@@ -69,7 +69,7 @@ The reader maps the columns in a table, one row per column of the file:
 
 | Setting | Choices | Default |
 | --- | --- | --- |
-| Role | timestamp, pollutant, ignore | the first column that parses as a time is the timestamp, the others are ignored |
+| Role | timestamp, pollutant, ignore | the first column that parses as a time is the timestamp. A column whose name matches a parameter is a pollutant. The others are ignored |
 | Pollutant | the parameters of `/stats/schema` | the parameter whose slug or label matches the column name |
 | Unit | the units of the parameter's conversions | the canonical unit, or the unit in the column name, for example `CO2 [ppb]` |
 | Timestamp format | ISO 8601, `dd.MM.yyyy HH:mm`, `dd/MM/yyyy HH:mm`, `MM/dd/yyyy HH:mm`, Unix seconds | the first format that parses the first 100 rows |
@@ -78,7 +78,7 @@ Each column with the pollutant role is one series. Two or more columns can map t
 
 The table shows the first five values of each mapped column after the conversion, so the reader can see a wrong unit.
 
-The timestamps are wall-clock times, as in the database. A trailing UTC offset or `Z` is dropped and the clock time is kept, as `measurement.py` does. A value accepts `.` as the decimal mark. If the file delimiter is not a comma, a value also accepts `,`.
+The timestamps are wall-clock times, as in the database. A trailing UTC offset or `Z` is dropped and the clock time is kept, as `measurement.py` does. A value accepts `.` as the decimal mark. A value with one comma between digits and no dot, for example `70,5`, reads as a decimal comma, whatever the delimiter. In a comma-delimited file such a cell is quoted.
 
 ### No silent drops
 
@@ -168,24 +168,29 @@ The rank card sends one request: `agg=quantiles&by=parameter&grain=space` with t
 - Backend tests, changed: `tests/test_stats_measurements.py` and `tests/test_stats_schema.py`.
 - Frontend, new state and logic: `stores/compare.ts`, and `parse.ts`, `levels.ts` and `compare.worker.ts` in `utils/compare/`.
 - Frontend, new views: `CompareDialog.vue`, `CompareColumns.vue` and `CompareBar.vue` in `components/compare/`, and `components/explore/RankFigure.vue`.
-- Frontend, new composables: `useMyPatternLine.ts` and `usePatternRequests.ts`.
+- Frontend, new composables: `useMyPatternLine.ts`, `usePatternRequests.ts`, and `useFilterDialog.ts`, which lets the bar of the reader's data open the filters on the buildings.
 - Frontend, new tests: `levels.spec.ts` and `parse.spec.ts` in `utils/compare/`.
 - Frontend, changed pages and charts: `ExplorePage.vue`, `ExploreHero.vue`, and the four figure files `DistributionFigure.vue`, `DistributionTable.vue`, `ExceedanceFigure.vue` and `PatternFigure.vue`.
-- Frontend, changed shared files: `models.ts`, `charts.ts` for the color of the reader's data, and the English strings.
-- Tooling: Vitest as a dev dependency, and `npm test` runs it. The path filters of `frontend.yml` and `backend.yml` include `backend/tests/compare_parity/`.
+- Frontend, changed chart helpers: `patternChart.ts`, `figureDrawings.ts` and `figureImage.ts`, and `FilterBar.vue`.
+- Frontend, changed shared files: `models.ts`, `charts.ts` and `quasar.variables.scss` for the color of the reader's data, and the English strings.
+- Tooling: Vitest as a dev dependency, and `npm test` runs it. The path filters of `frontend.yml` include `backend/tests/compare_parity/`. Those of `backend.yml` already cover it.
 
 ## Tests
 
 ### The parity fixture
 
-`backend/tests/compare_parity/readings.csv` is a wide file, as a reader loads it. It has a timestamp column and three value columns: two CO2 spaces in ppb and one air temperature in °F. It covers two months and three seasons, with readings every 5 and every 10 minutes. It also has an hour with one reading, a day with a gap, `NA` cells and one bad timestamp.
+`backend/tests/compare_parity/readings.csv` is a wide file, as a reader loads it. It has a timestamp column and three value columns: two CO2 spaces in ppb and one air temperature in °F. It covers four days in three months and three seasons: 28 and 29 February, 1 March and 1 June 2024. Room 1 and the temperature have a reading every 5 minutes, room 2 every 10 minutes. The file also has an hour with one reading, a day with no data for room 2, `NA` cells, a value that does not parse, a decimal comma and one bad timestamp.
 
-`backend/tests/compare_parity/expected.json` holds the values for each pollutant, computed once by the backend:
+`backend/tests/compare_parity/mapping.json` maps the columns as a reader would. It also gives the thresholds, the hemisphere and the period of the requests.
+
+`backend/tests/compare_parity/expected.json` holds the values for each pollutant. `make_expected.py`, in the same folder, computes them in plain Python with the rules of the data upload and of the explore SQL, not with the backend. The file holds:
 
 - the `stats` at the grains `hour`, `day` and `space`,
 - the `exceedance` at a threshold, at the same grains,
 - the `stats` at `grain=day` by `month_of_year`, by `month` and by `season`,
 - the counts of each bin: loaded, missing, unparseable.
+
+Run `make_expected.py` again only on purpose, from `backend/`: `.venv/bin/python -m tests.compare_parity.make_expected`.
 
 `test_compare_parity.py` loads the fixture as a dataset of one building, through the data upload path, and queries `/stats/measurements`. It compares every value with `expected.json` within a relative 1e-9. The test refuses the binned path: it queries a period that cuts a month, so that `width_for` returns None.
 
