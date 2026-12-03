@@ -17,7 +17,14 @@
  * the charts further down do not load with the first ones and do not slow them
  * (docs/199-explore-load-performance.md). Until then the chapter holds one screen
  * of height, which keeps the next chapters out of range.
+ *
+ * The observer stays on after that: `visible` tells the figures whether the
+ * chapter is still within one screen of the viewport. A figure out of view
+ * defers its reload after a filter change until the chapter comes back
+ * (docs/199-explore-filter-change-latency.md).
  */
+import { CHAPTER_VISIBLE } from '@/composables/useFilterUpdates';
+
 interface Props {
   title: string;
   lead?: string;
@@ -33,22 +40,27 @@ const headingId = useId();
 
 const figures = useTemplateRef<HTMLElement>('figures');
 const shown = ref(false);
+/** within one screen of the viewport now; `shown` stays true once it was */
+const visible = ref(false);
+provide(CHAPTER_VISIBLE, readonly(visible));
 let observer: IntersectionObserver | undefined;
 
 function watchScroll() {
   const box = figures.value;
-  if (shown.value || observer || !box) return;
+  if (observer || !box) return;
   if (typeof IntersectionObserver === 'undefined') {
     shown.value = true;
+    visible.value = true;
     return;
   }
   // the first callback comes after the next layout: it sees the figures that
   // the page mounted above in the same update
   observer = new IntersectionObserver(
     (entries) => {
-      if (!entries.some((entry) => entry.isIntersecting)) return;
-      shown.value = true;
-      observer?.disconnect();
+      const entry = entries[entries.length - 1];
+      if (!entry) return;
+      visible.value = entry.isIntersecting;
+      if (entry.isIntersecting) shown.value = true;
     },
     { rootMargin: '100% 0px' },
   );

@@ -1,13 +1,20 @@
 ---
-status: draft
+status: accepted
 issue: 199
 last_updated: 2026-12-03
-summary: After a filter change, the Explore page sends 77 requests and some wait 5 to 21 s. The server computes aborted requests, and figures reload off screen. Twelve heavy queries share 2 slots, and the queries read every hourly row. The plan cuts the requests in the frontend, stops aborted work, and moves stats, exceedance and correlation to summary tables. The target is 300 ms for each request.
+summary: After a filter change, the Explore page sent 77 requests and some waited 5 to 21 s. Phases 0 to 4 shipped on 2026-12-03. The page reloads the chapter in view only, the server stops aborted work, and the hour-grain statistics and the metric pairs read two small views. Chapters 1 to 3 now compute each request in about 300 ms or less, with five sample requests as the exception. Chapter 4 waits for phase 5 and the instrument rule.
 ---
 
 # Explore latency after a filter change
 
 Issue #199, second part. The plan `199-explore-load-performance.md` made the default Explore page fast with a shared cache and a warm-up job. A filter change makes new cache keys, so each request computes again. This plan finds why these requests are slow and gives a strategy in phases. The target is 300 ms.
+
+## Status on 2026-12-03
+
+- Phases 0 to 4 shipped. Each phase section tells under "Delivered" where the code differs from the plan.
+- Phase 5 did not start. It waits for open decision 3, the instrument rule.
+- Phase 6 did not start. HTTP/2 is a change of the ingress, in the configuration repository of the cluster, not in this repository.
+- The section "Measured results" gives the times after phase 4, and the section "Open items" lists the requests that still miss the target.
 
 ## Problem
 
@@ -111,6 +118,8 @@ Phases 1 and 2 change no result. Phases 3 and 5 give approximate results for per
 3. Add a mode that clicks Apply three times, 300 ms apart, and aborts the requests of the earlier clicks.
 4. Report the 50th percentile, the 95th percentile and the maximum. Report the `compute` time of `Server-Timing` for each request.
 
+Delivered. `explore_bench.py` has the options `--filter` (none, country, countries, space-type, years, instrument), `--chapter`, `--clicks` with `--gap`, `--mode page` or `--mode seq`, `--cold` and `--connections`. The requests file holds 3 boot lines and 77 lines for a filter change. Two pairs of these lines are alternates: a run sends the `[coverage]` line or the `[daycount]` line of a pair, depending on the filter. So one run of the whole page sends 75 requests.
+
 ### Phase 1, the frontend sends fewer requests
 
 - A figure off screen does not reload on `notifyUpdate`. It marks itself as stale. When its chapter comes into view, the figure reloads. `ExploreChapter.vue` keeps the visible state of the chapter, not only `shown`.
@@ -118,6 +127,14 @@ Phases 1 and 2 change no result. Phases 3 and 5 give approximate results for per
 - The live count of the filter dialog waits 300 ms after the last change of the draft before it sends a request (`FilterDialog.vue:144-158`).
 
 Expected result: one click on Apply sends the 5 requests of the hero and the filter bar, plus the requests of the visible chapter. This gives 6 to 37 requests instead of 77.
+
+Delivered as planned, in `composables/useFilterUpdates.ts`:
+
+- `onFiltersApplied` runs the reload of a figure after `notifyUpdate`. A figure can be in a chapter more than one screen away from the view. Then it marks itself stale. If the chapter comes back, the figure reloads. `ExploreChapter.vue` provides this visible state.
+- `useLatestRun` gives each refresh a generation number. Seven figures send in rounds and use it: `GroupFigure`, `DistributionFigure`, `PatternFigure`, `ExceedanceFigure`, `CorrelationFigure`, `PairFigure` and `RelationshipFigure`.
+- The live count of `FilterDialog.vue` waits 300 ms after the last edit of the draft. The applied filters count at once.
+
+With the hero and the filter bar, one click on Apply now sends 6 requests for chapter 2 and 35 for chapter 4.
 
 ### Phase 2, the server stops work that no client waits for
 
@@ -127,6 +144,17 @@ Expected result: one click on Apply sends the 5 requests of the hero and the fil
 - Filter as id lists. `apply_fact_filter` in `api/services/explore/filters.py` first resolves the criteria of each entity to a list of ids. The query then uses `column = ANY(:ids)`. The id lists go into the memory cache, under the filter and the catalog version. If a list is empty, the route returns an empty result at once.
 
 Expected result: a second click on Apply stops the work of the first click. Statistics queries take about half the time.
+
+Delivered, with these differences:
+
+- Cancel. `unless_gone()` in `cache.py` runs the computation as a task. A second task reads the messages of the request until `http.disconnect`. `cache.waiting` counts the requests in line for the lock of each cache slot. If the client leaves and no other request waits for the same slot, the route cancels the task and answers 499.
+- Literal ids. The ids go into the statement as a literal list, `IN (7, 8, ...)`, not as a bound array. With a bound array, the plan of a prepared statement does not see the ids.
+- Large filters. If a block matches more than `MAX_LITERAL_IDS` (2000) rows, it stays a subquery. Such a filter keeps most rows, so the index does not help.
+- No memory cache of the ids. The read of the ids takes 1 to 4 ms.
+- No shortcut for an empty list. The statement with an empty list returns no rows.
+- Tables without id indexes. Only `measurement`, `measurement_hour` and `measurement_day` have an index on the id columns. The views of phases 3 and 4 have none, so they get the subquery (`WITHOUT_ID_INDEXES` in `tables.py`). On these views, the 1822 ids of the US and CH filter added 40 to 70 ms of planning. The statement on `measurement_hour_bin` also ran slower, 52 ms against 30 ms.
+
+On `measurement_day`, the two forms cost about the same: 190 to 240 ms for the literal list and 195 to 218 ms for the subquery, planning included.
 
 ### Phase 3, bin tables for statistics and exceedance at hour grain
 
@@ -152,9 +180,31 @@ In all other cases, the route uses the live query of today.
 
 Expected result: 20 to 58 ms instead of 157 to 706 ms. These requests no longer take a heavy slot.
 
+Delivered as one view, not two tables. `measurement_hour_bin` is a continuous aggregate, a view that TimescaleDB refreshes from `measurement_hour`. The code is in `api/services/explore/bins.py` and `measurements.py`.
+
+- A row holds one series, month and bin. A series is a dataset, study, building, space, instrument and parameter. The row has the count of hourly means and the readings behind them. It also has three sums (mean times readings, mean, mean squared) and the lowest and the highest mean. The mean and the standard deviation come from the sums over the bins, so the second table of the plan is not necessary.
+- The widths are 10 ppm for CO2 and 1 for TVOC (`BIN_WIDTHS` in `tables.py`, and a copy in the migration). The other parameters keep the live query.
+- Bin k holds the means in `(k * width, (k + 1) * width]`, as `ceil(mean / width) - 1` in float8. The bins have no upper limit, so there is no open bin.
+- `first_bin_above` takes the bin of the next float above the threshold, through `math.nextafter`. If this bin differs from the bin of the threshold, the threshold is on an edge.
+- A percentile follows `percentile_cont`. Inside a bin, the rank goes on a straight line from the lowest to the highest mean. The result is exact at the ends of a bin and within one width inside it.
+- The sample counts (datasets, buildings, spaces) come from `measurement_month` of phase 4. That view has the same series and months, and 54 268 rows against 404 755.
+- The bin path takes no heavy slot.
+
+If all of these are true, the route uses the view:
+
+- The grain is `hour`, and the agg is `stats` or `exceedance`.
+- All parameters of the query have the same width.
+- The time dimensions of `by` are `year`, `month`, `month_of_year`, `season` or `season_year` only.
+- `from` and `to` are on the first day of a month (`whole_months`). The frontend sends whole years, so the usual filters meet this.
+- For `exceedance`, the threshold is on an edge.
+
+The migration creates the view without data, then fills it outside the transaction. On the development database, the view holds 404 755 rows and 62 MB, and a full refresh takes 13 s. `refresh_all()` refreshes it after `measurement_hour`.
+
 ### Phase 4, a monthly table for the metric pairs and partners
 
 This is phase 3 of plan 199. `measurement_month` holds the count and the sum for each dataset, space, parameter and month. The 8 metric pairs and the 8 metric partners read it instead of `measurement_day`. Today they take 0.37 to 0.55 s. The estimate is less than 50 ms.
+
+Delivered. `measurement_month` is a continuous aggregate on `measurement_day`, with the same columns: the readings, the mean weighted by the readings, the minimum and the maximum. A row holds one series and month. If the grain is `hour` or `day`, and `from` and `to` are on the first day of a month, `relationships.space_grain` reads this view. Otherwise, it reads `measurement_day`. The bin path of phase 3 reads its sample counts here too. On the development database, the view holds 54 268 rows and 12 MB, and a full refresh takes 3.7 s.
 
 ### Phase 5, a pair table and rank bins for the relationships chapter
 
@@ -168,11 +218,15 @@ The first step of this phase measures the size of the tables for all pairs of pa
 
 Expected result, an estimate: 50 to 300 ms for the 10 pairs of the Spearman matrix, and less than 100 ms for the partners and the pair chart. No relationship request then takes a heavy slot, except the live fallbacks.
 
+Not started on 2026-12-03. It waits for open decision 3.
+
 ### Phase 6, connections and guards
 
 - HTTP/2 at the ingress of the cluster. The browser then sends all requests on one connection. In development, the frontend calls uvicorn directly, and uvicorn has no HTTP/2. So the local benchmark stays on HTTP/1.1.
 - The test of `--timeout-keep-alive=0` that plan 199 left open in phase 5.
 - A `statement_timeout` on the request path, not on the warm-up. A query over the limit returns an error, and the figure says that the chart takes too long under these filters. This guard comes after phase 5 only. Before that, a cold Spearman matrix on all data takes 36 s, and the guard breaks the page before the warm-up ends.
+
+Not started on 2026-12-03. The ingress is in the configuration repository of the cluster, so the HTTP/2 change needs the agreement of the team that runs the cluster.
 
 ## Expected results
 
@@ -187,6 +241,40 @@ All values with "estimate" come from the measurements and prototypes above, not 
 | Phase 4 | same | 7.7 s | same |
 | Phase 5 | same | about 300 ms, estimate | less than 300 ms for each chapter, estimate |
 
+## Measured results
+
+The benchmark of phase 0 ran on 2026-12-03 after phase 4, on the stack of the section "Measurement", with a cold cache. The filters are GB, US and CH, and the years 2019 to 2021. Each run sends the requests of one chapter as the figures send them, round after round. The times are the `compute` values of `Server-Timing`, for the requests that computed.
+
+| Filter | Chapter | Requests | Compute p95 | Compute max | Last answer |
+| --- | --- | --- | --- | --- | --- |
+| GB | 1 | 19 | 120 ms | 200 ms | 275 ms |
+| GB | 2 | 6 | 16 ms | 16 ms | 36 ms |
+| GB | 3 | 30 | 208 ms | 223 ms | 411 ms |
+| GB | 4 | 35 | 2667 ms | 4626 ms | 4701 ms |
+| US, CH | 1 | 19 | 109 ms | 172 ms | 208 ms |
+| US, CH | 2 | 6 | 12 ms | 12 ms | 34 ms |
+| US, CH | 3 | 30 | 519 ms | 608 ms | 861 ms |
+| US, CH | 4 | 35 | 6718 ms | 14267 ms | 14427 ms |
+| 2019 to 2021 | 1 | 19 | 127 ms | 131 ms | 174 ms |
+| 2019 to 2021 | 2 | 6 | 50 ms | 50 ms | 72 ms |
+| 2019 to 2021 | 3 | 30 | 267 ms | 306 ms | 386 ms |
+| 2019 to 2021 | 4 | 35 | 1866 ms | 6665 ms | 6789 ms |
+
+Other runs on the same day:
+
+- GB, chapter 3, one request at a time: the slowest request computed in 157 ms.
+- US and CH, chapter 3, one request at a time: five sample requests took 272 to 565 ms, and `dist-stats` took 226 ms. All other requests took less than 150 ms.
+- US and CH, chapter 3, three clicks on Apply 300 ms apart: the server aborted 12 requests of the first clicks. The requests of the last click computed in 991 ms at p95 and 1009 ms at most.
+- GB, the whole page with 6 connections: 75 requests in 5.4 s. The requests of chapter 4 took up to 5.0 s.
+
+Before phase 4, one statement of the US and CH statistics on the bin path took 229 ms. Now the sample comes from `measurement_month`, and the views get the subquery. The statement takes 41 ms with a cached plan, and 120 to 150 ms on a new connection.
+
+## Open items
+
+- Sample requests. `ExceedanceFigure` sends four `exc-sample-*` requests, and `PatternFigure` sends `pattern-sample`. Each asks for `agg=stats` at day grain for all parameters, but the figures read only the key, `enough` and `meta.min_spaces`. The percentiles make these requests take 270 to 565 ms with the US and CH filter. A proposal: an agg that gives the sample only, read from `measurement_month` for whole months. For the CO2 statistics by country with the US and CH filter, the sample statement on that view takes 6 to 22 ms.
+- Chapter 4. The relationship requests take up to 14.3 s. Phase 5 covers them.
+- Statistics by a time dimension on the bin path. With no filter, `stats` by space type and month gives 1485 buckets. The statement takes 190 to 220 ms, and the work in Python about 170 ms. No request of the page asks for this today.
+
 ## Tests
 
 - Bin tables: a test on the test database (TimescaleDB on port 5433) runs the bin path and the live path. The counts and the exceedance at bin edges must be equal. The percentiles must agree within one bin width. A threshold off the edges must give the live result.
@@ -196,10 +284,18 @@ All values with "estimate" come from the measurements and prototypes above, not 
 - Frontend: a figure off screen sends no request on `notifyUpdate`. If its chapter comes into view, it sends its requests. If a newer refresh starts, a refresh in rounds stops.
 - Benchmark: the script of phase 0 runs before and after each phase.
 
+Delivered on 2026-12-03, with 232 backend tests that pass:
+
+- `tests/test_explore_bins.py`: the bin path against the live path on the test database, for statistics, exceedance and the sample counts. It also covers the widths of the view, the edge rule and the percentiles.
+- `tests/test_explore_cache.py`: a client that leaves stops its query, and a request that waits for the same slot keeps the computation.
+- `tests/test_stats_measurements.py`: the literal ids give the subquery result, and only the tables with id indexes get the literal list.
+- `tests/test_stats_relationships.py`: the metric pairs and partners from `measurement_month` against `measurement_day`.
+- The frontend tests of phase 1 are not written.
+
 ## Open decisions
 
-1. The bin width of each parameter. A width that is too wide gives a visible error in the percentiles. A width that is too narrow makes the table large. The proposal is the display precision of each parameter.
-2. A custom threshold off the bin edges. The proposal is the live query, which is exact but slow. The other choice is the nearest edge, which is fast but approximate.
+1. The bin width of each parameter. A width that is too wide gives a visible error in the percentiles. A width that is too narrow makes the table large. The proposal is the display precision of each parameter. Phase 3 shipped 10 ppm for CO2 and 1 for TVOC. The other parameters keep the live query.
+2. A custom threshold off the bin edges. The proposal is the live query, which is exact but slow. The other choice is the nearest edge, which is fast but approximate. Phase 3 shipped the live query.
 3. The instrument rule of plan 199, open decision 3. It must be taken before phase 5.
 4. A note on approximate values. Percentiles are within one bin width, and Spearman r is within 0.01. The proposal is no note, because the errors are below what the charts show. The team must make sure that this is true for each parameter.
 5. The limit of the `statement_timeout` guard of phase 6.
@@ -220,5 +316,6 @@ All values with "estimate" come from the measurements and prototypes above, not 
 
 ## Files
 
-- Backend: `api/services/explore/cache.py`, `filters.py`, `measurements.py`, `relationships.py`, `load.py`, `api/services/measurement.py` for `refresh_all()`, a migration for the new tables, `api/scripts/explore_bench.py` and `explore_requests.txt`.
-- Frontend: `components/explore/ExploreChapter.vue`, `composables/useExploreQuery.ts`, `GroupFigure.vue`, `DistributionFigure.vue`, `PatternFigure.vue`, `FilterDialog.vue`.
+- Backend: `api/services/explore/cache.py`, `filters.py`, `facts.py`, `tables.py`, `bins.py`, `measurements.py`, `relationships.py`, `api/services/measurement.py` for `refresh_all()`, `api/scripts/explore_bench.py` and `explore_requests.txt`.
+- Migrations: `2026_12_03_1200-b3e9d27a4c61_measurement_hour_bin.py` and `2026_12_03_1300-84758ea77961_measurement_month.py`.
+- Frontend: `composables/useFilterUpdates.ts`, `components/explore/ExploreChapter.vue`, the figures of `components/explore/`, `components/filters/FilterDialog.vue` and `composables/useMetadataDrill.ts`.

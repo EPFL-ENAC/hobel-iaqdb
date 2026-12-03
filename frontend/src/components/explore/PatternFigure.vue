@@ -102,6 +102,7 @@ import { useDrillStack } from '@/composables/useDrillStack';
 import { useExploreRequest } from '@/composables/useExploreQuery';
 import { useFigureReference } from '@/composables/useFigureReference';
 import type { ExploreBenchmark, ExploreParams, ExploreResult } from '@/models';
+import { onFiltersApplied, useLatestRun } from '@/composables/useFilterUpdates';
 
 use([
   SVGRenderer,
@@ -156,7 +157,6 @@ const props = withDefaults(defineProps<Props>(), { height: 404 });
 const { t, locale } = useI18n();
 const { formatValue, formatShare, describeReference, describeSample, describeHidden, withPollutants } =
   useChartFormat();
-const filtersStore = useFiltersStore();
 const exploreStore = useExploreStore();
 
 /** the spaces of each pollutant: one with fewer than the minimum has no point to show (#232) */
@@ -250,8 +250,12 @@ const splitOptions = computed(() =>
   })),
 );
 
+/** a newer refresh stops the rounds of the one under way */
+const beginRefresh = useLatestRun();
+
 /** The spaces of each pollutant, then the pollutant, then the year, then load: on mount and when the filters are applied. */
 async function refresh(): Promise<void> {
+  const live = beginRefresh();
   await sampleRequest.load({
     filter: exploreFilter(),
     ...exploreRange(),
@@ -260,7 +264,9 @@ async function refresh(): Promise<void> {
     grain: 'day',
     ...(exploreStore.parameters.length ? { parameters: [...exploreStore.parameters] } : {}),
   });
+  if (!live()) return;
   await parameters.refresh();
+  if (!live()) return;
   await reloadYears();
 }
 
@@ -287,9 +293,7 @@ function onSplit(value: PatternSplit): void {
 }
 
 onMounted(() => void refresh());
-filtersStore.$onAction(({ name, after }) => {
-  if (name === 'notifyUpdate') after(() => void refresh());
-});
+onFiltersApplied(() => void refresh());
 
 /** another reference: the same periods, against it */
 function onReference(b: ExploreBenchmark): void {

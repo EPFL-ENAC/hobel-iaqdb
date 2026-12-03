@@ -86,7 +86,8 @@ import {
 import { useExploreQuery } from '@/composables/useExploreQuery';
 import { useFilterSummary } from '@/composables/useFilterSummary';
 import { DEFAULT_MEASUREMENT_YEARS, rebound } from '@/stores/filters';
-import { useQuasar } from 'quasar';
+import type { ExploreParams } from '@/models';
+import { debounce, useQuasar } from 'quasar';
 
 interface Props {
   modelValue: boolean;
@@ -138,11 +139,14 @@ watch(
 function open(): void {
   Object.assign(draft, appliedDraft());
   current.value = props.section;
+  // the applied filters count at once; the edits that follow wait for a pause
+  recount.cancel();
+  counted.value = countParams();
 }
 
 /** the datasets the draft leaves, with a selected pollutant when there are some */
-const totalQuery = useExploreQuery('metadata', () =>
-  props.modelValue
+function countParams(): ExploreParams | null {
+  return props.modelValue
     ? {
         entity: 'datasets',
         by: ['study'],
@@ -150,8 +154,27 @@ const totalQuery = useExploreQuery('metadata', () =>
         ...exploreRange(draft),
         ...(draft.parameters.length ? { parameters: [...draft.parameters] } : {}),
       }
-    : null,
+    : null;
+}
+
+/**
+ * The count follows the draft 300 ms after its last edit: a slider drag or a
+ * run of clicks sends one request, not one for each step. A closed dialog
+ * stops counting at once.
+ */
+const counted = shallowRef<ExploreParams | null>(countParams());
+const recount = debounce(() => (counted.value = countParams()), 300);
+watch(
+  countParams,
+  (next) => {
+    if (next) return recount();
+    recount.cancel();
+    counted.value = null;
+  },
+  { deep: true },
 );
+onBeforeUnmount(() => recount.cancel());
+const totalQuery = useExploreQuery('metadata', () => counted.value);
 const total = {
   count: computed(() => totalQuery.result.value?.meta.n ?? null),
   loading: totalQuery.loading,

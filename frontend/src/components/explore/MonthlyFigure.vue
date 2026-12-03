@@ -46,6 +46,7 @@ import {
 import { exploreFilter, exploreRange } from '@/api/explore';
 import { useChartFormat } from '@/composables/useChartFormat';
 import { useExploreRequest } from '@/composables/useExploreQuery';
+import { onFiltersApplied } from '@/composables/useFilterUpdates';
 
 use([SVGRenderer, BarChart, GridComponent, TooltipComponent]);
 
@@ -59,7 +60,6 @@ interface Props {
 const props = withDefaults(defineProps<Props>(), { height: 260 });
 const { t, locale } = useI18n();
 const { formatCount, formatCompact } = useChartFormat();
-const filtersStore = useFiltersStore();
 const exploreStore = useExploreStore();
 
 const MONTHS = Array.from({ length: 12 }, (_, i) => String(i + 1));
@@ -79,9 +79,7 @@ function reload(): void {
 }
 
 onMounted(reload);
-filtersStore.$onAction(({ name, after }) => {
-  if (name === 'notifyUpdate') after(reload);
-});
+onFiltersApplied(reload);
 
 const monthNames = computed(() => {
   const format = new Intl.DateTimeFormat(locale.value, { month: 'short', timeZone: 'UTC' });

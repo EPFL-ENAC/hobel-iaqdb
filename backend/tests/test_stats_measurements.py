@@ -3,9 +3,16 @@ from datetime import datetime
 
 import pytest
 from api.models.catalog import Building, Instrument
+from api.models.explore import ExploreQuery
+from api.services.explore import filters
 from api.services.explore.cache import cache
+from api.services.explore.facts import BinFact, Fact
+from api.services.explore.measurements import MeasurementQueryService
+from api.services.explore.relationships import RelationshipService
 from api.services.explore.seasons import season_year_of
+from api.services.explore.tables import BIN_WIDTHS
 from sqlalchemy import literal
+from sqlalchemy.dialects import postgresql
 from sqlmodel import select
 from tests.expected import series_of, stats_of
 from tests.fixtures import daily, hourly, mean
@@ -53,10 +60,13 @@ async def test_stats_by_country_at_each_grain(client, session, clean_db, tmp_pat
         assert bucket["n"] == expected.pop("n")
         assert bucket["n_records"] == expected.pop("n_records")
         for name, value in expected.items():
-            assert bucket["stats"][name] == pytest.approx(value, rel=1e-6), (
-                grain,
-                name,
+            # at grain=hour the percentiles come from bins of 10 ppm (bins.py)
+            close = (
+                pytest.approx(value, abs=BIN_WIDTHS["co2"])
+                if grain == "hour" and name.startswith("p")
+                else pytest.approx(value, rel=1e-6)
             )
+            assert bucket["stats"][name] == close, (grain, name)
 
 
 async def test_groups_give_their_sample(
@@ -535,3 +545,80 @@ async def test_query_plans_use_the_parameter_time_index(session, clean_db, tmp_p
         ).all()
     )
     assert "Index" in plan and "parameter" in plan, plan
+
+
+@pytest.mark.parametrize(
+    "filter",
+    [
+        {"$space": {"type": "office"}},
+        {"identifier": "study-a", "$building": {"country": ["CH"]}},
+        {"$building": {"country": ["DE"]}},
+        {"$building": {"country": ["XX"]}},
+        {"$instrument": {"identifier": "I2"}},
+    ],
+)
+async def test_id_lists_give_the_subquery_result(
+    session, clean_db, tmp_path, monkeypatch, filter
+):
+    """The literal ids of `resolve_fact_filter` select the same rows as the
+    subquery they replace."""
+    await loaded_fixture(session, clean_db, tmp_path)
+
+    def rounded(value):
+        # another plan sums the floats in another order
+        if isinstance(value, float):
+            return float(f"{value:.9g}")
+        if isinstance(value, dict):
+            return {k: rounded(v) for k, v in value.items()}
+        if isinstance(value, list):
+            return [rounded(v) for v in value]
+        return value
+
+    async def both(service, **fields):
+        query = ExploreQuery(filter=json.dumps(filter), **fields)
+        literal = await service(session).query(query, 1)
+        monkeypatch.setattr(filters, "MAX_LITERAL_IDS", -1)
+        subquery = await service(session).query(query, 1)
+        monkeypatch.undo()
+        assert rounded(literal.model_dump()) == rounded(subquery.model_dump())
+
+    for grain in ("raw", "hour", "day", "space"):
+        await both(
+            MeasurementQueryService,
+            agg="stats",
+            by=["parameter"],
+            grain=grain,
+        )
+    await both(
+        RelationshipService,
+        agg="pairs",
+        x="co2",
+        y="air_temperature",
+        grain="hour",
+    )
+
+
+@pytest.mark.parametrize(
+    "fact, literal",
+    [
+        (Fact("hour"), True),
+        (Fact("day"), True),
+        (Fact("month"), False),
+        (BinFact(), False),
+    ],
+)
+def test_id_lists_only_where_an_index_uses_them(fact, literal):
+    """A literal list of ids on the tables with an index on the id columns,
+    and the subquery on the views without one: there the list only adds
+    planning time."""
+    filter = filters.FactFilter(
+        {"$building": {"country": ["CH"]}}, {"building": [7, 8]}
+    )
+    statement = fact.where(select(fact.c.parameter), ExploreQuery(), filter, [])
+    sql = str(
+        statement.compile(
+            dialect=postgresql.dialect(), compile_kwargs={"literal_binds": True}
+        )
+    )
+    assert ("IN (7, 8)" in sql) == literal
+    assert ("IN (SELECT" in sql) != literal

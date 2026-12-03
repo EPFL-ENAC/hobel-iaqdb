@@ -82,6 +82,7 @@ import { useChartFormat } from '@/composables/useChartFormat';
 import { useExploreRequest } from '@/composables/useExploreQuery';
 import { useMetadataDrill } from '@/composables/useMetadataDrill';
 import type { ExploreBucket, ExploreEntity } from '@/models';
+import { onFiltersApplied } from '@/composables/useFilterUpdates';
 
 type Mode = 'datasets' | 'spaces' | 'records';
 const MODES: Mode[] = ['datasets', 'spaces', 'records'];
@@ -98,7 +99,6 @@ interface Props {
 const props = withDefaults(defineProps<Props>(), { limit: 10, layout: 'inline' });
 const { t } = useI18n();
 const { formatCount, formatCompact, formatShare, withPollutants } = useChartFormat();
-const filtersStore = useFiltersStore();
 const exploreStore = useExploreStore();
 
 /** what one bar counts */
@@ -171,9 +171,7 @@ function reload(): void {
 }
 
 onMounted(reload);
-filtersStore.$onAction(({ name, after }) => {
-  if (name === 'notifyUpdate') after(reload);
-});
+onFiltersApplied(reload);
 
 /**
  * The rows name the selected pollutants: the eyebrow does not. Below the

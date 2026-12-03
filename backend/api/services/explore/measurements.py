@@ -1,6 +1,8 @@
 """`GET /stats/measurements`: group-by over `measurement_day`,
 `measurement_hour`, the raw hypertable or the long-term mean of each space."""
 
+import math
+
 from api.models.catalog import Building, Dataset, Instrument, Space, Study
 from api.models.explore import (
     Bucket,
@@ -12,6 +14,7 @@ from api.models.explore import (
     Stats,
 )
 from api.models.measurement import DatasetParameter
+from api.services.explore import bins
 from api.services.explore.dimensions import DimensionSpec, Frame, resolve
 from api.services.explore.envelope import (
     check_parameters,
@@ -20,8 +23,12 @@ from api.services.explore.envelope import (
     key_text,
     number,
 )
-from api.services.explore.facts import Fact, SpaceFact, check_raw_cap
-from api.services.explore.filters import apply_joined_filter, parse_filter
+from api.services.explore.facts import BinFact, Fact, SpaceFact, check_raw_cap
+from api.services.explore.filters import (
+    apply_joined_filter,
+    parse_filter,
+    resolve_fact_filter,
+)
 from api.services.explore.load import heavy
 from api.services.explore.tables import instrument_links
 from fastapi import HTTPException
@@ -30,7 +37,8 @@ from sqlmodel import col, select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 AGGS = ("coverage", "count", "stats", "exceedance")
-PERCENTILES = literal_column("ARRAY[0.05, 0.25, 0.5, 0.75, 0.95]")
+SHARES = (0.05, 0.25, 0.5, 0.75, 0.95)
+PERCENTILES = literal_column(f"ARRAY{list(SHARES)}")
 # below this a group is a room or two (#232): its bucket keeps its numbers
 # but gets `enough` false, and the charts hide it
 MIN_GROUP_SPACES = 3
@@ -79,6 +87,7 @@ class MeasurementQueryService:
         else:
             if grain == "raw":
                 await check_raw_cap(self.session, filter, query.parameters)
+            filter = await resolve_fact_filter(self.session, filter)
             buckets = await self._aggregate(agg, grain, query, filter, specs)
         meta = Meta(
             source="measurements",
@@ -96,6 +105,9 @@ class MeasurementQueryService:
         return await finish(self.session, query, filter, meta, buckets, specs)
 
     async def _aggregate(self, agg, grain, query, filter, specs) -> list[Bucket]:
+        width = bins.width_for(agg, grain, query, specs)
+        if width is not None:
+            return await self._binned(agg, width, query, filter, specs)
         fact = SpaceFact(query, filter) if grain == "space" else Fact(grain)
         frame = fact.frame()
         keys = [spec.column(frame) for spec in specs]
@@ -112,6 +124,77 @@ class MeasurementQueryService:
         return [
             self._bucket(agg, query, len(keys), row) for row in rows if row[len(keys)]
         ]
+
+    async def _binned(self, agg, width, query, filter, specs) -> list[Bucket]:
+        """`_aggregate` at grain=hour from `measurement_hour_bin`: rows in
+        the layout of `_aggregate`, for `_bucket`. Exceedance reads one row
+        for each group. Stats reads one row for each group and bin, and
+        `_binned_stats` adds the bins up. The sample comes from
+        `_month_sample`."""
+        fact = BinFact()
+        c = fact.c
+        frame = fact.frame()
+        keys = [spec.column(frame) for spec in specs]
+        if agg == "exceedance":
+            above = bins.first_bin_above(query.threshold, width)
+            measures = [func.coalesce(func.sum(c.hours).filter(c.bin >= above), 0)]
+            groups = keys
+        else:
+            measures = [
+                func.sum(c.weighted),
+                func.sum(c.total),
+                func.sum(c.squares),
+                func.min(c.low),
+                func.max(c.high),
+            ]
+            groups = [*keys, c.bin]
+        statement = select(*groups, func.sum(c.hours), fact.records(), *measures)
+        statement = fact.where(statement, query, filter, query.parameters)
+        statement = statement.select_from(frame.select_from).group_by(*groups)
+        found = (await self.session.exec(statement)).all()
+        samples = await self._month_sample(query, filter, specs)
+        size = len(keys)
+        if agg == "exceedance":
+            # without keys an empty scan still yields one row, of null hours
+            rows = [(*row, *samples[tuple(row[:size])]) for row in found if row[size]]
+        else:
+            by_key: dict[tuple, list] = {}
+            for row in found:
+                by_key.setdefault(tuple(row[:size]), []).append(row[size:])
+            rows = [
+                self._binned_stats(key, found, samples[key])
+                for key, found in by_key.items()
+            ]
+        return [self._bucket(agg, query, size, row) for row in rows]
+
+    async def _month_sample(self, query, filter, specs) -> dict[tuple, tuple]:
+        """`_sample` of each group from `measurement_month`. It holds a row
+        for each series and month that has hours, as the bin view does, in
+        about 20 times fewer rows: the distinct counts sort fewer rows."""
+        fact = Fact("month")
+        frame = fact.frame()
+        keys = [spec.column(frame) for spec in specs]
+        statement = select(*keys, *_sample(fact))
+        statement = fact.where(statement, query, filter, query.parameters)
+        statement = statement.select_from(frame.select_from).group_by(*keys)
+        rows = (await self.session.exec(statement)).all()
+        return {tuple(row[: len(keys)]): tuple(row[len(keys) :]) for row in rows}
+
+    def _binned_stats(self, key: tuple, found: list, sample: tuple) -> tuple:
+        """The row of a group in the layout of `_aggregate`, from its bins:
+        (bin, hours, records, weighted, total, squares, low, high) each."""
+        found = sorted(found, key=lambda row: row[0])
+        hours = sum(int(row[1]) for row in found)
+        records = sum(int(row[2]) for row in found)
+        mean = math.fsum(row[3] for row in found) / records
+        total = math.fsum(row[4] for row in found)
+        squares = math.fsum(row[5] for row in found)
+        sd = bins.standard_deviation(hours, total, squares)
+        lo = min(row[6] for row in found)
+        hi = max(row[7] for row in found)
+        spread = [(int(row[1]), row[6], row[7]) for row in found]
+        percentiles = bins.percentiles(spread, SHARES)
+        return (*key, hours, records, mean, sd, lo, hi, percentiles, *sample)
 
     def _measures(self, agg: str, fact: Fact, query: ExploreQuery) -> list:
         value = fact.value

@@ -78,6 +78,9 @@ class ExploreCache:
     def __init__(self, maxsize: int = 1024, ttl: int = 600):
         self.memory: TTLCache = TTLCache(maxsize=maxsize, ttl=ttl)
         self.locks: dict[tuple, asyncio.Lock] = {}
+        # requests in line for the lock of a slot: the computation of a
+        # client that left goes on while another request waits for it
+        self.waiting: Counter[tuple] = Counter()
         # reads that memory served, by key, until `flush_reads` adds them to
         # the table: the most read answers come from memory most of the time
         self.reads: Counter[str] = Counter()
@@ -99,36 +102,51 @@ class ExploreCache:
         """The entry and where it came from: "memory", "table" or
         "computed". `read=False` is the warm-up job: it counts no read."""
         key = key_of(route, params)
+        slot = self.slot_of(route, params, version)
         code = self.code_version
-        slot = (key, version, code)
         entry = self.memory.get(slot)
         if entry is not None:
             if read:
                 self.reads[key] += 1
             return entry, "memory"
         lock = self.locks.setdefault(slot, asyncio.Lock())
+        self.waiting[slot] += 1
         try:
-            async with lock:
-                entry = self.memory.get(slot)
-                if entry is not None:
-                    if read:
-                        self.reads[key] += 1
-                    return entry, "memory"
-                entry = await self._read(session, key, version, code, read)
-                source = "table"
-                if entry is None:
-                    entry = await compute_entry(session, route, params, version)
-                    await self._write(
-                        session, key, route, params, version, code, entry, read
-                    )
-                    source = "computed"
-                self.memory[slot] = entry
+            await lock.acquire()
         finally:
-            # also after an error (a 422): the requests in line take this
-            # lock in turn, a later one makes a new lock
+            self.waiting[slot] -= 1
+            if not self.waiting[slot]:
+                del self.waiting[slot]
+        try:
+            entry = self.memory.get(slot)
+            if entry is not None:
+                if read:
+                    self.reads[key] += 1
+                return entry, "memory"
+            entry = await self._read(session, key, version, code, read)
+            source = "table"
+            if entry is None:
+                entry = await compute_entry(session, route, params, version)
+                await self._write(
+                    session, key, route, params, version, code, entry, read
+                )
+                source = "computed"
+            self.memory[slot] = entry
+        finally:
+            # also after an error (a 422) or a cancel: the requests in line
+            # take this lock in turn, a later one makes a new lock
+            lock.release()
             if self.locks.get(slot) is lock:
                 del self.locks[slot]
         return entry, source
+
+    def slot_of(self, route: str, params: dict, version: int) -> tuple:
+        return (key_of(route, params), version, self.code_version)
+
+    def others_wait(self, slot: tuple) -> bool:
+        """Whether a request waits for the computation that holds the lock
+        of the slot."""
+        return self.waiting.get(slot, 0) > 0
 
     async def flush_reads(self, session: AsyncSession) -> int:
         """Add the reads that memory served to `hits` and `read_at` of their
@@ -218,6 +236,7 @@ class ExploreCache:
         code version they no longer match."""
         self.memory.clear()
         self.locks.clear()
+        self.waiting.clear()
         self.reads.clear()
         self.generation += 1
 
@@ -238,6 +257,41 @@ def accepts_gzip(request: Request) -> bool:
     return False
 
 
+# the status of a request whose client left before the answer (as nginx logs it)
+CLIENT_GONE = 499
+
+
+async def _disconnect(request: Request) -> None:
+    """Return when the client closes the connection. The explore routes read
+    no body, so every message before it is the empty request body."""
+    while (await request.receive())["type"] != "http.disconnect":
+        pass
+
+
+async def unless_gone(request: Request, work, slot: tuple):
+    """The result of `work`, or None if the client left first and no other
+    request waits for the same slot. Starlette goes on with a handler whose
+    client left: the page aborts a request when its filter changes, and
+    without this its query runs to the end (4.5 s and more, measured on
+    2026-12-03). The cancel stops the query in Postgres, or the wait for a
+    heavy slot, and the session rolls back when the request ends."""
+    task = asyncio.ensure_future(work)
+    gone = asyncio.ensure_future(_disconnect(request))
+    try:
+        await asyncio.wait({task, gone}, return_when=asyncio.FIRST_COMPLETED)
+        if not task.done() and not cache.others_wait(slot):
+            task.cancel()
+            try:
+                await task
+            except asyncio.CancelledError:
+                pass
+            return None
+        return await task
+    finally:
+        gone.cancel()
+        task.cancel()
+
+
 async def respond(
     request: Request, session: AsyncSession, route: str, params: dict, version: int
 ) -> Response:
@@ -253,7 +307,14 @@ async def respond(
     if request.headers.get("if-none-match") == etag:
         return Response(status_code=304, headers=headers)
     started = time.perf_counter()
-    entry, source = await cache.get(session, route, params, version)
+    found = await unless_gone(
+        request,
+        cache.get(session, route, params, version),
+        cache.slot_of(route, params, version),
+    )
+    if found is None:
+        return Response(status_code=CLIENT_GONE)
+    entry, source = found
     served_ms = (time.perf_counter() - started) * 1000
     headers[
         "Server-Timing"

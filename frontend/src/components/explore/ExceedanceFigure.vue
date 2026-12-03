@@ -66,6 +66,7 @@ import { useParameterChoice } from '@/composables/useContextScope';
 import { useExploreRequest } from '@/composables/useExploreQuery';
 import { useFigureReference } from '@/composables/useFigureReference';
 import type { ExploreBenchmark, ExploreBucket, ExploreParams } from '@/models';
+import { onFiltersApplied, useLatestRun } from '@/composables/useFilterUpdates';
 
 use([SVGRenderer, BarChart, GridComponent, TooltipComponent]);
 
@@ -84,7 +85,6 @@ const props = withDefaults(defineProps<Props>(), { height: 320 });
 const { t } = useI18n();
 const { formatShare, formatCount, describeReference, describeSample, withPollutants } = useChartFormat();
 const exploreStore = useExploreStore();
-const filtersStore = useFiltersStore();
 
 /** each segment's groups for every pollutant: the spaces behind a group are the same at every grain */
 const sampleRequests = SEGMENTS.map((key) => ({ key, request: useExploreRequest('measurements') }));
@@ -153,10 +153,16 @@ const emptyMessage = computed(() => {
   return groups.value.length ? '' : hiddenText.value;
 });
 
+/** a newer refresh stops the rounds of the one under way */
+const beginRefresh = useLatestRun();
+
 /** The groups of each segment by pollutant, then the menus, then the chart: on mount and when the filters are applied. */
 async function refresh(): Promise<void> {
+  const live = beginRefresh();
   await Promise.all(sampleRequests.map(({ key, request }) => request.load(sampleQuery(key))));
+  if (!live()) return;
   await parameters.refresh();
+  if (!live()) return;
   settleSegment();
   await reload();
 }
@@ -191,9 +197,7 @@ function onReference(b: ExploreBenchmark): void {
 }
 
 onMounted(() => void refresh());
-filtersStore.$onAction(({ name, after }) => {
-  if (name === 'notifyUpdate') after(() => void refresh());
-});
+onFiltersApplied(() => void refresh());
 
 /** The distribution's exceedance query for all the data; none without a pollutant and its reference. */
 function exceedanceQuery(): ExploreParams | null {

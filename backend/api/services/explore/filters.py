@@ -3,8 +3,14 @@ anchored on the study: `{ ...study criteria, "$building": {...},
 "$space": {...}, "$dataset": {...}, "$instrument": {...} }`.
 
 Metadata queries apply the criteria on joined catalog tables; measurement
-queries turn each block into an `id IN (subquery)` on the fact table, so the
-fact scan never joins the catalog for filtering."""
+queries turn each block into an `id IN (...)` on the fact table, so the
+fact scan never joins the catalog for filtering. `resolve_fact_filter`
+reads the ids of each block first: with a literal list Postgres uses the
+index of the fact column, with a subquery it reads every row of the
+parameter (259 ms against 130 ms for the CO2 statistics of one country,
+docs/199-explore-filter-change-latency.md). The small views without an index
+on the id columns take the subquery: there a list of a few hundred ids adds
+40 to 70 ms of planning and no speed."""
 
 from api.models.catalog import Building, Dataset, Instrument, Space, Study
 from api.models.measurement import DatasetParameter
@@ -17,8 +23,9 @@ from api.services.explore.dimensions import (
 )
 from enacit4r_sql.utils.query import QueryBuilder, paramAsDict
 from fastapi import HTTPException
-from sqlalchemy import or_, tuple_
+from sqlalchemy import bindparam, or_, tuple_
 from sqlmodel import select
+from sqlmodel.ext.asyncio.session import AsyncSession
 
 NESTED = {
     "$building": "building",
@@ -164,8 +171,43 @@ def id_subquery(entity: str, criteria: dict):
     return apply_criteria(select(model.id), model, criteria)
 
 
-def apply_fact_filter(fact, statement, filter: dict):
-    """Measurements: `column IN (ids matching the block)` on the fact table."""
+# above this many ids a block stays a subquery: such a filter keeps most rows,
+# so the index does not help, and the statement text stays small
+MAX_LITERAL_IDS = 2000
+
+
+class FactFilter(dict):
+    """A parsed filter with the ids of its blocks, by entity, as
+    `resolve_fact_filter` read them. It is the filter itself for every other
+    use."""
+
+    def __init__(self, filter: dict, ids: dict[str, list[int]]):
+        super().__init__(filter)
+        self.ids = ids
+
+
+async def resolve_fact_filter(session: AsyncSession, filter: dict) -> FactFilter:
+    """The filter with the ids of each block that matches at most
+    MAX_LITERAL_IDS rows. The ids come from the same criteria as the
+    subquery of `apply_fact_filter`, read once for all the statements of the
+    request."""
+    ids = {}
+    for entity, criteria in criteria_of(filter).items():
+        own, _ = split_parameter_fields(entity, criteria)
+        if not own:
+            continue
+        statement = id_subquery(entity, own).limit(MAX_LITERAL_IDS + 1)
+        found = list((await session.exec(statement)).all())
+        if len(found) <= MAX_LITERAL_IDS:
+            ids[entity] = sorted(found)
+    return FactFilter(filter, ids)
+
+
+def apply_fact_filter(fact, statement, filter: dict, literal: bool = True):
+    """Measurements: `column IN (ids matching the block)` on the fact table,
+    as a literal list when `resolve_fact_filter` read the ids and `literal`
+    is true (the table has an index on the column), else as a subquery."""
+    ids = getattr(filter, "ids", {})
     columns = {
         "study": fact.c.study_id,
         "building": fact.c.building_id,
@@ -182,6 +224,12 @@ def apply_fact_filter(fact, statement, filter: dict):
                     pairs.where(clause(DatasetParameter))
                 )
             )
-        if own:
+        if literal and entity in ids:
+            # literal: the plan of a prepared statement does not see bound ids
+            match = bindparam(f"{entity}_ids", ids[entity], expanding=True, unique=True)
+            statement = statement.where(
+                columns[entity].in_(match.render_literal_execute())
+            )
+        elif own:
             statement = statement.where(columns[entity].in_(id_subquery(entity, own)))
     return statement

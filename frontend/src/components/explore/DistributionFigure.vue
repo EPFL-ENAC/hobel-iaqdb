@@ -92,6 +92,7 @@ import { useContextChoice, useParameterChoice } from '@/composables/useContextSc
 import { useExploreRequest } from '@/composables/useExploreQuery';
 import { useFigureReference } from '@/composables/useFigureReference';
 import type { ExploreBenchmark, ExploreParams } from '@/models';
+import { onFiltersApplied, useLatestRun } from '@/composables/useFilterUpdates';
 
 interface Props {
   eyebrow: string;
@@ -105,7 +106,6 @@ const i18n = useI18n();
 const { t } = i18n;
 const { formatValue, formatShare, describeReference, withPollutants, describeSample, describeHidden } =
   useChartFormat();
-const filtersStore = useFiltersStore();
 
 const parameters = useParameterChoice({ withBenchmark: true });
 const { parameter, parameterOptions, noDataMessage } = parameters;
@@ -114,6 +114,8 @@ const { context, contextOptions, contextDimension } = contexts;
 /** the pollutant shown, said in the eyebrow: the menu is there only when there is a choice */
 const eyebrowText = computed(() => withPollutants(props.eyebrow, parameter.value ? [parameter.value] : []));
 const showAll = ref(false);
+/** a newer refresh stops the rounds of the one under way */
+const beginRefresh = useLatestRun();
 
 /** the levels per group, under the filters */
 const statsRequest = useExploreRequest('measurements');
@@ -142,8 +144,11 @@ const emptyMessage = computed(() => {
 
 /** Settle the menus, then load: on mount and when the filters are applied. */
 async function refresh(): Promise<void> {
+  const live = beginRefresh();
   await parameters.refresh();
+  if (!live()) return;
   await contexts.refresh();
+  if (!live()) return;
   await reload();
 }
 
@@ -159,9 +164,7 @@ function onContext(value: string | null): void {
 }
 
 onMounted(() => void refresh());
-filtersStore.$onAction(({ name, after }) => {
-  if (name === 'notifyUpdate') after(() => void refresh());
-});
+onFiltersApplied(() => void refresh());
 
 /** another reference: other levels and shares when its averaging differs */
 function onReference(b: ExploreBenchmark): void {

@@ -106,6 +106,7 @@ import { useExploreRequest } from '@/composables/useExploreQuery';
 import { useFigureReference } from '@/composables/useFigureReference';
 import type { ExploreBucket } from '@/models';
 import RelationshipDownload from '@/components/explore/RelationshipDownload.vue';
+import { onFiltersApplied, useLatestRun } from '@/composables/useFilterUpdates';
 
 use([SVGRenderer, ScatterChart, LineChart, GridComponent, MarkLineComponent, TooltipComponent]);
 
@@ -123,7 +124,6 @@ const PANEL_HEIGHT = 160;
 const i18n = useI18n();
 const { t, locale } = i18n;
 const { formatValue, formatYear, describeReference, describeWithin } = useChartFormat();
-const filtersStore = useFiltersStore();
 const exploreStore = useExploreStore();
 
 const metricKeys = exploreStore.schema?.metrics || [];
@@ -256,14 +256,21 @@ const summary = computed(() => {
   return parts.join(' · ');
 });
 
-/** Pairs for every metric, then the metric: kept while offered, else the default, else the first. */
-async function probeAll(): Promise<void> {
+/** a newer refresh stops the rounds of the one under way */
+const beginRefresh = useLatestRun();
+
+/**
+ * Pairs for every metric, then the metric: kept while offered, else the
+ * default, else the first. `live` false: a newer refresh replaced this one.
+ */
+async function probeAll(live: () => boolean = () => true): Promise<void> {
   const slug = parameter.value;
   await Promise.all(
     [...probes].map(([key, probe]) =>
       probe.load(slug ? { agg: 'pairs', x: key, y: slug, filter: exploreFilter(), ...exploreRange() } : null),
     ),
   );
+  if (!live()) return;
   const keys = metricOptions.value.map((opt) => opt.value);
   if (!metric.value || !keys.includes(metric.value)) {
     metric.value = keys.includes(props.defaultMetric) ? props.defaultMetric : (keys[0] ?? null);
@@ -293,10 +300,13 @@ function onSplit(value: string | null): void {
 
 /** Which pollutants have pairs, then settle the pollutant, then probe: on mount and when the filters are applied. */
 async function refresh(): Promise<void> {
+  const live = beginRefresh();
   const params = { agg: 'partners' as const, filter: exploreFilter(), ...exploreRange() };
   await Promise.all([...partners].map(([key, request]) => request.load({ ...params, x: key })));
+  if (!live()) return;
   await parameters.refresh();
-  await probeAll();
+  if (!live()) return;
+  await probeAll(live);
 }
 
 function onParameter(value: string): void {
@@ -305,9 +315,7 @@ function onParameter(value: string): void {
 }
 
 onMounted(() => void refresh());
-filtersStore.$onAction(({ name, after }) => {
-  if (name === 'notifyUpdate') after(() => void refresh());
-});
+onFiltersApplied(() => void refresh());
 
 const STYLE = { dot: 7, opacity: 0.8, yTicks: 4 };
 const PANEL_STYLE = { dot: 5, opacity: 0.7, yTicks: 3 };

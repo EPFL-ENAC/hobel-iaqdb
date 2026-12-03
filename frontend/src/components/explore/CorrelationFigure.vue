@@ -104,6 +104,7 @@ import { useChartFormat } from '@/composables/useChartFormat';
 import { useParametersWithRecords } from '@/composables/useContextScope';
 import { useExploreRequest } from '@/composables/useExploreQuery';
 import type { ExploreWithin } from '@/models';
+import { onFiltersApplied, useLatestRun } from '@/composables/useFilterUpdates';
 
 interface Props {
   eyebrow: string;
@@ -117,7 +118,6 @@ type Method = 'pearson' | 'spearman';
 const props = withDefaults(defineProps<Props>(), { height: 380 });
 const { t, locale } = useI18n();
 const { describeWithin } = useChartFormat();
-const filtersStore = useFiltersStore();
 const exploreStore = useExploreStore();
 
 /** the endpoint caps a matrix at 10 parameters (45 cells) */
@@ -320,15 +320,15 @@ function matrixOf(picked: string[]): string[] {
   return wanted.filter((slug) => kept.has(slug));
 }
 
-/** Pollutants with data, then the matrix. */
-async function settle(): Promise<void> {
-  await coverage.refresh();
-  selected.value = matrixOf(base.value);
-}
+/** a newer refresh stops the rounds of the one under way */
+const beginRefresh = useLatestRun();
 
-/** Settle the pollutants, then load: on mount and when the filters are applied. */
+/** Pollutants with data, then the matrix, then load: on mount and when the filters are applied. */
 async function refresh(): Promise<void> {
-  await settle();
+  const live = beginRefresh();
+  await coverage.refresh();
+  if (!live()) return;
+  selected.value = matrixOf(base.value);
   reload();
 }
 
@@ -350,9 +350,7 @@ function onPicked(value: string[]): void {
 }
 
 onMounted(() => void refresh());
-filtersStore.$onAction(({ name, after }) => {
-  if (name === 'notifyUpdate') after(() => void refresh());
-});
+onFiltersApplied(() => void refresh());
 </script>
 
 <style scoped lang="scss">

@@ -36,6 +36,7 @@ from api.models.measurement import (
     measurement,
     measurement_statistic,
 )
+from api.services.explore.tables import CONTINUOUS_AGGREGATES
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 from sqlmodel import col, delete, select
@@ -639,12 +640,12 @@ class MeasurementService:
             await session.commit()
 
     async def refresh_all(self) -> None:
-        """Bring both continuous aggregates up to date with `measurement`.
+        """Bring the continuous aggregates up to date with `measurement`.
         Only invalidated buckets are recomputed. Runs outside a transaction,
         as TimescaleDB requires."""
         async with self.engine.connect() as conn:
             conn = await conn.execution_options(isolation_level="AUTOCOMMIT")
-            for view in ("measurement_hour", "measurement_day"):
+            for view in CONTINUOUS_AGGREGATES:
                 await conn.execute(
                     text(f"CALL refresh_continuous_aggregate('{view}', NULL, NULL)")
                 )

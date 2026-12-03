@@ -124,7 +124,7 @@ The phases go in order of gain for each day of work. Each phase can ship alone.
 
 ## Phase 0: measurement
 
-The benchmark script is `backend/api/scripts/explore_bench.py`. The list of requests is `backend/api/scripts/explore_requests.txt`. `make explore-bench` runs the script against a running backend. By default, the script sends the requests in the waves of the page. With `args="--mode seq"`, it sends them one after the other. With `args="--cold"`, it adds an unused filter key, so that each request misses every tier of the cache. The script connects without a proxy, because a proxy adds its own time to each connection.
+The benchmark script is `backend/api/scripts/explore_bench.py`. The list of requests is `backend/api/scripts/explore_requests.txt`. `make explore-bench` runs the script against a running backend. By default, the script sends the requests as the page does: all figures at the same time, and the rounds of each figure one after the other. With `args="--mode seq"`, it sends them one after the other. With `args="--filter country"`, it sends the requests of a filter change. The other options are in the docstring of the script. With `args="--cold"`, it adds an unused filter key, so that each request misses every tier of the cache. The script connects without a proxy, because a proxy adds its own time to each connection.
 
 The explore routes send a `Server-Timing` header. It gives the source of the answer (memory, table or computed), the time to serve it, and the time that the computation took. The browser developer tools then show where the time goes.
 

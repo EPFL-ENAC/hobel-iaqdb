@@ -31,6 +31,7 @@ import { FIGURE_ACCENT, GRID, MUTED, axisTitle, initOptions, plotGrid, updateOpt
 import { exploreFilter } from '@/api/explore';
 import { useChartFormat } from '@/composables/useChartFormat';
 import { useExploreRequest } from '@/composables/useExploreQuery';
+import { onFiltersApplied } from '@/composables/useFilterUpdates';
 
 use([SVGRenderer, BarChart, GridComponent, TooltipComponent]);
 
@@ -70,9 +71,7 @@ function reload(): void {
 }
 
 onMounted(reload);
-filtersStore.$onAction(({ name, after }) => {
-  if (name === 'notifyUpdate') after(reload);
-});
+onFiltersApplied(reload);
 
 /** year → the datasets with readings in it */
 const datasetsByYear = computed(() => {

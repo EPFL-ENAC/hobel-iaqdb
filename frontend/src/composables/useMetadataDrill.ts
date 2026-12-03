@@ -26,6 +26,7 @@ import type {
   ExploreParams,
   ExploreResult,
 } from '@/models';
+import { onFiltersApplied } from '@/composables/useFilterUpdates';
 
 export interface MetadataDrillProps {
   /** catalog entity counted per key; a change restarts the drill */
@@ -164,9 +165,7 @@ export function useMetadataDrill(props: MetadataDrillProps) {
 
   onMounted(() => void restart());
   // applying the filters (or the parameters) restarts the drill from the top
-  filtersStore.$onAction(({ name, after }) => {
-    if (name === 'notifyUpdate') after(() => void restart());
-  });
+  onFiltersApplied(() => void restart());
   // so does another entity to count: the levels gone through count the old one
   watch(
     () => props.entity,
