@@ -235,6 +235,7 @@ export type ExploreAgg =
   | 'coverage'
   | 'stats'
   | 'exceedance'
+  | 'quantiles'
   | 'pairs'
   | 'matrix'
   | 'partners'
@@ -274,11 +275,19 @@ export interface ExploreBenchmark {
   note: string | null;
 }
 
+/** A unit to the canonical unit of a parameter: value * factor + offset (#234). */
+export interface ExploreConversion {
+  factor: number;
+  offset: number;
+}
+
 export interface ExploreParameter {
   slug: string;
   label: string;
   reference: string;
   unit: string;
+  /** each accepted unit to the canonical unit, as the data upload converts it */
+  conversions: Record<string, ExploreConversion>;
   benchmarks: ExploreBenchmark[];
 }
 
@@ -399,6 +408,8 @@ export interface ExploreBucket {
   n_records?: number;
   stats?: ExploreStats;
   exceedance?: { threshold: number; n_above: number; share: number };
+  /** quantiles (#234): percentile_cont at the shares 0, 0.01, ... 1 */
+  quantiles?: number[];
   coverage?: { n_datasets: number; n_missing: number; first_at?: string; last_at?: string };
   availability?: { present: number; total: number };
   fit?: { slope: number | null; intercept: number | null; r2: number | null; r: number | null };
