@@ -11,7 +11,7 @@ from api.services.explore.envelope import (
     key_text,
 )
 from api.services.explore.filters import apply_joined_filter, parse_filter
-from api.services.explore.tables import instrument_links, measurement_day
+from api.services.explore.tables import SAMPLE_AVERAGINGS, day_rows, instrument_links
 from fastapi import HTTPException
 from sqlalchemy import String, and_, func, or_
 from sqlmodel import col, select
@@ -173,11 +173,12 @@ def _own_readings(frame: Frame, query: ExploreQuery):
     building or space at all (`n_buildings`, `n_spaces`: statistics, or
     readings linked to none). An outer join on the distinct triples, not a
     correlated EXISTS: under an OR the planner runs one per row.
+    The rows are those of `measurement_day` and of every sample.
     ponytail: one scan of `measurement_day` when no range or `parameters`
     bound it (cached per catalog version); a stored (owner, dataset,
     parameter) table refreshed at load if it gets slow."""
     dp = frame.use("parameter")
-    day = measurement_day
+    day = day_rows(SAMPLE_AVERAGINGS)
     buildings = query.entity == "buildings"
     owner = day.c.building_id if buildings else day.c.space_id
     own = select(owner.label("owner_id"), day.c.dataset_id, day.c.parameter).distinct()

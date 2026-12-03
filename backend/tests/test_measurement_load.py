@@ -11,6 +11,7 @@ from sqlmodel import select
 from tests.fixtures import (
     CSV_COLUMNS,
     D1_REPORT,
+    DAILY_SAMPLES,
     DAYS,
     START,
     Row,
@@ -193,11 +194,22 @@ async def test_continuous_aggregates_match_raw(session, clean_db, tmp_path):
                 ).bindparams(slug=slug, space=fx.spaces[space])
             )
         ).all()
-        expected_days = daily(points)
+        readings = [p for p in points if p not in DAILY_SAMPLES]
+        expected_days = daily(readings)
         assert [d.day for d in days] == sorted(expected_days)
         for d in days:
             assert d.n == len(expected_days[d.day])
             assert d.mean == pytest.approx(mean(expected_days[d.day]))
+    # the 24-h sample is a daily value of its own (#236)
+    samples = (
+        await session.exec(
+            text("SELECT day, averaging, n, mean FROM measurement_sample")
+        )
+    ).all()
+    assert [(s.day, s.averaging, s.n, s.mean) for s in samples] == [
+        (START + timedelta(days=DAYS), "day", 1, pytest.approx(value))
+        for _, value in DAILY_SAMPLES
+    ]
 
 
 async def test_statistical_rows_are_stored_apart(session, clean_db, tmp_path):
