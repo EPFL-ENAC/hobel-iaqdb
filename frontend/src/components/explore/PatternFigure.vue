@@ -87,6 +87,7 @@ import {
 } from '@/components/explore/patternLines';
 import {
   FIGURE_ACCENT,
+  FIGURE_MINE,
   MUTED,
   SERIES_COLORS,
   SERIES_UNKNOWN,
@@ -99,9 +100,10 @@ import { exploreFilter, exploreRange } from '@/api/explore';
 import { useChartFormat } from '@/composables/useChartFormat';
 import { useParameterChoice } from '@/composables/useContextScope';
 import { useDrillStack } from '@/composables/useDrillStack';
-import { useExploreRequest } from '@/composables/useExploreQuery';
 import { useFigureReference } from '@/composables/useFigureReference';
-import type { ExploreBenchmark, ExploreParams, ExploreResult } from '@/models';
+import { useMyPatternLine } from '@/composables/useMyPatternLine';
+import { usePatternRequests, yearsOf, type Level, type Loaded } from '@/composables/usePatternRequests';
+import type { ExploreBenchmark, ExploreParams } from '@/models';
 import { onFiltersApplied, useLatestRun } from '@/composables/useFilterUpdates';
 
 use([
@@ -122,26 +124,6 @@ interface Props {
   height?: number;
 }
 
-/** A period by its months, days or seasons: the levels, the shares above the reference, the mix of groups. */
-interface Level {
-  stats: ExploreParams;
-  /** null for a long-term reference: a month has no long-term mean to compare */
-  exceedance: ExploreParams | null;
-  /** the readings by climate group and hemisphere: which lines mix them */
-  mix: ExploreParams;
-  by: PatternBy;
-  split: PatternSplit;
-  /** the year or the month shown; null for all years, the period of the filters */
-  from: string | null;
-  to: string | null;
-}
-
-interface Loaded {
-  stats: ExploreResult;
-  exceedance: ExploreResult | null;
-  mix: ExploreResult | null;
-}
-
 interface View {
   slots: PatternSlot[];
   lines: PatternLine[];
@@ -157,19 +139,8 @@ const props = withDefaults(defineProps<Props>(), { height: 404 });
 const { t, locale } = useI18n();
 const { formatValue, formatShare, describeReference, describeSample, describeHidden, withPollutants } =
   useChartFormat();
-const exploreStore = useExploreStore();
-
-/** the spaces of each pollutant: one with fewer than the minimum has no point to show (#232) */
-const sampleRequest = useExploreRequest('measurements');
-/** the pollutants measured in enough spaces; null until known */
-const sampled = computed(() => {
-  const buckets = sampleRequest.result.value?.buckets;
-  return buckets ? new Set(buckets.flatMap((b) => (b.enough && b.key[0] ? [b.key[0]] : []))) : null;
-});
-/** pollutants with a reference were measured, but each in too few spaces */
-const tooSmall = computed(
-  () => !!sampleRequest.result.value?.buckets.some((b) => !!exploreStore.defaultBenchmarkOf(b.key[0] ?? null)),
-);
+const requests = usePatternRequests();
+const { sampleRequest, yearsRequest, statsRequest, sampled, tooSmall, loading, error } = requests;
 
 const parameters = useParameterChoice({ withBenchmark: true, among: sampled });
 const { parameter, parameterOptions, noDataMessage } = parameters;
@@ -182,13 +153,8 @@ const grouping = ref<'month' | 'season'>('month');
 const split = ref<PatternSplit>('none');
 const view = ref<View>(EMPTY);
 
-const yearsRequest = useExploreRequest('measurements');
-const statsRequest = useExploreRequest('measurements');
-const exceedanceRequest = useExploreRequest('measurements');
-const mixRequest = useExploreRequest('measurements');
-
 const { stack, current, show, popTo } = useDrillStack<Level, Loaded>({
-  fetch: loadLevel,
+  fetch: requests.loadLevel,
   paint: (level, loaded) => (view.value = toView(level, loaded)),
   clear: () => (view.value = EMPTY),
 });
@@ -196,17 +162,12 @@ const { stack, current, show, popTo } = useDrillStack<Level, Loaded>({
 const { benchmark, pick } = useFigureReference(parameter);
 const longTerm = computed(() => benchmark.value?.grain === 'space');
 const drilled = computed(() => stack.value.length > 1);
-
-const loading = computed(
-  () =>
-    sampleRequest.loading.value ||
-    yearsRequest.loading.value ||
-    statsRequest.loading.value ||
-    exceedanceRequest.loading.value ||
-    mixRequest.loading.value,
+/** the reader's own data (#234), in the periods of the view */
+const mine = useMyPatternLine(
+  parameter,
+  current,
+  computed(() => view.value.slots),
 );
-/** without its years, the figure cannot offer one to show */
-const error = computed(() => statsRequest.error.value || yearsRequest.error.value || sampleRequest.error.value);
 /** the points hidden as too small (#232), in one line */
 const hiddenText = computed(() => {
   const count = view.value.hidden;
@@ -225,14 +186,6 @@ const emptyMessage = computed(() => {
 const hint = computed(() =>
   current.value?.by === 'month' && view.value.lines.length ? t('explore_figures.hint_drill') : '',
 );
-
-/**
- * the years with enough spaces for the pollutant: a year with fewer has no point to show.
- * Calendar years by month, season years (1 December to 30 November) by season
- */
-function yearsOf(result: ExploreResult | null): number[] {
-  return (result?.buckets || []).flatMap((b) => (b.enough && b.key[0] ? [Number(b.key[0].slice(0, 4))] : []));
-}
 
 const yearOptions = computed(() => [
   { value: 'all' as const, label: t('explore_figures.pattern.all_years') },
@@ -256,14 +209,7 @@ const beginRefresh = useLatestRun();
 /** The spaces of each pollutant, then the pollutant, then the year, then load: on mount and when the filters are applied. */
 async function refresh(): Promise<void> {
   const live = beginRefresh();
-  await sampleRequest.load({
-    filter: exploreFilter(),
-    ...exploreRange(),
-    agg: 'stats',
-    by: ['parameter'],
-    grain: 'day',
-    ...(exploreStore.parameters.length ? { parameters: [...exploreStore.parameters] } : {}),
-  });
+  await requests.loadSample();
   if (!live()) return;
   await parameters.refresh();
   if (!live()) return;
@@ -303,19 +249,11 @@ function onReference(b: ExploreBenchmark): void {
 
 /** The years of the grouping with enough spaces for the pollutant: keeps the year if still offered, else all years. */
 async function reloadYears(): Promise<void> {
+  const value = await requests.loadYears(parameter.value, grouping.value);
   if (!parameter.value) {
-    await yearsRequest.load(null);
     year.value = null;
     return restart();
   }
-  const value = await yearsRequest.load({
-    filter: exploreFilter(),
-    ...exploreRange(),
-    agg: 'stats',
-    by: [grouping.value === 'season' ? 'season_year' : 'year'],
-    parameters: [parameter.value],
-    grain: 'day',
-  });
   if (!value) return;
   const years = yearsOf(value);
   if (year.value === null || (year.value !== 'all' && !years.includes(year.value))) year.value = 'all';
@@ -373,15 +311,6 @@ function rebuild(): Promise<void> {
   return show(stack.value.flatMap((level) => levelOf(level.by, level.from, level.to) ?? []));
 }
 
-async function loadLevel(level: Level | null): Promise<Loaded | null> {
-  const [stats, exceedance, mix] = await Promise.all([
-    statsRequest.load(level?.stats ?? null),
-    exceedanceRequest.load(level?.exceedance ?? null),
-    mixRequest.load(level?.mix ?? null),
-  ]);
-  return stats ? { stats, exceedance, mix } : null;
-}
-
 /** a line's label, colour and place: the colour follows the group, never its rank */
 function lookOf(split: PatternSplit, key: string | null): LineLook {
   if (split === 'none') return { label: t('explore_figures.pattern.the_line'), color: FIGURE_ACCENT, order: 0 };
@@ -432,6 +361,7 @@ const note = computed(() => {
     hiddenText.value,
     mixed.hemispheres.length ? t('explore_figures.pattern.mixed_hemispheres', { lines: list(mixed.hemispheres) }) : '',
     mixed.climates.length ? t('explore_figures.pattern.mixed_climates', { lines: list(mixed.climates) }) : '',
+    mine.note.value,
   ]
     .filter(Boolean)
     .join(' ');
@@ -464,6 +394,8 @@ function tooltipOf(index: number): string {
     const levels = `<b>${formatValue(p.stats.p50)}${u}</b> (${formatValue(p.stats.p25)} – ${formatValue(p.stats.p75)})`;
     return [`${name}${levels}`, `<span style="color:${MUTED}">${facts}</span>`];
   });
+  const own = mine.tipOf(index, unit.value);
+  if (own) rows.push(`${dot(FIGURE_MINE)}${own}`);
   if (!rows.length) return '';
   const period = level.by === 'day' ? `${slot.label} ${level.from?.slice(0, 7) ?? ''}` : slot.label;
   return [`<b>${period}</b> · ${t('explore_figures.pattern.tip_levels')}`, ...rows].join('<br/>');
@@ -476,6 +408,7 @@ const option = computed<EChartsOption>(() => {
   return patternOption({
     slots: view.value.slots,
     lines: view.value.lines,
+    mine: mine.line.value,
     reference: { value: b.value, label: t('explore_figures.pattern.reference', { value: referenceText.value }) },
     shares: !longTerm.value,
     // a long-term reference: the strip says why it has no bars
@@ -488,7 +421,7 @@ const option = computed<EChartsOption>(() => {
     // the levels are daily means, whatever the reference's averaging
     yName: withUnitName(t('explore_figures.mean_axis.day'), unit.value),
     clickable: level.by === 'month',
-    legend: level.split !== 'none',
+    legend: level.split !== 'none' || !!mine.line.value,
     tooltip: tooltipOf,
     formatValue,
     formatShare,

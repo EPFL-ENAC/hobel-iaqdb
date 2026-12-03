@@ -4,6 +4,16 @@
       <div class="explore-hero__eyebrow">{{ t('explore_hero.eyebrow') }}</div>
       <h1 class="explore-hero__title">{{ title }}</h1>
       <p class="explore-hero__lead">{{ t('explore_hero.lead') }}</p>
+      <div class="explore-hero__compare">
+        <q-btn
+          outline
+          no-caps
+          icon="upload_file"
+          class="explore-hero__compare-button"
+          :label="t('compare.open')"
+          @click="compareStore.dialog = 'file'"
+        />
+      </div>
       <div v-if="error" class="text-negative text-caption q-mb-sm">
         {{ t('explore_hero.error') }}: {{ error }}
       </div>
@@ -18,6 +28,7 @@
           </div>
         </dl>
       </div>
+      <CompareBar class="q-mt-md" />
     </div>
   </section>
 </template>
@@ -25,10 +36,12 @@
 <script setup lang="ts">
 import { exploreFilter, exploreRange, needsDayCount } from '@/api/explore';
 import { useExploreRequest } from '@/composables/useExploreQuery';
+import CompareBar from '@/components/compare/CompareBar.vue';
 
 const { t, locale } = useI18n();
 const filtersStore = useFiltersStore();
 const exploreStore = useExploreStore();
+const compareStore = useCompareStore();
 
 // the same requests as the country and coverage charts: they share the cache
 const datasetsRequest = useExploreRequest('metadata');
@@ -198,7 +211,15 @@ const stats = computed(() => [
   line-height: 1.6;
   color: $grey-10;
   max-width: 42ch;
-  margin: 0 0 40px;
+  margin: 0 0 24px;
+}
+
+.explore-hero__compare {
+  margin: 0 0 32px;
+}
+
+.explore-hero__compare-button {
+  color: $figure-mine;
 }
 
 .explore-hero__stats {

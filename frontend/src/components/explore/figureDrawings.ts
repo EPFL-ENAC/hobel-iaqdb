@@ -7,6 +7,8 @@ import {
   ACCENT,
   ACCENT_TINT,
   GAP,
+  MINE,
+  MINE_TINT,
   GREY_3,
   GREY_4,
   GREY_7,
@@ -177,6 +179,8 @@ export interface BoxLine {
   /** 0..1, or null when unknown */
   share: number | null;
   shareText: string;
+  /** the reader's own data (#234): its own color */
+  mine?: boolean;
 }
 
 /** a line across every row: the reference, solid, or the database median, dashed */
@@ -224,12 +228,13 @@ export function drawBoxes(table: BoxDrawing, width: number): Drawing {
         parts.push(text(0, middle + 14, fit(row.sublabel, labelWidth, 13), { size: 13, color: GREY_7 }));
       } else parts.push(text(0, baseline(middle - 11, 22, BODY), name, { size: BODY }));
 
-      parts.push(line(x(row.p05), middle, x(row.p95), middle, ACCENT));
-      parts.push(rect(x(row.p25), middle - 13, x(row.p75) - x(row.p25), 26, ACCENT_TINT, `stroke="${ACCENT}"`));
+      const [color, tint] = row.mine ? [MINE, MINE_TINT] : [ACCENT, ACCENT_TINT];
+      parts.push(line(x(row.p05), middle, x(row.p95), middle, color));
+      parts.push(rect(x(row.p25), middle - 13, x(row.p75) - x(row.p25), 26, tint, `stroke="${color}"`));
       parts.push(line(x(row.p50), middle - 13, x(row.p50), middle + 13, INK, 'stroke-width="2"'));
 
       parts.push(rect(shareX, middle - 9, trackWidth, 18, MUTED_FILL));
-      if (row.share !== null) parts.push(rect(shareX, middle - 9, row.share * trackWidth, 18, ACCENT));
+      if (row.share !== null) parts.push(rect(shareX, middle - 9, row.share * trackWidth, 18, color));
       parts.push(text(shareX + trackWidth + 12, baseline(middle - 11, 22, BODY), row.shareText, { size: BODY }));
     });
 
