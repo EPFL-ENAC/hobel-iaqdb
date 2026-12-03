@@ -44,6 +44,7 @@ async def explore_schema(session: AsyncSession, version: int) -> ExploreSchema:
             label=p.label,
             reference=p.reference,
             unit=p.unit,
+            conversions=p.conversions,
             benchmarks=sorted(benchmarks.get(p.slug, []), key=_menu_order),
         )
         for p in await ParameterService(session).all()

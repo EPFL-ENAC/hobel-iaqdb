@@ -14,7 +14,7 @@ from api.services.explore.tables import BIN_WIDTHS
 from sqlalchemy import literal
 from sqlalchemy.dialects import postgresql
 from sqlmodel import select
-from tests.expected import series_of, stats_of
+from tests.expected import percentile, series_of, stats_of
 from tests.fixtures import daily, hourly, mean
 from tests.test_stats_metadata import buckets_of, loaded_fixture
 
@@ -459,6 +459,41 @@ async def test_space_grain_compares_long_term_means(
         params={"agg": "pairs", "x": "co2", "y": "air_temperature", "grain": "space"},
     )
     assert response.status_code == 422
+
+
+async def test_quantiles_of_space_means(client, session, clean_db, tmp_path):
+    """#234: the rank card reads where a reader's space falls among the
+    space means, from every hundredth of them."""
+    fx = await loaded_fixture(session, clean_db, tmp_path)
+    space_means = [mean([v for _, v in points]) for points in series_of(fx, "co2")]
+    response = await client.get(
+        "/stats/measurements",
+        params={
+            "agg": "quantiles",
+            "by": "parameter",
+            "parameters": "co2",
+            "grain": "space",
+        },
+    )
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["meta"]["min_spaces"] == 3
+    bucket = body["buckets"][0]
+    assert bucket["key"] == ["co2"]
+    assert bucket["n"] == len(space_means)
+    assert bucket["n_spaces"] == len(space_means)
+    quantiles = bucket["quantiles"]
+    assert len(quantiles) == 101
+    expected = [percentile(space_means, i / 100) for i in range(101)]
+    assert quantiles == pytest.approx(expected, rel=1e-6)
+    assert quantiles[0] == pytest.approx(min(space_means), rel=1e-6)
+    assert quantiles[-1] == pytest.approx(max(space_means), rel=1e-6)
+    for grain in ("day", "hour", "raw"):
+        response = await client.get(
+            "/stats/measurements",
+            params={"agg": "quantiles", "parameters": "co2", "grain": grain},
+        )
+        assert response.status_code == 422, grain
 
 
 async def test_raw_cap_and_unknown_parameter(

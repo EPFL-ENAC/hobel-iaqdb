@@ -36,14 +36,17 @@ from sqlalchemy import and_, func, literal_column
 from sqlmodel import col, select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
-AGGS = ("coverage", "count", "stats", "exceedance")
+AGGS = ("coverage", "count", "stats", "exceedance", "quantiles")
 SHARES = (0.05, 0.25, 0.5, 0.75, 0.95)
 PERCENTILES = literal_column(f"ARRAY{list(SHARES)}")
+# quantiles (#234): every hundredth, for the rank of a reader's own space
+QUANTILE_SHARES = [i / 100 for i in range(101)]
+QUANTILES = literal_column(f"ARRAY{QUANTILE_SHARES}::float8[]")
 # below this a group is a room or two (#232): its bucket keeps its numbers
 # but gets `enough` false, and the charts hide it
 MIN_GROUP_SPACES = 3
 # the aggregations whose buckets give the sample behind them (#232)
-SAMPLED = ("stats", "exceedance")
+SAMPLED = ("stats", "exceedance", "quantiles")
 # the sample of a group without rows: no dataset, building or space (`_sample`)
 NO_SAMPLE = (0, 0, 0)
 
@@ -81,6 +84,9 @@ class MeasurementQueryService:
         if agg not in AGGS:
             raise HTTPException(status_code=422, detail=f"agg must be one of {AGGS}")
         grain = query.grain or "day"
+        if agg == "quantiles" and grain != "space":
+            # the rank card of #234 is its only user
+            raise HTTPException(status_code=422, detail="quantiles needs grain=space")
         filter = parse_filter(query.filter)
         parameters = await check_parameters(self.session, query.parameters)
         specs = resolve(query.by, grain)
@@ -214,6 +220,8 @@ class MeasurementQueryService:
                     status_code=422, detail="exceedance needs threshold"
                 )
             return [func.count().filter(value > query.threshold), *_sample(fact)]
+        if agg == "quantiles":
+            return [func.percentile_cont(QUANTILES).within_group(value), *_sample(fact)]
         # stats: at day/hour/space these are statistics of bucket means,
         # weighted mean excepted; at raw, of the readings themselves. Then
         # the sample behind them, from the same rows
@@ -240,6 +248,9 @@ class MeasurementQueryService:
             bucket.exceedance = Exceedance(
                 threshold=query.threshold, n_above=n_above, share=n_above / n
             )
+            _with_sample(bucket, row[width + 3 : width + 6])
+        if agg == "quantiles":
+            bucket.quantiles = [number(v) for v in row[width + 2]]
             _with_sample(bucket, row[width + 3 : width + 6])
         if agg == "stats":
             mean, sd, lo, hi, percentiles = row[width + 2 : width + 7]
