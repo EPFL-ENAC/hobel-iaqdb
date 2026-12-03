@@ -78,12 +78,14 @@ measurement_hour_bin = Table(
 WITHOUT_ID_INDEXES = frozenset({"measurement_hour_bin", "measurement_month"})
 
 # the continuous aggregates, in the order of their refresh: a view after the
-# view it reads
+# view it reads. `measurement_month` before `measurement_hour_bin`: the bin
+# path reads the sample of each group from `measurement_month`, so during a
+# refresh that view has every series of the bin view (measurements._binned)
 CONTINUOUS_AGGREGATES = (
     "measurement_hour",
     "measurement_day",
-    "measurement_hour_bin",
     "measurement_month",
+    "measurement_hour_bin",
 )
 
 # grain -> (table, time column name, value column name, count column or None)

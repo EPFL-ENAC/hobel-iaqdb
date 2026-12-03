@@ -147,7 +147,7 @@ Expected result: a second click on Apply stops the work of the first click. Stat
 
 Delivered, with these differences:
 
-- Cancel. `unless_gone()` in `cache.py` runs the computation as a task. A second task reads the messages of the request until `http.disconnect`. `cache.waiting` counts the requests in line for the lock of each cache slot. If the client leaves and no other request waits for the same slot, the route cancels the task and answers 499.
+- Cancel. `unless_gone()` in `cache.py` runs the computation as a task. A second task reads the messages of the request until `http.disconnect`. `cache.waiting` holds the tasks in line for the lock of each cache slot. If the client leaves, the route cancels the task and answers 499. Other requests can wait in line for the computation. Then the computation goes on until the last of them leaves the line. A request in line whose client leaves is cancelled at once.
 - Literal ids. The ids go into the statement as a literal list, `IN (7, 8, ...)`, not as a bound array. With a bound array, the plan of a prepared statement does not see the ids.
 - Large filters. If a block matches more than `MAX_LITERAL_IDS` (2000) rows, it stays a subquery. Such a filter keeps most rows, so the index does not help.
 - No memory cache of the ids. The read of the ids takes 1 to 4 ms.
@@ -204,7 +204,7 @@ The migration creates the view without data, then fills it outside the transacti
 
 This is phase 3 of plan 199. `measurement_month` holds the count and the sum for each dataset, space, parameter and month. The 8 metric pairs and the 8 metric partners read it instead of `measurement_day`. Today they take 0.37 to 0.55 s. The estimate is less than 50 ms.
 
-Delivered. `measurement_month` is a continuous aggregate on `measurement_day`, with the same columns: the readings, the mean weighted by the readings, the minimum and the maximum. A row holds one series and month. If the grain is `hour` or `day`, and `from` and `to` are on the first day of a month, `relationships.space_grain` reads this view. Otherwise, it reads `measurement_day`. The bin path of phase 3 reads its sample counts here too. On the development database, the view holds 54 268 rows and 12 MB, and a full refresh takes 3.7 s.
+Delivered. `measurement_month` is a continuous aggregate on `measurement_day`, with the same columns: the readings, the mean weighted by the readings, the minimum and the maximum. A row holds one series and month. If the grain is `hour` or `day`, and `from` and `to` are on the first day of a month, `relationships.space_grain` reads this view. Otherwise, it reads `measurement_day`. The bin path of phase 3 reads its sample counts here too. `refresh_all()` refreshes this view before `measurement_hour_bin`, so this view always has the series of the bin view. If a group still has no row here, its sample is empty and the charts hide it. On the development database, the view holds 54 268 rows and 12 MB, and a full refresh takes 3.7 s.
 
 ### Phase 5, a pair table and rank bins for the relationships chapter
 
@@ -284,10 +284,10 @@ Before phase 4, one statement of the US and CH statistics on the bin path took 2
 - Frontend: a figure off screen sends no request on `notifyUpdate`. If its chapter comes into view, it sends its requests. If a newer refresh starts, a refresh in rounds stops.
 - Benchmark: the script of phase 0 runs before and after each phase.
 
-Delivered on 2026-12-03, with 232 backend tests that pass:
+Delivered on 2026-12-03, with 236 backend tests that pass:
 
 - `tests/test_explore_bins.py`: the bin path against the live path on the test database, for statistics, exceedance and the sample counts. It also covers the widths of the view, the edge rule and the percentiles.
-- `tests/test_explore_cache.py`: a client that leaves stops its query, and a request that waits for the same slot keeps the computation.
+- `tests/test_explore_cache.py`: a client that leaves stops its query. A request that waits for the same slot keeps the computation, and the computation stops once every client left.
 - `tests/test_stats_measurements.py`: the literal ids give the subquery result, and only the tables with id indexes get the literal list.
 - `tests/test_stats_relationships.py`: the metric pairs and partners from `measurement_month` against `measurement_day`.
 - The frontend tests of phase 1 are not written.

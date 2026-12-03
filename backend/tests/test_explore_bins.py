@@ -139,6 +139,33 @@ async def test_view_bins_match_the_widths(session, clean_db, tmp_path):
     "fields",
     [
         {"agg": "stats", "by": ["country"]},
+        {"agg": "exceedance", "by": ["country"], "threshold": 700},
+    ],
+)
+async def test_a_group_without_a_month_row_has_no_sample(
+    session, clean_db, tmp_path, monkeypatch, fields
+):
+    """A group of the bin view that `measurement_month` lacks (a refresh
+    between the two views, a stale view) gets an empty sample, not an error:
+    the charts hide it."""
+    await loaded_fixture(session, clean_db, tmp_path)
+
+    async def no_months(self, query, filter, specs):
+        return {}
+
+    monkeypatch.setattr(MeasurementQueryService, "_month_sample", no_months)
+    query = ExploreQuery(parameters=["co2"], grain="hour", **fields)
+    assert bins.width_for(query.agg, "hour", query, resolve(query.by, "hour"))
+    result = await MeasurementQueryService(session).query(query, 1)
+    assert result.buckets
+    for bucket in result.buckets:
+        assert (bucket.n_spaces, bucket.enough) == (0, False)
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [
+        {"agg": "stats", "by": ["country"]},
         {"agg": "stats", "by": ["space_type", "month"]},
         {"agg": "stats", "by": ["season", "hemisphere"]},
         {"agg": "stats", "by": ["year", "month_of_year"]},

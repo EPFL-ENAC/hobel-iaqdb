@@ -78,9 +78,9 @@ class ExploreCache:
     def __init__(self, maxsize: int = 1024, ttl: int = 600):
         self.memory: TTLCache = TTLCache(maxsize=maxsize, ttl=ttl)
         self.locks: dict[tuple, asyncio.Lock] = {}
-        # requests in line for the lock of a slot: the computation of a
+        # the tasks in line for the lock of each slot: the computation of a
         # client that left goes on while another request waits for it
-        self.waiting: Counter[tuple] = Counter()
+        self.waiting: dict[tuple, set[asyncio.Task]] = {}
         # reads that memory served, by key, until `flush_reads` adds them to
         # the table: the most read answers come from memory most of the time
         self.reads: Counter[str] = Counter()
@@ -110,12 +110,14 @@ class ExploreCache:
                 self.reads[key] += 1
             return entry, "memory"
         lock = self.locks.setdefault(slot, asyncio.Lock())
-        self.waiting[slot] += 1
+        task = asyncio.current_task()
+        line = self.waiting.setdefault(slot, set())
+        line.add(task)
         try:
             await lock.acquire()
         finally:
-            self.waiting[slot] -= 1
-            if not self.waiting[slot]:
+            line.discard(task)
+            if not line and self.waiting.get(slot) is line:
                 del self.waiting[slot]
         try:
             entry = self.memory.get(slot)
@@ -143,10 +145,12 @@ class ExploreCache:
     def slot_of(self, route: str, params: dict, version: int) -> tuple:
         return (key_of(route, params), version, self.code_version)
 
-    def others_wait(self, slot: tuple) -> bool:
-        """Whether a request waits for the computation that holds the lock
-        of the slot."""
-        return self.waiting.get(slot, 0) > 0
+    def others_wait(self, slot: tuple, task: asyncio.Task) -> bool:
+        """Whether other requests wait in line for the computation of `task`.
+        A task that is itself in line computes nothing yet, so no request
+        waits for it."""
+        line = self.waiting.get(slot, set())
+        return task not in line and bool(line)
 
     async def flush_reads(self, session: AsyncSession) -> int:
         """Add the reads that memory served to `hits` and `read_at` of their
@@ -234,9 +238,10 @@ class ExploreCache:
     def clear(self) -> None:
         """Forget every entry: the memory now, the table rows through the
         code version they no longer match."""
+        # not `waiting`: the requests in line still wait, and each leaves the
+        # line itself (get)
         self.memory.clear()
         self.locks.clear()
-        self.waiting.clear()
         self.reads.clear()
         self.generation += 1
 
@@ -259,6 +264,8 @@ def accepts_gzip(request: Request) -> bool:
 
 # the status of a request whose client left before the answer (as nginx logs it)
 CLIENT_GONE = 499
+# seconds between two looks at the line of a computation whose client left
+LINE_CHECK = 0.1
 
 
 async def _disconnect(request: Request) -> None:
@@ -270,7 +277,8 @@ async def _disconnect(request: Request) -> None:
 
 async def unless_gone(request: Request, work, slot: tuple):
     """The result of `work`, or None if the client left first and no other
-    request waits for the same slot. Starlette goes on with a handler whose
+    request waits in line for this computation (`ExploreCache.others_wait`),
+    or all those that waited left too. Starlette goes on with a handler whose
     client left: the page aborts a request when its filter changes, and
     without this its query runs to the end (4.5 s and more, measured on
     2026-12-03). The cancel stops the query in Postgres, or the wait for a
@@ -279,7 +287,11 @@ async def unless_gone(request: Request, work, slot: tuple):
     gone = asyncio.ensure_future(_disconnect(request))
     try:
         await asyncio.wait({task, gone}, return_when=asyncio.FIRST_COMPLETED)
-        if not task.done() and not cache.others_wait(slot):
+        # after the client left: compute on while another request waits in
+        # line for this computation, and stop once the last one left too
+        while not task.done() and cache.others_wait(slot, task):
+            await asyncio.wait({task}, timeout=LINE_CHECK)
+        if not task.done():
             task.cancel()
             try:
                 await task
