@@ -1,14 +1,28 @@
 <template>
   <ChartCard :eyebrow="eyebrow" :title="title" :note="t('compare.rank.reading')" time-note>
     <FigureFrame fit="content" :loading="request.loading.value" :error="request.error.value">
-      <ul class="rank-figure">
-        <li v-for="row in rows" :key="row.key" class="rank-figure__row">
-          <span class="rank-figure__text">{{ row.text }}</span>
-          <span v-if="row.rank !== null" class="rank-figure__track" aria-hidden="true">
-            <span class="rank-figure__fill" :style="{ width: `${row.rank * 100}%` }" />
+      <div class="rank-figure" role="table" :aria-label="title">
+        <div class="rank-figure__row rank-figure__row--head" role="row">
+          <span role="columnheader">{{ t('compare.rank.space') }}</span>
+          <span role="columnheader">{{ t('compare.rank.mean') }}</span>
+          <span role="columnheader" class="rank-figure__rank-head">{{ t('compare.rank.higher') }}</span>
+        </div>
+        <div v-for="row in rows" :key="row.key" class="rank-figure__row" role="row">
+          <span role="cell" class="rank-figure__space"
+            >{{ row.space }} <span class="rank-figure__pollutant">{{ row.pollutant }}</span></span
+          >
+          <span role="cell" class="rank-figure__mean">{{ row.mean }}</span>
+          <span role="cell" class="rank-figure__rank">
+            <template v-if="row.rank !== null">
+              <span class="rank-figure__track" aria-hidden="true">
+                <span class="rank-figure__fill" :style="{ width: `${row.rank * 100}%` }" />
+              </span>
+              <span class="rank-figure__share">{{ row.share }}</span>
+            </template>
+            <span v-else class="rank-figure__none">{{ row.share }}</span>
           </span>
-        </li>
-      </ul>
+        </div>
+      </div>
     </FigureFrame>
   </ChartCard>
 </template>
@@ -73,50 +87,87 @@ function withUnit(value: number, slug: string): string {
 
 interface Row {
   key: string;
-  text: string;
+  space: string;
+  pollutant: string;
+  mean: string;
   /** the share of comparable spaces below the reader's mean, or null without enough of them */
   rank: number | null;
+  /** the rank as text, or why there is none */
+  share: string;
 }
 
-const rows = computed<Row[]>(() => {
-  const min = request.result.value?.meta.min_spaces;
-  return compareStore.loadedSeries.flatMap((series): Row[] => {
+const rows = computed<Row[]>(() =>
+  compareStore.loadedSeries.flatMap((series): Row[] => {
     const mean = compareStore.meanOf(series);
     if (mean === null) return [];
     const slug = series.parameter;
     const bucket = buckets.value.get(slug);
-    const base = { space: series.space, pollutant: shortParameterName(slug), value: withUnit(mean, slug) };
-    const key = series.key;
-    if (!bucket) return [{ key, text: t('compare.rank.none', { pollutant: base.pollutant }), rank: null }];
+    const base = {
+      key: series.key,
+      space: series.space,
+      pollutant: shortParameterName(slug),
+      mean: withUnit(mean, slug),
+    };
+    if (!bucket) return [{ ...base, rank: null, share: t('compare.rank.none') }];
     if (!bucket.enough || !bucket.quantiles?.length)
-      return [{ key, text: t('compare.rank.too_few', { ...base, count: formatCount(bucket.n), min }), rank: null }];
+      return [{ ...base, rank: null, share: t('compare.rank.too_few', { count: formatCount(bucket.n) }) }];
     const rank = rankOf(mean, bucket.quantiles);
     return [
-      { key, text: t('compare.rank.row', { ...base, share: formatShare(rank), count: formatCount(bucket.n) }), rank },
+      { ...base, rank, share: t('compare.rank.share', { share: formatShare(rank), count: formatCount(bucket.n) }) },
     ];
-  });
-});
+  }),
+);
 </script>
 
 <style scoped lang="scss">
-.rank-figure {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
 .rank-figure__row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(120px, 220px);
+  grid-template-columns: minmax(0, 1fr) 110px minmax(200px, 320px);
   gap: 16px;
   align-items: center;
-  padding: 10px 0;
+  padding: 8px 0;
   border-bottom: 1px solid $grey-3;
 }
 
+.rank-figure__row--head {
+  padding-top: 0;
+  color: $grey-8;
+  font-size: 12px;
+}
+
+.rank-figure__pollutant {
+  margin-left: 6px;
+  color: $grey-8;
+}
+
+.rank-figure__mean {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.rank-figure__rank {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 10px;
+  align-items: center;
+}
+
+.rank-figure__share {
+  min-width: 11ch;
+  color: $grey-8;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.rank-figure__none {
+  grid-column: 1 / -1;
+  color: $grey-8;
+  font-size: 13px;
+}
+
 .rank-figure__track {
-  height: 10px;
-  border-radius: 5px;
+  height: 8px;
+  border-radius: 4px;
   background: $figure-mine-tint;
   overflow: hidden;
 }
@@ -125,5 +176,15 @@ const rows = computed<Row[]>(() => {
   display: block;
   height: 100%;
   background: $figure-mine;
+}
+
+@media (max-width: $breakpoint-xs-max) {
+  .rank-figure__row {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .rank-figure__rank {
+    grid-column: 1 / -1;
+  }
 }
 </style>

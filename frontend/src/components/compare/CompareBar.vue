@@ -7,7 +7,6 @@
       <div class="compare-bar__hint">{{ t('compare.bar.follows') }}</div>
     </div>
     <div class="compare-bar__actions">
-      <q-btn flat dense no-caps icon="tune" :label="t('compare.bar.choose')" @click="openFilterDialog('buildings')" />
       <q-btn flat dense no-caps icon="upload_file" :label="t('compare.bar.edit')" @click="compareStore.dialog = true" />
       <q-btn flat dense no-caps icon="close" :label="t('compare.bar.remove')" @click="compareStore.clear()" />
     </div>
@@ -20,7 +19,6 @@
  * pollutants, spaces and period, with the actions on it.
  */
 import { shortParameterName } from '@/components/plots/charts';
-import { openFilterDialog } from '@/composables/useFilterDialog';
 
 const { t } = useI18n();
 const compareStore = useCompareStore();

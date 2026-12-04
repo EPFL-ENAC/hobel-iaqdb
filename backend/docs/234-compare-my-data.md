@@ -107,8 +107,6 @@ The summary step asks for the hemisphere of the building: north or south, north 
 
 The comparison uses the Explore filters, as every chart does. The reader selects comparable buildings with the filters they already know: country, city, climate zone, building type, ventilation and the period.
 
-The bar of the reader's data (see below) has a link "Choose comparable buildings". It opens the filter drawer.
-
 The reader's data does not follow the filters: it is the whole file, every time.
 
 ### Where the reader's data shows
@@ -117,7 +115,7 @@ The reader's data does not follow the filters: it is the whole file, every time.
 
 `ExploreHero.vue` gets a "Compare my data" button. It opens `CompareDialog.vue`, with two steps: the file, with the layout and the template, then the summary. The file is read as soon as the reader picks it.
 
-When the data is loaded, a bar under the hero names the file, the pollutants, the spaces and the period. It has three actions: "Choose comparable buildings", "Load another file" and "Remove my data".
+When the data is loaded, a bar under the hero names the file, the pollutants, the spaces and the period. It has two actions: "Load another file" and "Remove my data". The filter bar above it chooses the comparable spaces.
 
 #### How levels spread (`DistributionFigure.vue`)
 
@@ -148,15 +146,15 @@ If the file has no data in the view, the note says so. The minimum of 3 spaces d
 
 #### Rank among comparable spaces (new, `RankFigure.vue`)
 
-If the reader's data is loaded, a new card opens the reference chapter. It has one row per series of the file, that is per space and pollutant:
+If the reader's data is loaded, a new card opens the reference chapter. It is a short table with one row per series of the file, that is per space and pollutant. Each row gives the space and pollutant, the mean of the series, and a bar with the rank:
 
-> Room 1, CO2: a mean of 845 ppm over the file. This is higher than in 72% of the 1,234 comparable spaces.
+> Room 1 CO₂ · 845 ppm · higher than 72% of 1,234 spaces
 
 The mean of the series is its mean over the period of the file, as `grain=space` computes it for a database space. The rank comes from the database quantiles of the space means (see below): the browser reads the share of spaces below the reader's mean on a straight line between the two quantiles around it.
 
-The note of the card says that each database space has its own period and season. A file of two winter weeks compares with spaces measured over other months.
+The note of the card is one sentence: the mean over the whole file, against the mean of each space that the filters keep. Each database space has its own period and season, so a file of two winter weeks compares with spaces measured over other months. The period filter narrows that, but the card does not explain it at length.
 
-If a pollutant has fewer than `min_spaces` comparable spaces, its rows say so in place of a rank, with the count.
+If a pollutant has fewer than `min_spaces` comparable spaces, its rows say so in place of the bar, with the count.
 
 ### Backend changes
 

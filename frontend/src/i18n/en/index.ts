@@ -404,10 +404,9 @@ export default {
       label: 'Your data',
       summary: '{file}: {pollutants}, {spaces}, {period}',
       spaces: '{count} space | {count} spaces',
-      choose: 'Choose comparable buildings',
       edit: 'Load another file',
       remove: 'Remove my data',
-      follows: 'Your data is the whole file: the filters choose the buildings it is compared with.',
+      follows: 'The filters choose the spaces your data is compared with.',
     },
     /** the sublabel of the reader's row and bar */
     sample: '{spaces} of your file, {count} {periods}',
@@ -418,13 +417,14 @@ export default {
     days: '{count} day | {count} days',
     rank: {
       eyebrow: 'Your data · rank',
-      title: 'How your spaces rank among comparable spaces',
-      row: '{space}, {pollutant}: a mean of {value} over the file. This is higher than in {share} of the {count} comparable spaces.',
-      too_few:
-        '{space}, {pollutant}: a mean of {value} over the file. Under these filters, only {count} spaces measured it, fewer than {min}.',
-      none: 'Under these filters, no space measured {pollutant}.',
-      reading:
-        'Each mean is the mean over your whole file. Each database space has its own period and season: a file of two winter weeks compares with spaces measured over other months. Set the period filter to compare the same months.',
+      title: 'How your spaces rank',
+      space: 'Space',
+      mean: 'Your mean',
+      higher: 'Higher than',
+      share: '{share} of {count} spaces',
+      too_few: 'Too few spaces to rank ({count})',
+      none: 'No comparable space measured it',
+      reading: 'Your mean over the whole file, against the mean of each space that the filters keep.',
     },
   },
   filter_bar: {
