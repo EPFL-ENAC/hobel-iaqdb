@@ -5,7 +5,9 @@
       <h1 class="explore-hero__title">{{ title }}</h1>
       <p class="explore-hero__lead">{{ t('explore_hero.lead') }}</p>
       <div class="explore-hero__compare">
+        <CompareBar v-if="compareStore.active" />
         <q-btn
+          v-else
           outline
           no-caps
           icon="upload_file"
@@ -28,7 +30,6 @@
           </div>
         </dl>
       </div>
-      <CompareBar class="q-mt-md" />
     </div>
   </section>
 </template>

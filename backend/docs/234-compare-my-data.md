@@ -115,7 +115,7 @@ The reader's data does not follow the filters: it is the whole file, every time.
 
 `ExploreHero.vue` gets a "Compare my data" button. It opens `CompareDialog.vue`, with two steps: the file, with the layout and the template, then the summary. The file is read as soon as the reader picks it.
 
-When the data is loaded, a bar under the hero names the file, the pollutants, the spaces and the period. It has two actions: "Load another file" and "Remove my data". The filter bar above it chooses the comparable spaces.
+When the data is loaded, a bar takes the place of the button, above the counts of the hero. It names the file, the pollutants, the spaces and the period. It has two actions: "Load another file" and "Remove my data". The filter bar above it chooses the comparable spaces.
 
 #### How levels spread (`DistributionFigure.vue`)
 

@@ -20,9 +20,8 @@
     <q-btn
       outline
       no-caps
-      color="primary"
       icon="download"
-      class="q-mt-sm"
+      class="compare-format__download q-mt-sm"
       :label="t('compare.format.download')"
       @click="download"
     />
@@ -108,6 +107,10 @@ function download(): void {
   background: $grey-2;
   font-size: 12px;
   overflow-x: auto;
+}
+
+.compare-format__download {
+  color: $figure-mine;
 }
 
 .compare-format__rules {
