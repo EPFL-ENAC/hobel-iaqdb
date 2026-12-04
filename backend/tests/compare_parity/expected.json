@@ -1,24 +1,30 @@
 {
-  "bins": {
-    "CO2 room 1 [ppb]": {
+  "bins": [
+    {
+      "space_id": "S1",
+      "parameter": "co2",
       "loaded": 1152,
       "missing": 0,
       "unparseable_value": 0,
       "unparseable_timestamp": 1
     },
-    "CO2 room 2 [ppb]": {
+    {
+      "space_id": "S2",
+      "parameter": "co2",
       "loaded": 427,
       "missing": 725,
       "unparseable_value": 0,
       "unparseable_timestamp": 1
     },
-    "Temperature [°F]": {
+    {
+      "space_id": "S1",
+      "parameter": "air_temperature",
       "loaded": 1149,
       "missing": 2,
       "unparseable_value": 1,
       "unparseable_timestamp": 1
     }
-  },
+  ],
   "levels": {
     "co2": {
       "hour": {

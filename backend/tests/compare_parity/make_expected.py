@@ -1,7 +1,9 @@
 """Write the parity fixture of "Compare my data" (#234, docs/234-compare-my-data.md).
 
-`readings.csv` is a wide file, as a reader loads it in the browser. `mapping.json`
-maps its columns as the reader would. `expected.json` holds the levels of the
+`readings.csv` is a file in the one layout that the browser reads: the long
+layout of the data upload, with the columns timestamp, space_id, parameter,
+value and unit. `settings.json` gives the thresholds, the hemisphere and the
+period of the requests. `expected.json` holds the bins and the levels of the
 file, computed here in plain Python with the rules of the data upload
 (`api/services/measurement.py`) and of the explore SQL
 (`api/services/explore/measurements.py`).
@@ -22,20 +24,11 @@ from pathlib import Path
 HERE = Path(__file__).parent
 PARAMETERS_CSV = HERE.parent.parent / "api/data/parameters.csv"
 
-TIMESTAMP = "Timestamp"
-ROOM_1 = "CO2 room 1 [ppb]"
-ROOM_2 = "CO2 room 2 [ppb]"
-TEMPERATURE = "Temperature [°F]"
-SERIES = [
-    {"column": ROOM_1, "parameter": "co2", "unit": "ppb", "space": "S1"},
-    {"column": ROOM_2, "parameter": "co2", "unit": "ppb", "space": "S2"},
-    {
-        "column": TEMPERATURE,
-        "parameter": "air_temperature",
-        "unit": "°F",
-        "space": "S1",
-    },
-]
+COLUMNS = ["timestamp", "space_id", "parameter", "value", "unit"]
+ROOM_1 = ("S1", "co2", "ppb")
+ROOM_2 = ("S2", "co2", "ppb")
+TEMPERATURE = ("S1", "air_temperature", "°F")
+SERIES = [ROOM_1, ROOM_2, TEMPERATURE]
 THRESHOLDS = {"co2": 1000.0, "air_temperature": 22.0}
 # the backend period: it cuts a month, so grain=hour reads `measurement_hour`
 PERIOD = {"from": "2024-02-27", "to": "2024-06-02"}
@@ -98,6 +91,14 @@ def stamp(t: datetime) -> str:
     return t.strftime("%Y-%m-%d %H:%M:%S")
 
 
+def long_rows(time: str, values: tuple[str, str, str]) -> list[dict]:
+    """One row for each series at one time, empty values included."""
+    return [
+        dict(zip(COLUMNS, (time, space, parameter, value, unit)))
+        for (space, parameter, unit), value in zip(SERIES, values)
+    ]
+
+
 def readings() -> list[dict]:
     days = [datetime(2024, 2, 28) + timedelta(days=d) for d in range(3)]
     days.append(datetime(2024, 6, 1))
@@ -105,32 +106,16 @@ def readings() -> list[dict]:
     for day in days:
         for step in range(288):
             t = day + timedelta(minutes=5 * step)
-            rows.append(
-                {
-                    TIMESTAMP: stamp(t),
-                    ROOM_1: co2_ppb(t, 1),
-                    ROOM_2: room_2(t),
-                    TEMPERATURE: temperature(t),
-                }
-            )
+            rows += long_rows(stamp(t), (co2_ppb(t, 1), room_2(t), temperature(t)))
             if t == datetime(2024, 2, 29, 12, 0):
-                # a row whose time does not read as ISO 8601
-                rows.append(
-                    {
-                        TIMESTAMP: "29.02.2024 12:02",
-                        ROOM_1: "800000",
-                        ROOM_2: "800000",
-                        TEMPERATURE: "70",
-                    }
-                )
+                # a time that does not read as ISO 8601
+                rows += long_rows("29.02.2024 12:02", ("800000", "800000", "70"))
     return rows
 
 
 def write_readings(rows: list[dict]) -> None:
     with (HERE / "readings.csv").open("w", newline="", encoding="utf-8") as stream:
-        writer = csv.DictWriter(
-            stream, fieldnames=[TIMESTAMP, *(s["column"] for s in SERIES)]
-        )
+        writer = csv.DictWriter(stream, fieldnames=COLUMNS)
         writer.writeheader()
         writer.writerows(rows)
 
@@ -176,35 +161,42 @@ def parse_time(text: str) -> datetime | None:
         return None
 
 
-def classify(rows: list[dict], factors: dict) -> tuple[dict, dict]:
-    """The bins of each column, and its loaded readings in the canonical unit,
-    in the order of `measurement.py`: missing, then the value, then the time."""
-    bins, points = {}, {}
-    for series in SERIES:
-        column = series["column"]
-        count = dict.fromkeys(
-            ("loaded", "missing", "unparseable_value", "unparseable_timestamp"), 0
+def classify(rows: list[dict], factors: dict) -> tuple[list[dict], dict]:
+    """The bins of each space and pollutant, and its loaded readings in the
+    canonical unit, in the order of `measurement.py`: missing, then the
+    value, then the time."""
+    bins: dict = {}
+    points: dict = {}
+    for row in rows:
+        key = (row["space_id"], row["parameter"])
+        count = bins.setdefault(
+            key,
+            dict.fromkeys(
+                ("loaded", "missing", "unparseable_value", "unparseable_timestamp"),
+                0,
+            ),
         )
-        conversion = factors[series["parameter"]][series["unit"]]
-        found = []
-        for row in rows:
-            text = row[column].strip()
-            value = parse_value(text)
-            t = parse_time(row[TIMESTAMP])
-            if text.upper() in MISSING_VALUES:
-                count["missing"] += 1
-            elif value is None:
-                count["unparseable_value"] += 1
-            elif t is None:
-                count["unparseable_timestamp"] += 1
-            else:
-                count["loaded"] += 1
-                found.append(
-                    (t, value * conversion["factor"] + conversion.get("offset", 0.0))
-                )
-        bins[column] = count
-        points[column] = found
-    return bins, points
+        found = points.setdefault(key, [])
+        conversion = factors[row["parameter"]][row["unit"]]
+        text = row["value"].strip()
+        value = parse_value(text)
+        t = parse_time(row["timestamp"])
+        if text.upper() in MISSING_VALUES:
+            count["missing"] += 1
+        elif value is None:
+            count["unparseable_value"] += 1
+        elif t is None:
+            count["unparseable_timestamp"] += 1
+        else:
+            count["loaded"] += 1
+            found.append(
+                (t, value * conversion["factor"] + conversion.get("offset", 0.0))
+            )
+    listed = [
+        {"space_id": space, "parameter": parameter, **count}
+        for (space, parameter), count in bins.items()
+    ]
+    return listed, points
 
 
 # ---- the explore SQL ----------------------------------------------------------
@@ -281,13 +273,13 @@ def exceedance(means: list[tuple[float, int]], threshold: float) -> dict:
     return {"n": len(means), "n_above": above, "share": above / len(means)}
 
 
-def levels(points_by_column: dict) -> dict:
+def levels(points_by_series: dict) -> dict:
     out = {}
     for slug in THRESHOLDS:
-        columns = [s["column"] for s in SERIES if s["parameter"] == slug]
+        keys = [k for k in points_by_series if k[1] == slug]
         out[slug] = {}
         for grain, of in GRAINS.items():
-            means = [(m, n) for c in columns for _, m, n in of(points_by_column[c])]
+            means = [(m, n) for k in keys for _, m, n in of(points_by_series[k])]
             out[slug][grain] = {
                 "stats": stats(means),
                 "exceedance": exceedance(means, THRESHOLDS[slug]),
@@ -302,14 +294,12 @@ PATTERN_KEYS = {
 }
 
 
-def pattern(points_by_column: dict) -> dict:
+def pattern(points_by_series: dict) -> dict:
     """stats at grain=day by each pattern dimension."""
     out = {}
     for slug in THRESHOLDS:
-        columns = [s["column"] for s in SERIES if s["parameter"] == slug]
-        day_means = [
-            (d, m, n) for c in columns for d, m, n in days(points_by_column[c])
-        ]
+        keys = [k for k in points_by_series if k[1] == slug]
+        day_means = [(d, m, n) for k in keys for d, m, n in days(points_by_series[k])]
         out[slug] = {
             by: {
                 key: stats([(m, n) for _, m, n in group])
@@ -331,24 +321,9 @@ def main() -> None:
     rows = readings()
     write_readings(rows)
     factors = conversions()
-    mapping = {
-        "timestamp": {"column": TIMESTAMP, "format": "iso"},
-        "series": [
-            {
-                **s,
-                **{
-                    "factor": factors[s["parameter"]][s["unit"]]["factor"],
-                    "offset": factors[s["parameter"]][s["unit"]].get("offset", 0.0),
-                },
-            }
-            for s in SERIES
-        ],
-        "thresholds": THRESHOLDS,
-        "hemisphere": "north",
-        "period": PERIOD,
-    }
-    (HERE / "mapping.json").write_text(
-        json.dumps(mapping, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
+    settings = {"thresholds": THRESHOLDS, "hemisphere": "north", "period": PERIOD}
+    (HERE / "settings.json").write_text(
+        json.dumps(settings, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
     )
     with (HERE / "readings.csv").open(encoding="utf-8", newline="") as stream:
         written = list(csv.DictReader(stream))

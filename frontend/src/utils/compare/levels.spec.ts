@@ -8,27 +8,44 @@ import { fileURLToPath } from 'node:url';
 import Papa from 'papaparse';
 import { describe, expect, it } from 'vitest';
 import { aboveOf, levelsOf, patternLevels, pooledMeans, rankOf, type Grain, type Levels } from './levels';
-import { HourSummer, type FileMapping, type Hemisphere } from './parse';
+import { HourSummer, headerName, type Hemisphere } from './parse';
 
 const FIXTURE = new URL('../../../../backend/tests/compare_parity/', import.meta.url);
 const read = (name: string) => readFileSync(fileURLToPath(new URL(name, FIXTURE)), 'utf-8');
 
-interface Mapping extends FileMapping {
+interface Settings {
   thresholds: Record<string, number>;
   hemisphere: Hemisphere;
 }
 type Expected = Levels & { sd: number | null };
 interface ExpectedFile {
-  bins: Record<string, Record<string, number>>;
+  bins: ({ space_id: string; parameter: string } & Record<string, number | string>)[];
   levels: Record<string, Record<Grain, { stats: Expected; exceedance: { n: number; n_above: number; share: number } }>>;
   pattern: Record<string, Record<'month_of_year' | 'month' | 'season', Record<string, Expected>>>;
 }
 
-const mapping = JSON.parse(read('mapping.json')) as Mapping;
+// the units of each pollutant, as /stats/schema gives them from parameters.csv
+const PARAMETERS = Papa.parse<{ slug: string; conversions: string }>(
+  readFileSync(fileURLToPath(new URL('../../api/data/parameters.csv', FIXTURE)), 'utf-8'),
+  { header: true, skipEmptyLines: true },
+).data.map(({ slug, conversions }) => ({
+  slug,
+  conversions: Object.fromEntries(
+    Object.entries(JSON.parse(conversions) as Record<string, { factor: number; offset?: number }>).map(
+      ([unit, { factor, offset }]) => [unit, { factor, offset: offset ?? 0 }],
+    ),
+  ),
+}));
+
+const settings = JSON.parse(read('settings.json')) as Settings;
 const expected = JSON.parse(read('expected.json')) as ExpectedFile;
-const rows = Papa.parse<Record<string, string>>(read('readings.csv'), { header: true, skipEmptyLines: true }).data;
-const reader = new HourSummer(mapping);
-rows.forEach((row) => reader.add(row));
+const rows = Papa.parse<Record<string, string>>(read('readings.csv'), {
+  header: true,
+  transformHeader: headerName,
+  skipEmptyLines: true,
+}).data;
+const reader = new HourSummer(PARAMETERS, 10);
+rows.forEach((row, i) => reader.add(row, i + 2));
 const series = reader.result();
 
 function expectClose(actual: Levels | null, wanted: Expected, where: string) {
@@ -44,7 +61,9 @@ function expectClose(actual: Levels | null, wanted: Expected, where: string) {
 
 describe('compare parity with the SQL', () => {
   it('bins every cell as the data upload does', () => {
-    for (const s of series) expect(s.bins, s.column).toEqual(expected.bins[s.column]);
+    expect(series.map(({ space, parameter, bins }) => ({ space_id: space, parameter, ...bins }))).toEqual(
+      expected.bins,
+    );
   });
 
   it('gives the stats and the exceedance at each grain', () => {
@@ -52,7 +71,7 @@ describe('compare parity with the SQL', () => {
       for (const [grain, wanted] of Object.entries(grains) as [Grain, (typeof grains)[Grain]][]) {
         const means = pooledMeans(series, slug, grain);
         expectClose(levelsOf(means), wanted.stats, `${slug} ${grain}`);
-        const above = aboveOf(means, mapping.thresholds[slug]!)!;
+        const above = aboveOf(means, settings.thresholds[slug]!)!;
         expect(above.n).toBe(wanted.exceedance.n);
         expect(above.n_above).toBe(wanted.exceedance.n_above);
         expect(above.share).toBeCloseTo(wanted.exceedance.share, 12);
@@ -63,7 +82,7 @@ describe('compare parity with the SQL', () => {
   it('gives the stats of the daily means by month and by season', () => {
     for (const [slug, views] of Object.entries(expected.pattern)) {
       for (const [by, groups] of Object.entries(views) as [keyof typeof views, Record<string, Expected>][]) {
-        const levels = patternLevels(series, slug, by, mapping.hemisphere);
+        const levels = patternLevels(series, slug, by, settings.hemisphere);
         expect([...levels.keys()].sort()).toEqual(Object.keys(groups).sort());
         for (const [key, wanted] of Object.entries(groups))
           expectClose(levels.get(key)!, wanted, `${slug} ${by} ${key}`);

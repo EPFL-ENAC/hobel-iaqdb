@@ -5,14 +5,16 @@ name: frontend
     branches: [main, dev]
     paths:
       - 'frontend/**'
-      # the parity fixture of "Compare my data" (#234), shared with the backend tests
+      # the parity fixture of "Compare my data" (#234) and the units it reads, shared with the backend tests
       - 'backend/tests/compare_parity/**'
+      - 'backend/api/data/parameters.csv'
       - '.github/workflows/frontend.yml'
   pull_request:
     paths:
       - 'frontend/**'
-      # the parity fixture of "Compare my data" (#234), shared with the backend tests
+      # the parity fixture of "Compare my data" (#234) and the units it reads, shared with the backend tests
       - 'backend/tests/compare_parity/**'
+      - 'backend/api/data/parameters.csv'
       - '.github/workflows/frontend.yml'
 
 concurrency:

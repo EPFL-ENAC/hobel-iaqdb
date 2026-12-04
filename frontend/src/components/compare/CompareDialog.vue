@@ -1,6 +1,6 @@
 <template>
   <q-dialog
-    :model-value="!!compareStore.dialog"
+    :model-value="compareStore.dialog"
     :maximized="$q.screen.lt.sm"
     @update:model-value="(open) => open || close()"
     @hide="onHide"
@@ -28,36 +28,32 @@
         </q-banner>
 
         <template v-if="step === 'file'">
-          <p class="text-help">{{ t('compare.dialog.file_lead') }}</p>
           <q-file
             outlined
             dense
             accept=".csv,.txt,text/csv"
             :label="t('compare.dialog.pick')"
             :model-value="file"
+            :disable="reading !== null"
             @update:model-value="onFile"
           >
             <template #prepend><q-icon name="upload_file" /></template>
           </q-file>
+          <q-separator class="q-my-md" />
+          <CompareFormat :parameters="parameters" />
         </template>
-
-        <CompareColumns
-          v-else-if="step === 'columns'"
-          v-model="choices"
-          v-model:format="format"
-          :samples="samples"
-          :parameters="parameters"
-        />
 
         <template v-else>
           <p class="text-help">{{ t('compare.dialog.summary_lead') }}</p>
           <div class="compare-dialog__bins" role="table">
             <div class="compare-dialog__bin compare-dialog__bin--head" role="row">
-              <span role="columnheader">{{ t('compare.dialog.column') }}</span>
+              <span role="columnheader">{{ t('compare.dialog.space') }}</span>
+              <span role="columnheader">{{ t('compare.dialog.pollutant') }}</span>
               <span v-for="bin in BINS" :key="bin" role="columnheader">{{ t(`compare.dialog.${bin}`) }}</span>
             </div>
-            <div v-for="s in read" :key="s.column" class="compare-dialog__bin" role="row">
-              <span role="cell">{{ s.column }}</span>
+            <div v-for="s in read" :key="s.key" class="compare-dialog__bin" role="row">
+              <span role="cell">{{ s.space }}</span>
+              <span role="cell">{{ shortParameterName(s.parameter) }}</span>
               <span v-for="bin in BINS" :key="bin" role="cell">{{ formatCount(s.bins[bin]) }}</span>
             </div>
           </div>
@@ -72,7 +68,7 @@
           {{ t('compare.dialog.reading', { share: formatShare(reading) }) }}
           <q-linear-progress :value="reading" class="q-mt-xs" color="primary" />
         </div>
-        <div v-if="shownProblem" class="text-negative q-mt-md">{{ shownProblem }}</div>
+        <div v-if="problem" class="text-negative q-mt-md" role="alert">{{ problem }}</div>
       </q-card-section>
 
       <q-separator />
@@ -80,16 +76,7 @@
         <q-btn flat no-caps :label="t('compare.dialog.cancel')" @click="close" />
         <q-btn v-if="step !== 'file'" flat no-caps :label="t('compare.dialog.back')" @click="back" />
         <q-btn
-          v-if="step === 'columns'"
-          unelevated
-          no-caps
-          color="primary"
-          :label="t('compare.dialog.next')"
-          :disable="!!columnsProblem || reading !== null"
-          @click="readFile"
-        />
-        <q-btn
-          v-else-if="step === 'summary'"
+          v-if="step === 'summary'"
           unelevated
           no-caps
           color="primary"
@@ -104,35 +91,23 @@
 
 <script setup lang="ts">
 /**
- * "Compare my data" (#234): the reader picks a CSV file, maps its columns,
- * then sees what loaded. The browser reads the file, in a Web Worker for the
- * whole file; nothing is sent. The result goes to the compare store, which
- * keeps it in memory.
+ * "Compare my data" (#234): the reader picks a CSV file in the one layout
+ * that CompareFormat shows, then sees what loaded. The browser reads the
+ * file, in a Web Worker; nothing is sent. The result goes to the compare
+ * store, which keeps it in memory.
  */
-import Papa from 'papaparse';
 import { useQuasar } from 'quasar';
-import CompareColumns, { type ColumnChoice } from '@/components/compare/CompareColumns.vue';
+import CompareFormat from '@/components/compare/CompareFormat.vue';
+import { shortParameterName } from '@/components/plots/charts';
 import { useChartFormat } from '@/composables/useChartFormat';
-import {
-  guessFormat,
-  guessParameter,
-  guessUnit,
-  parseTime,
-  type Bin,
-  type FileMapping,
-  type Hemisphere,
-  type SeriesData,
-  type TimestampFormat,
-} from '@/utils/compare/parse';
+import type { Bin, FileProblem, Hemisphere, SeriesData } from '@/utils/compare/parse';
 import type { ReadMessage, ReadRequest } from '@/utils/compare/compare.worker';
 
-const STEPS = ['file', 'columns', 'summary'] as const;
+const STEPS = ['file', 'summary'] as const;
 type Step = (typeof STEPS)[number];
 const BINS: Bin[] = ['loaded', 'missing', 'unparseable_value', 'unparseable_timestamp'];
 /** the largest file the dialog reads */
 const MAX_BYTES = 500 * 1024 * 1024;
-/** the rows read to guess the columns and to preview them */
-const SAMPLE_ROWS = 100;
 /** the pollutants of one file: the rank card asks for them in one request */
 const MAX_POLLUTANTS = 10;
 
@@ -144,9 +119,6 @@ const exploreStore = useExploreStore();
 
 const step = ref<Step>('file');
 const file = shallowRef<File | null>(null);
-const samples = shallowRef<Record<string, string>[]>([]);
-const choices = ref<ColumnChoice[]>([]);
-const format = ref<TimestampFormat | null>(null);
 const hemisphere = ref<Hemisphere>('north');
 const read = shallowRef<SeriesData[]>([]);
 /** the share of the file read, while the worker reads it */
@@ -159,168 +131,81 @@ const hemisphereOptions = computed(() =>
   (['north', 'south'] as const).map((value) => ({ value, label: t(`compare.dialog.hemispheres.${value}`) })),
 );
 
-// the dialog opens on the file, or on the columns of the file in the store
 watch(
   () => compareStore.dialog,
   (open) => {
     if (!open) return;
     void exploreStore.loadSchema();
     problem.value = '';
-    if (open === 'columns' && compareStore.file && compareStore.mapping) {
-      hemisphere.value = compareStore.hemisphere;
-      void sample(compareStore.file, compareStore.mapping);
-    } else {
-      step.value = 'file';
-      file.value = null;
-    }
+    step.value = 'file';
+    file.value = null;
+    hemisphere.value = compareStore.hemisphere;
   },
 );
-
-async function onFile(picked: File | null): Promise<void> {
-  problem.value = '';
-  if (!picked) return;
-  if (picked.size > MAX_BYTES) {
-    problem.value = t('compare.dialog.too_large', { size: formatBytes(picked.size), max: formatBytes(MAX_BYTES) });
-    return;
-  }
-  await sample(picked, null);
-}
 
 function formatBytes(bytes: number): string {
   return `${Math.round(bytes / 1024 / 1024)} MB`;
 }
 
-/** The first rows of the file, then the columns step: from a former mapping, or guessed. */
-async function sample(picked: File, mapping: FileMapping | null): Promise<void> {
-  await exploreStore.loadSchema();
-  const result = await new Promise<Papa.ParseResult<Record<string, string>>>((resolve, reject) =>
-    Papa.parse<Record<string, string>>(picked, {
-      header: true,
-      preview: SAMPLE_ROWS,
-      skipEmptyLines: 'greedy',
-      complete: resolve,
-      error: reject,
-    }),
-  ).catch((error: Error) => {
-    problem.value = t('compare.dialog.read_error', { message: error.message });
-    return null;
-  });
-  if (!result) return;
-  const fields = (result.meta.fields ?? []).filter((name) => name.trim() !== '');
-  if (fields.length < 2) {
-    problem.value = t('compare.dialog.not_csv');
+function problemText(found: FileProblem): string {
+  switch (found.code) {
+    case 'columns':
+      return t('compare.problems.columns', { columns: found.missing.join(', ') });
+    case 'space':
+      return t('compare.problems.space', { row: found.row });
+    case 'parameter':
+      return t('compare.problems.parameter', { row: found.row, value: found.value });
+    case 'unit':
+      return t('compare.problems.unit', {
+        row: found.row,
+        value: found.value,
+        parameter: found.parameter,
+        units: found.units.join(', '),
+      });
+    case 'too_many':
+      return t('compare.problems.too_many', { max: found.max });
+  }
+}
+
+/** The whole file, in the worker: the hourly sums and the bins of each space and pollutant. */
+async function onFile(picked: File | null): Promise<void> {
+  problem.value = '';
+  file.value = picked;
+  if (!picked) return;
+  if (picked.size > MAX_BYTES) {
+    problem.value = t('compare.dialog.too_large', { size: formatBytes(picked.size), max: formatBytes(MAX_BYTES) });
     return;
   }
-  file.value = picked;
-  samples.value = result.data;
-  if (mapping) {
-    format.value = mapping.timestamp.format;
-    choices.value = fields.map((column) => choiceFrom(column, mapping));
-  } else guess(fields);
-  step.value = 'columns';
-}
-
-function columnSamples(column: string): string[] {
-  return samples.value.map((row) => row[column] ?? '');
-}
-
-/** The first column that reads as a time is the timestamp; a column named after a pollutant maps to it. */
-function guess(fields: string[]): void {
-  let timestamp: string | null = null;
-  format.value = null;
-  for (const column of fields) {
-    const found = guessFormat(columnSamples(column));
-    if (found) {
-      timestamp = column;
-      format.value = found;
-      break;
-    }
-  }
-  choices.value = fields.map((column) => {
-    if (column === timestamp) return { column, role: 'timestamp', parameter: null, unit: '', space: column };
-    const parameter = guessParameter(column, parameters.value);
-    return parameter
-      ? { column, role: 'pollutant', parameter: parameter.slug, unit: guessUnit(column, parameter), space: column }
-      : { column, role: 'ignore', parameter: null, unit: '', space: column };
-  });
-}
-
-function choiceFrom(column: string, mapping: FileMapping): ColumnChoice {
-  if (column === mapping.timestamp.column)
-    return { column, role: 'timestamp', parameter: null, unit: '', space: column };
-  const series = mapping.series.find((s) => s.column === column);
-  return series
-    ? { column, role: 'pollutant', parameter: series.parameter, unit: series.unit, space: series.space }
-    : { column, role: 'ignore', parameter: null, unit: '', space: column };
-}
-
-const pollutantChoices = computed(() => choices.value.filter((c) => c.role === 'pollutant' && c.parameter));
-
-/** what keeps the reader on the columns step, or '' */
-const columnsProblem = computed(() => {
-  const timestamp = choices.value.find((c) => c.role === 'timestamp');
-  if (!timestamp || !format.value) return t('compare.dialog.no_timestamp');
-  const filled = columnSamples(timestamp.column).filter((s) => s.trim() !== '');
-  if (!filled.some((s) => parseTime(s, format.value!) !== null))
-    return t('compare.dialog.bad_format', {
-      column: timestamp.column,
-      format: t(`compare.dialog.formats.${format.value}`),
-    });
-  if (!pollutantChoices.value.length) return t('compare.dialog.no_pollutant');
-  if (new Set(pollutantChoices.value.map((c) => c.parameter)).size > MAX_POLLUTANTS)
-    return t('compare.dialog.too_many', { max: MAX_POLLUTANTS });
-  return '';
-});
-/** on the columns step, what keeps the reader there comes after a read error */
-const shownProblem = computed(() => problem.value || (step.value === 'columns' ? columnsProblem.value : ''));
-
-function mappingOf(): FileMapping {
-  const timestamp = choices.value.find((c) => c.role === 'timestamp')!;
-  return {
-    timestamp: { column: timestamp.column, format: format.value! },
-    series: pollutantChoices.value.map((c) => {
-      const conversion = parameters.value.find((p) => p.slug === c.parameter)!.conversions[c.unit]!;
-      return {
-        column: c.column,
-        parameter: c.parameter!,
-        unit: c.unit,
-        space: c.space.trim() || c.column,
-        factor: conversion.factor,
-        offset: conversion.offset,
-      };
-    }),
-  };
-}
-
-let mapping: FileMapping | null = null;
-
-/** The whole file, in the worker: the hourly sums and the bins of each mapped column. */
-function readFile(): void {
-  if (!file.value || columnsProblem.value) return;
-  mapping = mappingOf();
-  problem.value = '';
+  await exploreStore.loadSchema();
   reading.value = 0;
   worker?.terminate();
   worker = new Worker(new URL('../../utils/compare/compare.worker.ts', import.meta.url), { type: 'module' });
-  const size = file.value.size || 1;
+  const size = picked.size || 1;
   worker.onmessage = (event: MessageEvent<ReadMessage>) => {
     const message = event.data;
-    if (message.kind === 'progress') reading.value = Math.min(1, message.bytes / size);
+    if (message.kind === 'progress') {
+      reading.value = Math.min(1, message.bytes / size);
+      return;
+    }
+    stopWorker();
+    if (message.kind === 'problem') problem.value = problemText(message.problem);
+    else if (message.kind === 'error') problem.value = t('compare.dialog.read_error', { message: message.message });
+    else if (!message.series.length) problem.value = t('compare.dialog.empty');
     else {
-      stopWorker();
-      if (message.kind === 'error') problem.value = t('compare.dialog.read_error', { message: message.message });
-      else {
-        read.value = message.series;
-        step.value = 'summary';
-        problem.value = loadedAny.value ? '' : t('compare.dialog.nothing_loaded');
-      }
+      read.value = message.series;
+      step.value = 'summary';
+      problem.value = loadedAny.value ? '' : t('compare.dialog.nothing_loaded');
     }
   };
   worker.onerror = (event) => {
     stopWorker();
     problem.value = t('compare.dialog.read_error', { message: event.message });
   };
-  const request: ReadRequest = { file: file.value, mapping };
+  const request: ReadRequest = {
+    file: picked,
+    parameters: parameters.value.map(({ slug, conversions }) => ({ slug, conversions })),
+    maxParameters: MAX_POLLUTANTS,
+  };
   worker.postMessage(request);
 }
 
@@ -333,28 +218,27 @@ function stopWorker(): void {
 const loadedAny = computed(() => read.value.some((s) => s.bins.loaded > 0));
 
 function compare(): void {
-  if (!file.value || !mapping || !loadedAny.value) return;
-  compareStore.set({ file: file.value, mapping, series: read.value, hemisphere: hemisphere.value });
+  if (!file.value || !loadedAny.value) return;
+  compareStore.set({ file: file.value, series: read.value, hemisphere: hemisphere.value });
   close();
 }
 
 function back(): void {
   stopWorker();
   problem.value = '';
-  step.value = step.value === 'summary' ? 'columns' : 'file';
+  file.value = null;
+  step.value = 'file';
 }
 
 function close(): void {
-  compareStore.dialog = null;
+  compareStore.dialog = false;
 }
 
 /** closed by Escape or a click outside too: stop reading and drop the draft */
 function onHide(): void {
   stopWorker();
   close();
-  samples.value = [];
   read.value = [];
-  mapping = null;
 }
 
 onBeforeUnmount(stopWorker);
@@ -390,7 +274,7 @@ onBeforeUnmount(stopWorker);
 
 .compare-dialog__bin {
   display: grid;
-  grid-template-columns: minmax(160px, 2fr) repeat(4, minmax(80px, 1fr));
+  grid-template-columns: minmax(120px, 1.5fr) minmax(100px, 1fr) repeat(4, minmax(70px, 1fr));
   gap: 8px;
   font-variant-numeric: tabular-nums;
 }

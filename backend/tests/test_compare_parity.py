@@ -22,25 +22,20 @@ TOLERANCE = 1e-9
 
 
 def long_rows() -> list[Row]:
-    """The wide file as long rows of D1 in building B1: one row for each
-    cell of a mapped column, empty cells included."""
-    mapping = json.loads((FIXTURE / "mapping.json").read_text(encoding="utf-8"))
-    timestamp = mapping["timestamp"]["column"]
+    """The file as rows of D1 in building B1: it already has the long layout."""
     with (FIXTURE / "readings.csv").open(encoding="utf-8", newline="") as stream:
-        wide = list(csv.DictReader(stream))
-    return [
-        Row(
-            "D1",
-            "B1",
-            series["space"],
-            series["parameter"],
-            row[series["column"]],
-            series["unit"],
-            timestamp=row[timestamp],
-        )
-        for row in wide
-        for series in mapping["series"]
-    ]
+        return [
+            Row(
+                "D1",
+                "B1",
+                row["space_id"],
+                row["parameter"],
+                row["value"],
+                row["unit"],
+                timestamp=row["timestamp"],
+            )
+            for row in csv.DictReader(stream)
+        ]
 
 
 @pytest.fixture
@@ -49,9 +44,9 @@ async def parity(session, clean_db, tmp_path):
     fx = await make_catalog(session)
     path = write_csv(tmp_path / "compare_parity.csv", long_rows())
     await MeasurementService(clean_db).load(fx.datasets["D1"], [path])
-    mapping = json.loads((FIXTURE / "mapping.json").read_text(encoding="utf-8"))
+    settings = json.loads((FIXTURE / "settings.json").read_text(encoding="utf-8"))
     expected = json.loads((FIXTURE / "expected.json").read_text(encoding="utf-8"))
-    return fx, mapping, expected
+    return fx, settings, expected
 
 
 def close(value: float | None) -> object:
@@ -66,27 +61,26 @@ def assert_stats(bucket: dict, expected: dict, where: tuple) -> None:
 
 
 async def test_bins_match_the_load_report(session, parity):
-    fx, mapping, expected = parity
+    fx, _, expected = parity
     report = (await session.get(Dataset, fx.datasets["D1"])).load_report
     bins = expected["bins"]
-    columns = {s["column"]: s["parameter"] for s in mapping["series"]}
-    assert report["loaded"] == sum(b["loaded"] for b in bins.values())
-    assert report["missing"] == sum(b["missing"] for b in bins.values())
+    assert report["loaded"] == sum(b["loaded"] for b in bins)
+    assert report["missing"] == sum(b["missing"] for b in bins)
     assert report["unparseable_timestamp"] == sum(
-        b["unparseable_timestamp"] for b in bins.values()
+        b["unparseable_timestamp"] for b in bins
     )
     unparseable: dict[str, int] = {}
-    for column, b in bins.items():
+    for b in bins:
         if b["unparseable_value"]:
-            slug = columns[column]
+            slug = b["parameter"]
             unparseable[slug] = unparseable.get(slug, 0) + b["unparseable_value"]
     assert report["unparseable_value"] == unparseable
 
 
 async def test_levels_match_the_browser(client, parity):
-    _, mapping, expected = parity
-    period = mapping["period"]
-    for slug, threshold in mapping["thresholds"].items():
+    _, settings, expected = parity
+    period = settings["period"]
+    for slug, threshold in settings["thresholds"].items():
         for grain, levels in expected["levels"][slug].items():
             params = {"by": "parameter", "parameters": slug, "grain": grain, **period}
             response = await client.get(
@@ -109,7 +103,7 @@ async def test_levels_match_the_browser(client, parity):
 
 
 async def test_pattern_matches_the_browser(client, parity):
-    _, mapping, expected = parity
+    _, settings, expected = parity
     for slug, views in expected["pattern"].items():
         for by, groups in views.items():
             response = await client.get(
@@ -119,7 +113,7 @@ async def test_pattern_matches_the_browser(client, parity):
                     "by": by,
                     "parameters": slug,
                     "grain": "day",
-                    **mapping["period"],
+                    **settings["period"],
                 },
             )
             assert response.status_code == 200, response.text

@@ -8,7 +8,7 @@
     </div>
     <div class="compare-bar__actions">
       <q-btn flat dense no-caps icon="tune" :label="t('compare.bar.choose')" @click="openFilterDialog('buildings')" />
-      <q-btn flat dense no-caps icon="edit" :label="t('compare.bar.edit')" @click="compareStore.dialog = 'columns'" />
+      <q-btn flat dense no-caps icon="upload_file" :label="t('compare.bar.edit')" @click="compareStore.dialog = true" />
       <q-btn flat dense no-caps icon="close" :label="t('compare.bar.remove')" @click="compareStore.clear()" />
     </div>
   </section>

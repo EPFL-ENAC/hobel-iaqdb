@@ -1,8 +1,8 @@
 ---
 status: accepted
 issue: 234
-last_updated: 2026-12-03
-summary: A reader loads a CSV file of their own measurements on the Explore page. The browser maps its columns, computes the levels and keeps the file. Three charts show the reader's data next to the database. A new card ranks each space of the file among comparable spaces. A shared fixture keeps the browser formulas equal to the SQL.
+last_updated: 2026-12-04
+summary: A reader loads a CSV file of their own measurements on the Explore page, in one fixed long layout with a template. The browser reads it, computes the levels and keeps them in memory. Three charts show the reader's data next to the database. A new card ranks each space of the file among comparable spaces. A shared fixture keeps the browser formulas equal to the SQL.
 ---
 
 # Compare my data
@@ -61,33 +61,41 @@ At `grain=hour`, the database percentiles come from `measurement_hour_bin` and a
 
 ### The file
 
-The first version reads a wide CSV file: one timestamp column and one column per measured value. Most data loggers export this shape. The long format of the IAQ DB template is out of scope.
+The browser reads one layout only: the long layout of the data upload (`UPLOAD_DATA/*/time_series/*_long.csv`), cut to five columns. There is no column mapping. A first version mapped the columns of a wide file in a table, and readers found it too hard to use (2026-12-04).
 
-PapaParse reads the file in a Web Worker, in steps. The worker keeps only the hourly sums and counts of each series. A file of a year at one reading per minute holds 8,760 hours per series in memory. The dialog refuses a file above 500 MB.
-
-The reader maps the columns in a table, one row per column of the file:
-
-| Setting | Choices | Default |
+| Column | Holds | Example |
 | --- | --- | --- |
-| Role | timestamp, pollutant, ignore | the first column that parses as a time is the timestamp. A column whose name matches a parameter is a pollutant. The others are ignored |
-| Pollutant | the parameters of `/stats/schema` | the parameter whose slug or label matches the column name |
-| Unit | the units of the parameter's conversions | the canonical unit, or the unit in the column name, for example `CO2 [ppb]` |
-| Timestamp format | ISO 8601, `dd.MM.yyyy HH:mm`, `dd/MM/yyyy HH:mm`, `MM/dd/yyyy HH:mm`, Unix seconds | the first format that parses the first 100 rows |
+| `timestamp` | the date and time of the reading, in ISO 8601 | `2024-03-04T08:00:00` |
+| `space_id` | the name of the room. Each name is one space in the charts | `Classroom A` |
+| `parameter` | the pollutant, by its slug in `/stats/schema` | `co2` |
+| `value` | the reading | `480` |
+| `unit` | the unit of the value, one of the keys of the parameter's conversions | `ppm` |
 
-Each column with the pollutant role is one series. Two or more columns can map to the same pollutant, for example `CO2 room 1` and `CO2 room 2`. They are two spaces of the reader's building.
+The names match the data upload. `unit` takes the place of `real_unit`. The header names are read without case and spaces. Other columns are ignored, so a long file of the data upload reads once its unit column is named `unit`.
 
-The table shows the first five values of each mapped column after the conversion, so the reader can see a wrong unit.
+The file step of the dialog teaches the layout. It shows the five columns with an example, the first rows of the template, the rules for missing values and time zones, and the list of the pollutants with their units. A button downloads the template, `compare-my-data-template.csv`, which `utils/compare/template.ts` writes in the browser: two rooms, CO2 and air temperature, every hour of one morning. The template reads as it is.
+
+The parameter and the unit are matched without case and special signs: `CO2` is `co2`, `PM2.5` is `pm2_5`, `ug/m3` is `µg/m³` and `C` is `°C`.
+
+PapaParse reads the file in a Web Worker, in steps. The worker keeps only the hourly sums and counts of each space and pollutant. A file of a year at one reading per minute holds 8,760 hours per series in memory. The dialog refuses a file above 500 MB, and a file with more than 10 pollutants.
+
+The worker stops at the first row it cannot place, and the dialog names the row as a spreadsheet numbers it, the header being row 1:
+
+- a header without one of the five columns,
+- an empty `space_id`,
+- a `parameter` that is not a slug of `/stats/schema`,
+- a `unit` that the parameter does not accept. The message lists the units it accepts.
 
 The timestamps are wall-clock times, as in the database. A trailing UTC offset or `Z` is dropped and the clock time is kept, as `measurement.py` does. A value accepts `.` as the decimal mark. A value with one comma between digits and no dot, for example `70,5`, reads as a decimal comma, whatever the delimiter. In a comma-delimited file such a cell is quoted.
 
 ### No silent drops
 
-Each row of a mapped column goes to one bin, as in the `load_report` of a dataset:
+Each row with a known space, pollutant and unit goes to one bin of its series, as in the `load_report` of a dataset:
 
 - `loaded`,
 - `missing`: an empty cell or `NA`,
 - `unparseable_value`,
-- `unparseable_timestamp`: the whole row.
+- `unparseable_timestamp`: a time that does not read as ISO 8601.
 
 The summary step shows these counts for each series. If no value loads, the dialog shows an error and the comparison does not start.
 
@@ -107,19 +115,19 @@ The reader's data does not follow the filters: it is the whole file, every time.
 
 #### The entry and the bar
 
-`ExploreHero.vue` gets a "Compare my data" button. It opens `CompareDialog.vue`, with three steps: the file, the columns, the summary.
+`ExploreHero.vue` gets a "Compare my data" button. It opens `CompareDialog.vue`, with two steps: the file, with the layout and the template, then the summary. The file is read as soon as the reader picks it.
 
-When the data is loaded, a bar under the hero names the file, the pollutants, the spaces and the period. It has three actions: "Choose comparable buildings", "Edit the columns" and "Remove my data".
+When the data is loaded, a bar under the hero names the file, the pollutants, the spaces and the period. It has three actions: "Choose comparable buildings", "Load another file" and "Remove my data".
 
 #### How levels spread (`DistributionFigure.vue`)
 
 The table gets a first row, "Your data", in the color of the reader's data. It has the same box as the other rows, at the grain of the reference (hour, day or space). Its share column gives the reader's share of periods at or below the reference.
 
-If the file does not map the pollutant of the figure, the row does not show. Its sublabel gives the spaces and the periods of the file. The row is always first, and the database groups keep their order below it. The scale includes the row.
+If the file has no reading of the pollutant of the figure, the row does not show. Its sublabel gives the spaces and the periods of the file. The row is always first, and the database groups keep their order below it. The scale includes the row.
 
 #### Share above the reference (`ExceedanceFigure.vue`)
 
-Each segment of the chart gets a first bar, "Your data", in the color of the reader's data, at the grain of the reference. If the file does not map the pollutant of the figure, the bar does not show.
+Each segment of the chart gets a first bar, "Your data", in the color of the reader's data, at the grain of the reference. If the file has no reading of the pollutant of the figure, the bar does not show.
 
 #### How levels move through the year (`PatternFigure.vue`)
 
@@ -140,7 +148,7 @@ If the file has no data in the view, the note says so. The minimum of 3 spaces d
 
 #### Rank among comparable spaces (new, `RankFigure.vue`)
 
-If the reader's data is loaded, a new card opens the reference chapter. It has one row per series of the file:
+If the reader's data is loaded, a new card opens the reference chapter. It has one row per series of the file, that is per space and pollutant:
 
 > Room 1, CO2: a mean of 845 ppm over the file. This is higher than in 72% of the 1,234 comparable spaces.
 
@@ -166,46 +174,47 @@ The rank card sends one request: `agg=quantiles&by=parameter&grain=space` with t
 - Backend: `api/models/explore.py`, `schema.py` and `measurements.py` of `api/services/explore/`, and `129-explore-charts-api.md`.
 - Backend tests, new: `tests/test_compare_parity.py`, and `tests/compare_parity/` with the fixture file and the expected values.
 - Backend tests, changed: `tests/test_stats_measurements.py` and `tests/test_stats_schema.py`.
-- Frontend, new state and logic: `stores/compare.ts`, and `parse.ts`, `levels.ts` and `compare.worker.ts` in `utils/compare/`.
-- Frontend, new views: `CompareDialog.vue`, `CompareColumns.vue` and `CompareBar.vue` in `components/compare/`, and `components/explore/RankFigure.vue`.
+- Frontend, new state and logic: `stores/compare.ts`, and `parse.ts`, `levels.ts`, `template.ts` and `compare.worker.ts` in `utils/compare/`.
+- Frontend, new views: `CompareDialog.vue`, `CompareFormat.vue` and `CompareBar.vue` in `components/compare/`, and `components/explore/RankFigure.vue`.
 - Frontend, new composables: `useMyPatternLine.ts`, `usePatternRequests.ts`, and `useFilterDialog.ts`, which lets the bar of the reader's data open the filters on the buildings.
 - Frontend, new tests: `levels.spec.ts` and `parse.spec.ts` in `utils/compare/`.
 - Frontend, changed pages and charts: `ExplorePage.vue`, `ExploreHero.vue`, and the four figure files `DistributionFigure.vue`, `DistributionTable.vue`, `ExceedanceFigure.vue` and `PatternFigure.vue`.
 - Frontend, changed chart helpers: `patternChart.ts`, `figureDrawings.ts` and `figureImage.ts`, and `FilterBar.vue`.
 - Frontend, changed shared files: `models.ts`, `charts.ts` and `quasar.variables.scss` for the color of the reader's data, and the English strings.
-- Tooling: Vitest as a dev dependency, and `npm test` runs it. The path filters of `frontend.yml` include `backend/tests/compare_parity/`. Those of `backend.yml` already cover it.
+- Tooling: Vitest as a dev dependency, and `npm test` runs it. The path filters of `frontend.yml` include `backend/tests/compare_parity/` and `backend/api/data/parameters.csv`. Those of `backend.yml` already cover it.
 
 ## Tests
 
 ### The parity fixture
 
-`backend/tests/compare_parity/readings.csv` is a wide file, as a reader loads it. It has a timestamp column and three value columns: two CO2 spaces in ppb and one air temperature in °F. It covers four days in three months and three seasons: 28 and 29 February, 1 March and 1 June 2024. Room 1 and the temperature have a reading every 5 minutes, room 2 every 10 minutes. The file also has an hour with one reading, a day with no data for room 2, `NA` cells, a value that does not parse, a decimal comma and one bad timestamp.
+`backend/tests/compare_parity/readings.csv` is a file in the layout of the dialog, as a reader loads it. It has three series: two CO2 spaces in ppb and one air temperature in °F. It covers four days in three months and three seasons: 28 and 29 February, 1 March and 1 June 2024. Room 1 and the temperature have a reading every 5 minutes, room 2 every 10 minutes. The file also has an hour with one reading, a day with no data for room 2, `NA` cells, a value that does not parse, a decimal comma and one bad timestamp.
 
-`backend/tests/compare_parity/mapping.json` maps the columns as a reader would. It also gives the thresholds, the hemisphere and the period of the requests.
+`backend/tests/compare_parity/settings.json` gives the thresholds, the hemisphere and the period of the requests.
 
 `backend/tests/compare_parity/expected.json` holds the values for each pollutant. `make_expected.py`, in the same folder, computes them in plain Python with the rules of the data upload and of the explore SQL, not with the backend. The file holds:
 
 - the `stats` at the grains `hour`, `day` and `space`,
 - the `exceedance` at a threshold, at the same grains,
 - the `stats` at `grain=day` by `month_of_year`, by `month` and by `season`,
-- the counts of each bin: loaded, missing, unparseable.
+- the counts of each bin, for each space and pollutant: loaded, missing, unparseable.
 
 Run `make_expected.py` again only on purpose, from `backend/`: `.venv/bin/python -m tests.compare_parity.make_expected`.
 
-`test_compare_parity.py` loads the fixture as a dataset of one building, through the data upload path, and queries `/stats/measurements`. It compares every value with `expected.json` within a relative 1e-9. The test refuses the binned path: it queries a period that cuts a month, so that `width_for` returns None.
+`test_compare_parity.py` loads the file as a dataset of one building, through the data upload path, and queries `/stats/measurements`. It compares every value with `expected.json` within a relative 1e-9. The test refuses the binned path: it queries a period that cuts a month, so that `width_for` returns None.
 
-`levels.spec.ts` reads the same two files from `../backend/tests/compare_parity/`. It runs the parse, the conversion and the levels of the browser, and compares every value with `expected.json` within the same tolerance.
+`levels.spec.ts` reads the same files from `../backend/tests/compare_parity/`, and the units from `backend/api/data/parameters.csv`. It runs the parse, the conversion and the levels of the browser, and compares every value with `expected.json` within the same tolerance.
 
 ### Other tests
 
-- `parse.spec.ts`: each timestamp format, a trailing offset, the decimal comma, the unit in a column name.
+- `parse.spec.ts`: ISO 8601 with a trailing offset, the decimal comma, the missing header columns, the spelling of a pollutant and of a unit, each row error, the limit of 10 pollutants, and the template.
 - `test_stats_measurements.py`: `agg=quantiles` at `grain=space` gives 101 values, its first and last are the minimum and the maximum, and another grain gives 422.
 - `test_stats_schema.py`: a parameter gives its conversions.
 - A check in the browser: load a file, read the network panel, and see no request with a value of the file.
 
 ## Out of scope
 
-- The long format of the IAQ DB template, and one file with several buildings.
+- Other layouts: a wide file with one column per pollutant, or other timestamp formats.
+- One file with several buildings.
 - A comparison with the same months as the file. The reader can set the period filter.
 - The reader's data in the relationship charts.
 - Keeping the reader's data between visits.

@@ -17,22 +17,21 @@ import {
   type PatternKey,
   type Window,
 } from '@/utils/compare/levels';
-import type { FileMapping, Hemisphere, SeriesData } from '@/utils/compare/parse';
+import type { Hemisphere, SeriesData } from '@/utils/compare/parse';
 
 export const useCompareStore = defineStore('compare', () => {
-  /** the file, kept to read it again with other columns */
+  /** the file, for its name */
   const file = shallowRef<File | null>(null);
-  const mapping = shallowRef<FileMapping | null>(null);
-  /** the hourly sums of each mapped column, with its bins */
+  /** the hourly sums of each space and pollutant of the file, with its bins */
   const series = shallowRef<SeriesData[]>([]);
   const hemisphere = ref<Hemisphere>('north');
-  /** the dialog is open, on its first step or on the columns */
-  const dialog = ref<'file' | 'columns' | null>(null);
+  /** the dialog that reads a file is open */
+  const dialog = ref(false);
 
   /** the series with at least one reading */
   const loadedSeries = computed(() => series.value.filter((s) => s.hours.length > 0));
   const active = computed(() => loadedSeries.value.length > 0);
-  /** the pollutants of the file, in the order of its columns */
+  /** the pollutants of the file, in the order of their first row */
   const parameters = computed(() => [...new Set(loadedSeries.value.map((s) => s.parameter))]);
 
   /** the first and the last hour of the file, in ms, wall clock as UTC */
@@ -41,16 +40,14 @@ export const useCompareStore = defineStore('compare', () => {
     return hours.length ? [Math.min(...hours), Math.max(...hours)] : null;
   });
 
-  function set(value: { file: File; mapping: FileMapping; series: SeriesData[]; hemisphere: Hemisphere }): void {
+  function set(value: { file: File; series: SeriesData[]; hemisphere: Hemisphere }): void {
     file.value = value.file;
-    mapping.value = value.mapping;
     series.value = value.series;
     hemisphere.value = value.hemisphere;
   }
 
   function clear(): void {
     file.value = null;
-    mapping.value = null;
     series.value = [];
     hemisphere.value = 'north';
   }
@@ -86,7 +83,6 @@ export const useCompareStore = defineStore('compare', () => {
 
   return {
     file,
-    mapping,
     series,
     hemisphere,
     dialog,

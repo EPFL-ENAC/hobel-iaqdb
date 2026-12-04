@@ -11,7 +11,7 @@
           icon="upload_file"
           class="explore-hero__compare-button"
           :label="t('compare.open')"
-          @click="compareStore.dialog = 'file'"
+          @click="compareStore.dialog = true"
         />
       </div>
       <div v-if="error" class="text-negative text-caption q-mb-sm">

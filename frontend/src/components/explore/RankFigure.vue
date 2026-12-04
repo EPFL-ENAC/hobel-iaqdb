@@ -59,7 +59,7 @@ function reload(): void {
 
 onMounted(reload);
 onFiltersApplied(reload);
-// another file, or other columns
+// another file
 watch(() => compareStore.parameters.join(), reload);
 
 const buckets = computed(
@@ -86,7 +86,7 @@ const rows = computed<Row[]>(() => {
     const slug = series.parameter;
     const bucket = buckets.value.get(slug);
     const base = { space: series.space, pollutant: shortParameterName(slug), value: withUnit(mean, slug) };
-    const key = series.column;
+    const key = series.key;
     if (!bucket) return [{ key, text: t('compare.rank.none', { pollutant: base.pollutant }), rank: null }];
     if (!bucket.enough || !bucket.quantiles?.length)
       return [{ key, text: t('compare.rank.too_few', { ...base, count: formatCount(bucket.n), min }), rank: null }];
