@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import Papa from 'papaparse';
 import { describe, expect, it } from 'vitest';
-import { aboveOf, levelsOf, patternLevels, pooledMeans, rankOf, type Grain, type Levels } from './levels';
+import { aboveOf, levelsOf, patternLevels, pooledMeans, type Grain, type Levels } from './levels';
 import { HourSummer, headerName, type Hemisphere } from './parse';
 
 const FIXTURE = new URL('../../../../backend/tests/compare_parity/', import.meta.url);
@@ -88,23 +88,5 @@ describe('compare parity with the SQL', () => {
           expectClose(levels.get(key)!, wanted, `${slug} ${by} ${key}`);
       }
     }
-  });
-});
-
-describe('rankOf', () => {
-  const quantiles = Array.from({ length: 101 }, (_, i) => 400 + 4 * i);
-
-  it('reads the share between two quantiles', () => {
-    expect(rankOf(402, quantiles)).toBeCloseTo(0.005, 12);
-    expect(rankOf(600, quantiles)).toBeCloseTo(0.5, 12);
-  });
-
-  it('gives 0 and 1 outside the quantiles', () => {
-    expect(rankOf(100, quantiles)).toBe(0);
-    expect(rankOf(900, quantiles)).toBe(1);
-  });
-
-  it('steps over equal quantiles', () => {
-    expect(rankOf(5, [1, 5, 5, 5, 9])).toBeCloseTo(0.75, 12);
   });
 });

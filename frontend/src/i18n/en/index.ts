@@ -415,17 +415,6 @@ export default {
     pattern_none: 'Your file has no data in this view.',
     pattern_tip: 'Your data: median {value}, middle half {low} – {high}, {days}',
     days: '{count} day | {count} days',
-    rank: {
-      eyebrow: 'Your data · rank',
-      title: 'How your spaces rank',
-      space: 'Space',
-      mean: 'Your mean',
-      higher: 'Higher than',
-      share: '{share} of {count} spaces',
-      too_few: 'Too few spaces to rank ({count})',
-      none: 'No comparable space measured it',
-      reading: 'Your mean over the whole file, against the mean of each space that the filters keep.',
-    },
   },
   filter_bar: {
     label: 'Filters',

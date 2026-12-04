@@ -197,20 +197,3 @@ export function patternLevels(
   }
   return new Map([...groups.entries()].map(([key, means]) => [key, levelsOf(means)!]));
 }
-
-/**
- * The share of database spaces whose mean is below `value`, from the 101
- * quantiles of agg=quantiles: on a straight line between the two quantiles
- * around the value. 0 below the lowest, 1 above the highest.
- */
-export function rankOf(value: number, quantiles: number[]): number {
-  const last = quantiles.length - 1;
-  if (value <= quantiles[0]!) return 0;
-  if (value >= quantiles[last]!) return 1;
-  // the last quantile at or below the value
-  let i = 0;
-  while (quantiles[i + 1]! <= value) i += 1;
-  const low = quantiles[i]!;
-  const high = quantiles[i + 1]!;
-  return (i + (value - low) / (high - low)) / last;
-}

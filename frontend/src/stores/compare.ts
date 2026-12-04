@@ -10,7 +10,6 @@ import {
   levelsOf,
   patternLevels,
   pooledMeans,
-  spaceMean,
   type Above,
   type Grain,
   type Levels,
@@ -76,11 +75,6 @@ export const useCompareStore = defineStore('compare', () => {
     return patternLevels(loadedSeries.value, parameter, by, hemisphere.value, window);
   }
 
-  /** the mean of one series over the file, as grain=space gives it for a database space */
-  function meanOf(data: SeriesData): number | null {
-    return spaceMean(data.hours)[0]?.mean ?? null;
-  }
-
   return {
     file,
     series,
@@ -97,6 +91,5 @@ export const useCompareStore = defineStore('compare', () => {
     levels,
     above,
     pattern,
-    meanOf,
   };
 });

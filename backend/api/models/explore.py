@@ -10,7 +10,7 @@ Entity = Literal["studies", "buildings", "spaces", "datasets", "instruments"]
 Grain = Literal["day", "hour", "raw", "space"]
 Source = Literal["metadata", "measurements", "relationships"]
 MetadataAgg = Literal["count", "availability"]
-MeasurementAgg = Literal["coverage", "count", "stats", "exceedance", "quantiles"]
+MeasurementAgg = Literal["coverage", "count", "stats", "exceedance"]
 RelationshipAgg = Literal["pairs", "matrix", "partners", "partnered"]
 Method = Literal["pearson", "spearman"]
 Agg = MetadataAgg | MeasurementAgg | RelationshipAgg
@@ -189,8 +189,6 @@ class Bucket(BaseModel):
     n_records: int | None = None
     stats: Stats | None = None
     exceedance: Exceedance | None = None
-    # quantiles (#234): percentile_cont at the shares 0, 0.01, ... 1
-    quantiles: list[float] | None = None
     coverage: Coverage | None = None
     availability: Availability | None = None
     fit: Fit | None = None
@@ -226,7 +224,7 @@ class Meta(BaseModel):
     n_records: int | None = None
     version: int
     available_parameters: list[str] | None = None
-    # stats, exceedance and quantiles (#232): the spaces a bucket needs for `enough`
+    # stats and exceedance (#232): the spaces a bucket needs for `enough`
     min_spaces: int | None = None
 
 

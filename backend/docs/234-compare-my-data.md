@@ -2,7 +2,7 @@
 status: accepted
 issue: 234
 last_updated: 2026-12-04
-summary: A reader loads a CSV file of their own measurements on the Explore page, in one fixed long layout with a template. The browser reads it, computes the levels and keeps them in memory. Three charts show the reader's data next to the database. A new card ranks each space of the file among comparable spaces. A shared fixture keeps the browser formulas equal to the SQL.
+summary: A reader loads a CSV file of their own measurements on the Explore page, in one fixed long layout with a template. The browser reads it, computes the levels and keeps them in memory. Three charts show the reader's data next to the database. A shared fixture keeps the browser formulas equal to the SQL.
 ---
 
 # Compare my data
@@ -144,40 +144,21 @@ If the file has no data in the view, the note says so. The minimum of 3 spaces d
 
 `PatternFigure.vue` has 523 lines, above the limit of 500. The reader's line goes into a new composable, `useMyPatternLine.ts`, and the request code of the figure moves into a second one, `usePatternRequests.ts`.
 
-#### Rank among comparable spaces (new, `RankFigure.vue`)
-
-If the reader's data is loaded, a new card opens the reference chapter. It is a short table with one row per series of the file, that is per space and pollutant. Each row gives the space and pollutant, the mean of the series, and a bar with the rank:
-
-> Room 1 CO₂ · 845 ppm · higher than 72% of 1,234 spaces
-
-The mean of the series is its mean over the period of the file, as `grain=space` computes it for a database space. The rank comes from the database quantiles of the space means (see below): the browser reads the share of spaces below the reader's mean on a straight line between the two quantiles around it.
-
-The note of the card is one sentence: the mean over the whole file, against the mean of each space that the filters keep. Each database space has its own period and season, so a file of two winter weeks compares with spaces measured over other months. The period filter narrows that, but the card does not explain it at length.
-
-If a pollutant has fewer than `min_spaces` comparable spaces, its rows say so in place of the bar, with the count.
-
 ### Backend changes
 
-The backend never sees the reader's data. It changes in two places, both of which serve every reader.
-
-1. `GET /stats/schema`: each parameter gets `conversions`, the map of `parameters.csv` from a unit to `{factor, offset}`.
-2. `GET /stats/measurements`: a new aggregation, `agg=quantiles`. Each bucket gets `quantiles`, a list of 101 values: the `percentile_cont` of the shares 0, 0.01, … 1. It also gets the sample and `enough`, as `stats` does. It accepts `grain=space` only and answers 422 for another grain, because the rank card is its only user.
-
-The rank card sends one request: `agg=quantiles&by=parameter&grain=space` with the pollutants of the file (10 at most), the Explore filters and the period. Its cost is the cost of `agg=stats` at `grain=space`.
-
-`129-explore-charts-api.md` gets the new aggregation in §4 and §7.
+The backend never sees the reader's data. It changes in one place, which serves every reader: `GET /stats/schema` gives each parameter `conversions`, the map of `parameters.csv` from a unit to `{factor, offset}`.
 
 ### Files
 
-- Backend: `api/models/explore.py`, `schema.py` and `measurements.py` of `api/services/explore/`, and `129-explore-charts-api.md`.
+- Backend: `api/models/explore.py`, `api/services/explore/schema.py` and `129-explore-charts-api.md`.
 - Backend tests, new: `tests/test_compare_parity.py`, and `tests/compare_parity/` with the fixture file and the expected values.
-- Backend tests, changed: `tests/test_stats_measurements.py` and `tests/test_stats_schema.py`.
+- Backend tests, changed: `tests/test_stats_schema.py`.
 - Frontend, new state and logic: `stores/compare.ts`, and `parse.ts`, `levels.ts`, `template.ts` and `compare.worker.ts` in `utils/compare/`.
-- Frontend, new views: `CompareDialog.vue`, `CompareFormat.vue` and `CompareBar.vue` in `components/compare/`, and `components/explore/RankFigure.vue`.
-- Frontend, new composables: `useMyPatternLine.ts`, `usePatternRequests.ts`, and `useFilterDialog.ts`, which lets the bar of the reader's data open the filters on the buildings.
+- Frontend, new views: `CompareDialog.vue`, `CompareFormat.vue` and `CompareBar.vue` in `components/compare/`.
+- Frontend, new composables: `useMyPatternLine.ts` and `usePatternRequests.ts`.
 - Frontend, new tests: `levels.spec.ts` and `parse.spec.ts` in `utils/compare/`.
 - Frontend, changed pages and charts: `ExplorePage.vue`, `ExploreHero.vue`, and the four figure files `DistributionFigure.vue`, `DistributionTable.vue`, `ExceedanceFigure.vue` and `PatternFigure.vue`.
-- Frontend, changed chart helpers: `patternChart.ts`, `figureDrawings.ts` and `figureImage.ts`, and `FilterBar.vue`.
+- Frontend, changed chart helpers: `patternChart.ts`, `figureDrawings.ts` and `figureImage.ts`.
 - Frontend, changed shared files: `models.ts`, `charts.ts` and `quasar.variables.scss` for the color of the reader's data, and the English strings.
 - Tooling: Vitest as a dev dependency, and `npm test` runs it. The path filters of `frontend.yml` include `backend/tests/compare_parity/` and `backend/api/data/parameters.csv`. Those of `backend.yml` already cover it.
 
@@ -205,7 +186,6 @@ Run `make_expected.py` again only on purpose, from `backend/`: `.venv/bin/python
 ### Other tests
 
 - `parse.spec.ts`: ISO 8601 with a trailing offset, the decimal comma, the missing header columns, the spelling of a pollutant and of a unit, each row error, the limit of 10 pollutants, and the template.
-- `test_stats_measurements.py`: `agg=quantiles` at `grain=space` gives 101 values, its first and last are the minimum and the maximum, and another grain gives 422.
 - `test_stats_schema.py`: a parameter gives its conversions.
 - A check in the browser: load a file, read the network panel, and see no request with a value of the file.
 

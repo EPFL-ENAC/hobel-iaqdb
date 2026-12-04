@@ -239,7 +239,7 @@ shared.
 | `from`, `to` | ISO date | Half-open `[from, to)` on the time column of the chosen grain. Dates, not datetimes: charts pick years and months, and day-granular keys keep cache keys stable. |
 | `parameters` | comma-separated slugs | From `parameter.slug`. Unknown slug → 422 listing valid slugs. Max 10. |
 | `by` | comma-separated dimension keys, max 2 | From the dimension registry (§5). Time bucketing is a dimension (`month`, `year`), so there is no separate `bucket` parameter. Second key gives stacked/heatmap series. |
-| `agg` | enum per route | metadata: `count`, `availability`. measurements: `coverage`, `count`, `stats`, `exceedance`, `quantiles` (`grain=space` only, else 422). relationships: `pairs`, `matrix`, `partners`, `partnered`. |
+| `agg` | enum per route | metadata: `count`, `availability`. measurements: `coverage`, `count`, `stats`, `exceedance`. relationships: `pairs`, `matrix`, `partners`, `partnered`. |
 | `grain` | `day` (default), `hour`, `raw` or `space` | Which table the statistic is computed over: `measurement_day`, `measurement_hour` or the raw `measurement` hypertable. `space` is one mean per (dataset, space) over the period, from `measurement_day`, for long-term references; time dimensions and `/stats/relationships` refuse it with 422 (docs/202-reference-values.md). At `day`/`hour`, percentiles are percentiles of bucket means; at `raw` they are percentiles of the readings themselves. The response echoes the grain so the label is honest. `raw` is accepted only when `dataset_parameter` says the filter covers **≤ 20 M raw records**; above that the route answers 422 with the matched count and the client falls back to `hour`. No silent downgrade. |
 | `qualifier` | comma-separated | `grain=raw` only. Keeps rows whose `value_qualifier` is in the list; default is all. |
 | `threshold` | float | `agg=exceedance` only. The UI takes it from a benchmark in `/stats/schema` or from user input; the server never invents one. |
@@ -357,9 +357,8 @@ dimensions require. At `grain=raw` the same SQL runs over the hypertable,
 | `count` | `n`, `n_records` | `count(*)`, `sum(n)` |
 | `stats` | `stats {…}` | `percentile_cont(array[.05,.25,.5,.75,.95]) within group (order by mean)`, weighted mean, `stddev_samp(mean)`, `min(mean)`, `max(mean)` (the same series as the percentiles, so box plots are consistent) |
 | `exceedance` | `exceedance {threshold, n_above, share}` | `count(*) filter (where mean > :threshold)` |
-| `quantiles` | `quantiles [101 floats]` | `percentile_cont(array[0, 0.01, …, 1]) within group (order by mean)`. `grain=space` only: the quantiles of the space means, for the rank of a reader's own space (#234) |
 
-The `stats`, `exceedance` and `quantiles` buckets also give the sample behind each group: `n_datasets`, `n_buildings`, `n_spaces`, and `enough` when `n_spaces` reaches `meta.min_spaces`. The counts come from the same rows as the statistics or the share. This comes from #232 (`232-group-sample-size.md`, `232-exceedance-by-segment.md`). The charts hide the buckets with `enough` false.
+The `stats` and `exceedance` buckets also give the sample behind each group: `n_datasets`, `n_buildings`, `n_spaces`, and `enough` when `n_spaces` reaches `meta.min_spaces`. The counts come from the same rows as the statistics or the share. This comes from #232 (`232-group-sample-size.md`, `232-exceedance-by-segment.md`). The charts hide the buckets with `enough` false.
 
 `by=parameter&agg=coverage` is also the query behind the dynamic variable
 selector (#108): it lists what exists under the current filter, in one call,

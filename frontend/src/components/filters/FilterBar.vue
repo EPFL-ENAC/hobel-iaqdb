@@ -75,7 +75,6 @@ import {
   type FilterSection,
 } from '@/composables/useFilterDraft';
 import { useFilterSummary } from '@/composables/useFilterSummary';
-import { filterDialogRequest } from '@/composables/useFilterDialog';
 
 const { t } = useI18n();
 const { formatCompact } = useChartFormat();
@@ -115,13 +114,6 @@ function openOn(target: FilterSection): void {
   section.value = target;
   showDialog.value = true;
 }
-
-// another part of the page asks for a section, e.g. the bar of the reader's own data
-watch(filterDialogRequest, (target) => {
-  if (!target) return;
-  openOn(target);
-  filterDialogRequest.value = null;
-});
 
 function reset(): void {
   filtersStore.reset();

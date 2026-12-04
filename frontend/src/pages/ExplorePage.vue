@@ -94,11 +94,6 @@
       :lead="t('explore_chapters.reference.lead')"
       :ready="exploreStore.schemaSettled"
     >
-      <RankFigure
-        v-if="exploreStore.schema && compareStore.active"
-        :eyebrow="t('compare.rank.eyebrow')"
-        :title="t('compare.rank.title')"
-      />
       <DistributionFigure
         v-if="exploreStore.schema"
         :eyebrow="t('explore_figures.distribution.eyebrow')"
@@ -171,12 +166,10 @@ import GroupFigure from '@/components/explore/GroupFigure.vue';
 import RelationshipFigure from '@/components/explore/RelationshipFigure.vue';
 import CorrelationFigure from '@/components/explore/CorrelationFigure.vue';
 import PairFigure from '@/components/explore/PairFigure.vue';
-import RankFigure from '@/components/explore/RankFigure.vue';
 import CompareDialog from '@/components/compare/CompareDialog.vue';
 
 const { t } = useI18n();
 const exploreStore = useExploreStore();
-const compareStore = useCompareStore();
 
 onMounted(() => {
   void exploreStore.loadSchema();
