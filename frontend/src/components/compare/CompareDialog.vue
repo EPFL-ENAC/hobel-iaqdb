@@ -100,7 +100,7 @@ import { useQuasar } from 'quasar';
 import CompareFormat from '@/components/compare/CompareFormat.vue';
 import { shortParameterName } from '@/components/plots/charts';
 import { useChartFormat } from '@/composables/useChartFormat';
-import type { Bin, FileProblem, Hemisphere, SeriesData } from '@/utils/compare/parse';
+import { parameterUnits, type Bin, type FileProblem, type Hemisphere, type SeriesData } from '@/utils/compare/parse';
 import type { ReadMessage, ReadRequest } from '@/utils/compare/compare.worker';
 
 const STEPS = ['file', 'summary'] as const;
@@ -203,7 +203,7 @@ async function onFile(picked: File | null): Promise<void> {
   };
   const request: ReadRequest = {
     file: picked,
-    parameters: parameters.value.map(({ slug, conversions }) => ({ slug, conversions })),
+    parameters: parameterUnits(parameters.value),
     maxParameters: MAX_POLLUTANTS,
   };
   worker.postMessage(request);

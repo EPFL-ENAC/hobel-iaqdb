@@ -1,5 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { FileError, HourSummer, missingColumns, parseTime, parseValue, unitName, type FileProblem } from './parse';
+import { reactive } from 'vue';
+import {
+  FileError,
+  HourSummer,
+  missingColumns,
+  parameterUnits,
+  parseTime,
+  parseValue,
+  unitName,
+  type FileProblem,
+} from './parse';
 import { TEMPLATE_ROWS, templateCsv } from './template';
 
 const PARAMETERS = [
@@ -124,5 +134,15 @@ describe('unitName', () => {
   it('reads the units without the special signs', () => {
     expect(unitName('µg/m³')).toBe(unitName('ug/m3'));
     expect(unitName('°C')).toBe(unitName('c'));
+  });
+});
+
+describe('parameterUnits', () => {
+  it('gives the worker plain objects, which a reactive schema is not', () => {
+    // the dialog reads the pollutants from the store, where they are reactive
+    const schema = reactive({ parameters: [{ slug: 'co2', conversions: { ppm: { factor: 1, offset: 0 } } }] });
+    expect(() => structuredClone(schema.parameters)).toThrow();
+    const units = parameterUnits(schema.parameters);
+    expect(structuredClone(units)).toEqual([{ slug: 'co2', conversions: { ppm: { factor: 1, offset: 0 } } }]);
   });
 });

@@ -36,6 +36,20 @@ export interface ParameterUnits {
   conversions: Record<string, { factor: number; offset: number }>;
 }
 
+/**
+ * The pollutants as plain objects, for the message to the worker. The schema
+ * in the store is reactive, and postMessage cannot copy a reactive proxy: it
+ * throws a DataCloneError.
+ */
+export function parameterUnits(parameters: ParameterUnits[]): ParameterUnits[] {
+  return parameters.map(({ slug, conversions }) => ({
+    slug,
+    conversions: Object.fromEntries(
+      Object.entries(conversions).map(([unit, { factor, offset }]) => [unit, { factor, offset }]),
+    ),
+  }));
+}
+
 /** The hours of one series: hour start (ms, wall clock as UTC), sum, count. */
 export type HourSums = [number, number, number][];
 
