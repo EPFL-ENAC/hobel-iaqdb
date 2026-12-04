@@ -56,8 +56,9 @@ def close(value: float | None) -> object:
 def assert_stats(bucket: dict, expected: dict, where: tuple) -> None:
     assert bucket["n"] == expected["n"], where
     assert bucket["n_records"] == expected["n_records"], where
+    # the API leaves out a null field: sd of a single space or day
     for name in ("mean", "sd", "min", "p05", "p25", "p50", "p75", "p95", "max"):
-        assert bucket["stats"][name] == close(expected[name]), (*where, name)
+        assert bucket["stats"].get(name) == close(expected[name]), (*where, name)
 
 
 async def test_bins_match_the_load_report(session, parity):
