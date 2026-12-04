@@ -39,7 +39,7 @@
     />
     <template #footer>
       <button v-if="hasMore" type="button" class="figure-link" @click="showAll = true">
-        {{ t('ranked_bars.show_all', { count: rows.length }) }}
+        {{ t('ranked_bars.show_all', { count: groupRows.length }) }}
       </button>
       <span v-if="legend" class="distribution-figure__legend row items-center no-wrap q-gutter-x-xs">
         <span class="ellipsis">{{ legend }}</span>
@@ -91,7 +91,7 @@ import { useChartFormat } from '@/composables/useChartFormat';
 import { useContextChoice, useParameterChoice } from '@/composables/useContextScope';
 import { useExploreRequest } from '@/composables/useExploreQuery';
 import { useFigureReference } from '@/composables/useFigureReference';
-import type { ExploreBenchmark, ExploreParams } from '@/models';
+import type { ExploreBenchmark, ExploreParams, ExploreStats } from '@/models';
 import { onFiltersApplied, useLatestRun } from '@/composables/useFilterUpdates';
 
 interface Props {
@@ -104,8 +104,9 @@ interface Props {
 const props = withDefaults(defineProps<Props>(), { limit: 6 });
 const i18n = useI18n();
 const { t } = i18n;
-const { formatValue, formatShare, describeReference, withPollutants, describeSample, describeHidden } =
+const { formatValue, formatShare, formatCount, describeReference, withPollutants, describeSample, describeHidden } =
   useChartFormat();
+const compareStore = useCompareStore();
 
 const parameters = useParameterChoice({ withBenchmark: true });
 const { parameter, parameterOptions, noDataMessage } = parameters;
@@ -139,7 +140,7 @@ const emptyMessage = computed(() => {
   if (statsRequest.loading.value || !statsRequest.result.value) return '';
   // every group is below the minimum sample size: the figure says so in its place,
   // or that there is no data when the only group left out is the unknown one
-  return rows.value.length ? '' : hiddenText.value || noDataMessage.value;
+  return groupRows.value.length ? '' : hiddenText.value || noDataMessage.value;
 });
 
 /** Settle the menus, then load: on mount and when the filters are applied. */
@@ -208,8 +209,18 @@ const groups = computed(() => {
   return { shown, hidden: hidden.length };
 });
 
+/** the lines said on hover of a row */
+function tooltipOf(stats: ExploreStats, count: number, periods: string): string[] {
+  return [
+    t('explore_figures.distribution.tip_median', { value: withUnit(stats.p50) }),
+    t('explore_figures.distribution.tip_middle', { low: withUnit(stats.p25), high: withUnit(stats.p75) }),
+    t('explore_figures.distribution.tip_range', { low: withUnit(stats.p05), high: withUnit(stats.p95) }),
+    t('explore_figures.distribution.tip_count', { count: count.toLocaleString(), periods }),
+  ];
+}
+
 /** one row per group shown, highest median first */
-const rows = computed<DistributionRow[]>(() => {
+const groupRows = computed<DistributionRow[]>(() => {
   const dimension = contextDimension.value;
   if (!dimension) return [];
   const shares = new Map(
@@ -230,20 +241,48 @@ const rows = computed<DistributionRow[]>(() => {
           sublabel: describeSample(bucket),
           stats,
           share: above === undefined ? null : 1 - above,
-          tooltip: [
-            t('explore_figures.distribution.tip_median', { value: withUnit(stats.p50) }),
-            t('explore_figures.distribution.tip_middle', { low: withUnit(stats.p25), high: withUnit(stats.p75) }),
-            t('explore_figures.distribution.tip_range', { low: withUnit(stats.p05), high: withUnit(stats.p95) }),
-            t('explore_figures.distribution.tip_count', { count: bucket.n.toLocaleString(), periods }),
-          ],
+          tooltip: tooltipOf(stats, bucket.n, periods),
         },
       ];
     })
     .sort((a, b) => b.stats.p50 - a.stats.p50);
 });
 
-const hasMore = computed(() => rows.value.length > props.limit);
-const visible = computed(() => rows.value.slice(0, props.limit));
+/**
+ * "Your data" (#234): the reader's file at the grain of the reference, with
+ * its share of periods at or below it, as a list of one row. None when the
+ * file has no such pollutant. The browser computes it: the file never leaves it.
+ */
+const mineRows = computed<DistributionRow[]>(() => {
+  const slug = parameter.value;
+  const b = benchmark.value;
+  if (!slug || !b || !compareStore.has(slug)) return [];
+  const levels = compareStore.levels(slug, b.grain);
+  if (!levels) return [];
+  const above = compareStore.above(slug, b.grain, b.value);
+  const periods = t(`explore_figures.distribution.periods.${b.grain}`);
+  const { mean, min, p05, p25, p50, p75, p95, max } = levels;
+  const stats: ExploreStats = { mean, min, p05, p25, p50, p75, p95, max };
+  const row: DistributionRow = {
+    key: 'compare-mine',
+    mine: true,
+    label: t('compare.mine'),
+    sublabel: t('compare.sample', {
+      spaces: t('compare.bar.spaces', compareStore.seriesOf(slug).length),
+      count: formatCount(levels.n),
+      periods,
+    }),
+    stats,
+    share: above ? 1 - above.share : null,
+    tooltip: tooltipOf(stats, levels.n, periods),
+  };
+  return [row];
+});
+
+/** the reader's row first, then the groups */
+const rows = computed(() => [...mineRows.value, ...groupRows.value]);
+const hasMore = computed(() => groupRows.value.length > props.limit);
+const visible = computed(() => rows.value.slice(0, props.limit + mineRows.value.length));
 
 /** one scale for the card and the dialog: every group shown, the reference and the median in view */
 const ticks = computed(() => {

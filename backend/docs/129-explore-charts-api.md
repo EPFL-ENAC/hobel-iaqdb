@@ -1,7 +1,7 @@
 ---
 status: accepted
 issue: 129
-last_updated: 2026-11-30
+last_updated: 2026-12-03
 summary: Three query-shaped stats endpoints over raw measurements in a TimescaleDB hypertable (continuous aggregates as a derived cache), one response envelope, and a click model where every drill-down is a filter refinement of the same request. Implemented on branch feat/129; §15 lists where the code refined the design.
 ---
 
@@ -256,6 +256,12 @@ hashing so the server cache and the browser cache hit on the same key.
 
 One static, long-cached call at page load returns the dimensions, the
 parameter dictionary with benchmarks, and the catalog version.
+
+Each parameter also gives `conversions`: a map from a unit to
+`{factor, offset}`, so that `value * factor + offset` is in the canonical
+unit. The canonical unit is in the map with factor 1. "Compare my data"
+(#234, `234-compare-my-data.md`) uses it to convert the columns of a
+reader's own file in the browser.
 
 | key | source | `filter_path` | `drill_to` |
 | --- | --- | --- | --- |
@@ -548,6 +554,8 @@ class Parameter(BaseModel):
     label: str
     reference: str
     unit: str
+    # unit -> {factor, offset} to the canonical unit (#234)
+    conversions: dict[str, Conversion]
     benchmarks: list[Benchmark] = Field(default_factory=list)
 
 

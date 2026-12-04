@@ -44,6 +44,8 @@ export const FIGURE_REST = '#d9d9d9';
 export const FIGURE_CHECK = '#2e6b75';
 /** too sparse to rely on */
 export const FIGURE_GAP = '#e5392b';
+/** the reader's own data, "Compare my data" (#234) */
+export const FIGURE_MINE = '#6b4bb8';
 /**
  * Lines of several groups, in this order (#232): a group keeps its colour
  * whatever the others shown. Checked for colour-blind separation on white.

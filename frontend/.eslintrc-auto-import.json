@@ -100,6 +100,7 @@
     "useAttrs": true,
     "useAuthStore": true,
     "useCatalogStore": true,
+    "useCompareStore": true,
     "useContributeStore": true,
     "useCssModule": true,
     "useCssVars": true,
