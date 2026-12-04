@@ -245,6 +245,11 @@ onBeforeUnmount(stopWorker);
 </script>
 
 <style scoped lang="scss">
+/* the violet of the reader's data, for every primary control of the dialog */
+.compare-dialog {
+  --q-primary: #{$figure-mine};
+}
+
 .compare-dialog__steps {
   display: flex;
   gap: 12px;
