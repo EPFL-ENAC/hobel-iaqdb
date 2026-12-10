@@ -30,6 +30,7 @@ dependencies = [
     "duckdb>=2.0.0",
     "cachetools>=8.0.0",
     "greenlet>=3.5.6",
+    "shapely>=2.0,<3.0",
 ]
 
 [dependency-groups]

@@ -1,3 +1,5 @@
+import gzip
+import json
 import logging
 import threading
 import time
@@ -8,6 +10,8 @@ import rasterio
 import requests
 from api.config import config
 from api.models.geo import ClimateZone, Elevation, Location
+from shapely import Point, STRtree
+from shapely.geometry import shape
 from timezonefinder import TimezoneFinder
 
 logger = logging.getLogger(__name__)
@@ -55,6 +59,32 @@ def _climate_raster(precise: bool):
     )
     # opened once, only the requested cell is read (raster is EPSG:4326)
     return rasterio.open(str(files("api") / "data" / name))
+
+
+# a point this far from every region of its country has no region (degrees,
+# about 20 km): it covers coasts, the simplified edges of admin1.geojson.gz,
+# and a city located by the center of its box, which can fall in the sea
+# (San Francisco, Shanghai, Singapore lie 0.08 to 0.17 off their coast)
+REGION_MAX_DISTANCE = 0.2
+
+
+@lru_cache(maxsize=1)
+def _regions() -> tuple[dict[str, tuple[list[str], STRtree]], STRtree]:
+    """The first administrative level of each country (ISO2): its region
+    names and a spatial index of their shapes, in the same order; then one
+    index of every region, the land (built by api/scripts/make_admin1.py,
+    see docs/235-region-level.md)."""
+    with gzip.open(str(files("api") / "data" / "admin1.geojson.gz"), "rt") as f:
+        features = json.load(f)["features"]
+    by_country: dict[str, tuple[list[str], list]] = {}
+    land = []
+    for feature in features:
+        names, shapes = by_country.setdefault(feature["properties"]["cc"], ([], []))
+        names.append(feature["properties"]["name"])
+        shapes.append(shape(feature["geometry"]))
+        land.append(shapes[-1])
+    countries = {cc: (names, STRtree(shapes)) for cc, (names, shapes) in by_country.items()}
+    return countries, STRtree(land)
 
 
 # GDAL datasets are not thread-safe
@@ -105,6 +135,34 @@ class GeoService:
         if value > 0 and value <= 30:
             name = CLIMATE_ZONES[value - 1]
         return ClimateZone(id=value, name=name, lon=lon, lat=lat)
+
+    def readRegion(
+        self, lon: float | None, lat: float | None, country: str | None
+    ) -> str | None:
+        """The region (first administrative level: state, province, canton)
+        of a point in a country (ISO2), None without a point or a country.
+        Only a region of that country counts, so a wrong coordinate gives no
+        region, not one of a neighbor. A point in the sea (coast, simplified
+        edge, city box center) takes the nearest region of the country within
+        REGION_MAX_DISTANCE, else None. A point on the land of another
+        country gives None."""
+        if lon is None or lat is None or not country:
+            return None
+        countries, land = _regions()
+        regions = countries.get(country.strip().upper())
+        if regions is None:
+            return None
+        names, tree = regions
+        point = Point(lon, lat)
+        inside = tree.query(point, predicate="intersects")
+        if len(inside):
+            return names[int(inside[0])]
+        if len(land.query(point, predicate="intersects")):
+            return None
+        nearest = tree.query_nearest(point, max_distance=REGION_MAX_DISTANCE)
+        if len(nearest):
+            return names[int(nearest[0])]
+        return None
 
     def queryElevation(self, lon: float = 0, lat: float = 0) -> Elevation:
         resp = requests.get(

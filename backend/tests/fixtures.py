@@ -259,6 +259,7 @@ async def make_catalog(session: AsyncSession) -> Fixture:
     b1 = Building(
         identifier="B1",
         country="CH",
+        region="Zürich",
         city="Zurich",
         type="office",
         climate_zone="Cfb",
@@ -270,6 +271,7 @@ async def make_catalog(session: AsyncSession) -> Fixture:
     b2 = Building(
         identifier="B2",
         country="DE",
+        region="Berlin",
         city="Berlin",
         type="school",
         climate_zone="Dfb",

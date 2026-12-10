@@ -21,6 +21,7 @@ from api.models.catalog import (
     StudySummary,
     Variable,
 )
+from api.services.geo import GeoService
 from api.services.s3 import copy_objects, delete_objects, s3_client
 from api.services.study_file import StudyFileService
 from enacit4r_sql.utils.query import QueryBuilder
@@ -286,6 +287,7 @@ class StudyService:
 
         # Buildings
         study_dict["buildings"] = []
+        geo = GeoService()
         for building_draft in building_drafts:
             space_drafts = building_draft.spaces
             building_draft.spaces = []
@@ -294,6 +296,11 @@ class StudyService:
             building = Building(**building_draft.model_dump())
             building.study_id = study.id
             building.id = None
+            # derived from the final coordinates, never from the draft, so a
+            # building moved in the contribute form gets the right region
+            building.region = geo.readRegion(
+                building.long, building.lat, building.country
+            )
 
             self.session.add(building)
             await self.session.commit()
