@@ -6,8 +6,9 @@ same for SETTLE seconds (a data upload bumps it many times), the job computes
 the stale rows again: most read first, one at a time, for the budget at most.
 A row read fewer than MIN_HITS times (a one-off filter, a script) waits for
 its next request. Then it fills the stored cells of the correlation matrix
-(`fill_matrix_cells`) with the rest of the budget. A Postgres advisory lock lets one process run it at a time,
-whatever the number of pods. Rows that nobody read for UNREAD go. Each check
+(`fill_matrix_cells`) with the rest of the budget, and drops the stale pools
+of the Custom Pair chart. A Postgres advisory lock lets one process run it at
+a time, whatever the number of pods. Rows that nobody read for UNREAD go. Each check
 also adds the reads that the memory of this process served to the table."""
 
 import asyncio
@@ -27,6 +28,7 @@ from api.services.explore.cache import cache, key_of
 from api.services.explore.filters import resolve_fact_filter
 from api.services.explore.load import heavy
 from api.services.explore.matrix_cells import CellStore, cell_code, unfiltered_scope
+from api.services.explore.pair_points import drop_stale_pools
 from api.services.explore.relationships import RelationshipService
 from api.services.explore.routes import ROUTES
 from fastapi import HTTPException
@@ -147,6 +149,7 @@ async def fill_matrix_cells(engine: AsyncEngine, deadline: float) -> int:
         version = await CatalogVersionService(session).get()
         code = cell_code()
         await CellStore(session).drop_stale(version, code)
+        await drop_stale_pools(session, version, code)
         scope, params = unfiltered_scope()
         pairs = explore_pair_month
         stored = select(ExploreMatrixCell.a, ExploreMatrixCell.b).where(
@@ -179,9 +182,7 @@ async def fill_matrix_cells(engine: AsyncEngine, deadline: float) -> int:
             filter = await resolve_fact_filter(session, {})
             try:
                 async with heavy(session):
-                    cells = await service.compute_cells(
-                        "hour", query, filter, [(a, b)]
-                    )
+                    cells = await service.compute_cells("hour", query, filter, [(a, b)])
                 await CellStore(session).write(
                     scope, params, "spearman", cells, version, code
                 )

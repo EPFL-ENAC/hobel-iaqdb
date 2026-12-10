@@ -2,12 +2,12 @@
 status: accepted
 issue: 266
 last_updated: 2026-12-10
-summary: The multi-pollutant correlation matrix took about 30 s for 5 parameters with Spearman, because each new selection computed every pair again. The server now stores per-month sums for Pearson and exact cells for Spearman, by pair. A Pearson matrix comes from the sums for any filter. A Spearman matrix reads its stored cells and computes only the new pairs. A background job fills the unfiltered Spearman cells after each data change.
+summary: The multi-pollutant correlation matrix took about 30 s for 5 parameters with Spearman, because each new selection computed every pair again. The server now stores per-month sums for Pearson and exact cells for Spearman, by pair. A Pearson matrix comes from the sums for any filter. A Spearman matrix reads its stored cells and computes only the new pairs. A background job fills the unfiltered Spearman cells after each data change. The Custom Pair chart uses the same rows as the matrix. Its fit and its partners come from the sums, and its dots come from a stored sample of each pair.
 ---
 
 # Fast multi-pollutant correlation matrix
 
-Issue #266. The Explore page shows a matrix of the correlation (r) of each pair of the selected parameters. The user picks Pearson or Spearman, a correlation of ranks. This plan makes the matrix fast. Pearson is the faster method, so the matrix and the Custom Pair chart open on Pearson. Before this change, they opened on Spearman. The Custom Pair chart is out of scope (see the last section).
+Issue #266. The Explore page shows a matrix of the correlation (r) of each pair of the selected parameters. The user picks Pearson or Spearman, a correlation of ranks. This plan makes the matrix fast, and then the Custom Pair chart (`agg=pairs` and `agg=partners`). Pearson is the faster method, so the matrix and the Custom Pair chart open on Pearson. Before this change, they opened on Spearman.
 
 ## Problem
 
@@ -53,7 +53,7 @@ The matrix keeps one value per dataset, building, space, hour and parameter. If 
 
 The warm-up job (`warmup.py`) runs `fill_matrix_cells` after the response cache, with the rest of its budget. It drops the stale cells. Then it computes the missing unfiltered Spearman cells, one pair per transaction. The pairs measured in the most spaces go first. The next check of the job goes on where the last one stopped. If the catalog version changes, the job stops.
 
-The code version of a cell is a hash of the six files that compute it. A deploy that does not change them keeps the cells.
+The code version of a cell or a pool is a hash of the seven files that compute it. A deploy that does not change them keeps the cells.
 
 ## Measured results
 
@@ -91,17 +91,83 @@ In one timing run, the 5-pollutant country Spearman request lost its database co
 5. After the fill job, a Spearman matrix of one study and the unfiltered matrix compute nothing.
 6. A load builds the sums of its dataset only, and a deleted space takes its sums with it.
 
-## Out of scope
+`tests/test_pair_points.py` covers the Custom Pair chart:
 
-The Custom Pair chart (`agg=pairs`) pairs each instrument with each instrument and draws a sample of dots. The tables of this plan keep the highest value of the instruments, so the pair chart cannot read them as they are. Plan 199, phase 5 and open decision 3, covers that choice.
+1. The fit and the partners from the sums equal those from the measurements. The test uses no split, the reversed pair, two splits, a country, a period of whole months and a study.
+2. A Spearman chart with no split reads the matrix cell of the pair.
+3. A pool is built once, serves splits, filters and the reversed pair, and is built again after a data change.
+4. A sampled pool gives the same dots on each request.
+5. A thin pool, for one bucket or for all, gives the dots of the measurements, from the datasets of the thin buckets only.
+6. An instrument filter reads the measurements, and an instrument split returns 422.
+
+## Custom Pair chart
+
+The Custom Pair chart draws y against x as dots, with a fit line, n and r. Its Y menu lists the partners of x: the parameters measured at the same time and place as x. Before this change, each request scanned the measurements. On the local data, a partners request took 5 to 7 s, a fit 0.8 to 2.2 s with Pearson and up to 8 s with Spearman, and the sample of dots 0.6 to 2.5 s.
+
+### Pair rule of the chart
+
+The user chose the rows of the matrix for the chart too. The chart used to pair each instrument with each instrument in a space. It now keeps one value per dataset, building, space, hour and parameter, the highest of the instruments, and it includes rows with no space. A pair then has the n and r of its matrix cell. This changes some values: for air temperature and relative humidity, r went from −0.112 to −0.058. The `partners` and `partnered` counts follow the same rule.
+
+These requests changed with the rule:
+
+1. A split of the pair chart by an instrument dimension (`instrument_grade`, `placement`) returns 422, because the rows have no instrument.
+2. At the raw grain, two readings pair when they share the dataset, building, space and time. The instrument does not have to match.
+
+The download of pairs (`api/services/download_relationships.py`) still pairs each instrument with each instrument. It did not change.
+
+### Fit and partners from the sums
+
+The least-squares line of y on x is also a function of the five sums (`pair_moments.least_squares`). The route reads the fit from `explore_pair_month` when all these conditions are true:
+
+1. The grain is hour, and x and y are two different parameters.
+2. The period starts and ends on a month, and the filter has no instrument criteria.
+3. Each split is a catalog dimension: study, building, space or dataset.
+4. The method is Pearson, or the chart has no split.
+
+A Spearman chart with no split takes the r of the matrix cell of the pair, stored or computed and stored. A Spearman chart with a split ranks inside each bucket, so it reads the measurements. The partners of x come from the sums in one statement (`pair_moments.partner_rows`) under conditions 1 and 2.
+
+### Pool of dots
+
+A chart shows at most 2,000 dots (SAMPLE). The migration `b1b61b1a7b08` creates two tables for them:
+
+1. `explore_pair_point` holds the pool of each pair: about 20,000 hourly rows (POOL) with their dataset, study, building, space, hour, x and y. A row is in the pool when a hash of its dataset, building, space and hour is a multiple of `step`. Any filter or split then keeps the same share of its rows.
+2. `explore_pair_pool` holds the step of each pool and the catalog and code versions it is valid for.
+
+The first chart of a pair builds its pool from the measurements, in one heavy slot. Each later chart of the pair picks its dots from the pool, whatever its filter or split. The warm-up job deletes the pools of an old catalog or code version.
+
+A small bucket has few rows in the pool. If the pool holds fewer than 500 rows of a bucket (POOL_MIN), or fewer than the bucket's own count, that bucket reads its dots from the measurements. The other buckets keep the dots of the pool. The scan for the thin buckets reads only their datasets (`pair_points.thin_datasets`).
+
+### Measured results of the chart
+
+See the table below, measured on the local data of 2026-12-10. Each time is one call of `RelationshipService.query`, without the response cache.
+
+| Request | Pair | Time |
+| --- | --- | --- |
+| partners of x | co2 | 0.03 s |
+| partners of x, country US | co2 | 0.02 s |
+| Pearson, first view of the pair | co2, pm2_5 | 0.97 s |
+| Pearson, first view of the pair | temperature, humidity | 1.78 s |
+| Pearson, pool stored | either | 0.02 s |
+| Pearson, country US | either | 0.02 to 0.03 s |
+| Pearson, split by building type | co2, pm2_5 | 0.08 s |
+| Pearson, split by building type | temperature, humidity | 0.12 s |
+| Spearman, cell not stored | temperature, humidity | 7.61 s |
+| Spearman, cell stored | either | 0.02 s |
+| Spearman, split by building type | temperature, humidity | 8.45 s |
+
+The first view of a pair pays for its pool once per data version. A Spearman chart with no split is fast once the fill job stored the unfiltered cell of the pair. A Spearman chart with a split still ranks the measurements. Before the per-bucket fallback, a split by building type sent every bucket to the measurements because of its smallest bucket: 1.5 s and 4.5 s for the two Pearson rows above.
+
+The `partnered` request still scans the measurements: 5.4 s. The chart sends it only when the first x parameter has no partner.
 
 ## Files
 
-- `api/models/measurement.py`: the three tables.
+- `api/models/measurement.py`: the five tables.
 - `migrations/versions/2026_12_10_1200-5e1c9a7d3b20_explore_pair_tables.py`
-- `api/services/explore/pair_moments.py`: the sums and the Pearson cells.
+- `migrations/versions/2026_12_10_1600-b1b61b1a7b08_explore_pair_points.py`
+- `api/services/explore/pair_moments.py`: the sums, the Pearson cells, and the fit and partners of the pair chart.
+- `api/services/explore/pair_points.py`: the pools of dots.
 - `api/services/explore/matrix_cells.py`: the stored cells and their scope.
-- `api/services/explore/relationships.py`: the matrix route.
+- `api/services/explore/relationships.py`: the matrix, pairs and partners routes.
 - `api/services/explore/warmup.py`: the fill job.
 - `api/services/explore/filters.py`: `canonical_filter` and `apply_id_filter`.
 - `api/services/measurement.py`: the sync after the refresh.

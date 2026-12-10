@@ -28,6 +28,7 @@ CELL_FILES = (
     "services/explore/relationships.py",
     "services/explore/matrix_cells.py",
     "services/explore/pair_moments.py",
+    "services/explore/pair_points.py",
     "services/explore/facts.py",
     "services/explore/filters.py",
     "services/explore/tables.py",

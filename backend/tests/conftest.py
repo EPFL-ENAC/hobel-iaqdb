@@ -41,6 +41,8 @@ CATALOG_TABLES = (
     "explore_matrix_cell",
     "explore_pair_month",
     "explore_pair_build",
+    "explore_pair_pool",
+    "explore_pair_point",
 )
 
 

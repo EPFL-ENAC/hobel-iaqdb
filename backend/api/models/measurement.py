@@ -331,6 +331,49 @@ explore_pair_build = Table(
     Column("loaded_at", TIMESTAMP(timezone=True)),
 )
 
+# The dots of the Custom Pair chart (docs/266-correlation-matrix-pair
+# -cells.md): per pair a < b, a sample of its hourly rows under the matrix
+# rule, about POOL rows, x the value of a and y the value of b. A pairs chart
+# picks its dots from them, whatever its filter or split. Built the first
+# time a chart shows the pair, and again at a new catalog or code version.
+explore_pair_pool = Table(
+    "explore_pair_pool",
+    SQLModel.metadata,
+    Column("a", String, primary_key=True),
+    Column("b", String, primary_key=True),
+    Column("catalog_version", Integer, nullable=False),
+    Column("code_version", String, nullable=False),
+    # the pool keeps one row in `step`: 1 when it holds every row
+    Column("step", BigInteger, nullable=False),
+    Column("built_at", TIMESTAMP(timezone=True), nullable=False),
+)
+
+explore_pair_point = Table(
+    "explore_pair_point",
+    SQLModel.metadata,
+    Column(
+        "dataset_id",
+        Integer,
+        ForeignKey("dataset.id", ondelete="CASCADE"),
+        nullable=False,
+    ),
+    Column(
+        "study_id", Integer, ForeignKey("study.id", ondelete="CASCADE"), nullable=False
+    ),
+    Column("building_id", Integer, ForeignKey("building.id", ondelete="CASCADE")),
+    Column("space_id", Integer, ForeignKey("space.id", ondelete="CASCADE")),
+    Column("a", String, nullable=False),
+    Column("b", String, nullable=False),
+    Column("hour", TIMESTAMP, nullable=False),
+    Column("x", Float, nullable=False),
+    Column("y", Float, nullable=False),
+    Index("ix_explore_pair_point_a_b", "a", "b"),
+    Index("ix_explore_pair_point_dataset_id", "dataset_id"),
+    Index("ix_explore_pair_point_study_id", "study_id"),
+    Index("ix_explore_pair_point_building_id", "building_id"),
+    Index("ix_explore_pair_point_space_id", "space_id"),
+)
+
 
 class LoadReport(BaseModel):
     """Where every row of a dataset's files went. Stored on the dataset and

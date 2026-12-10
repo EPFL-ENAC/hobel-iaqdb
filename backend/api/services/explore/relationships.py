@@ -7,7 +7,6 @@ from collections import defaultdict
 from itertools import combinations
 
 from api.models.catalog import Building, Space, Study
-from api.models.measurement import explore_pair_month
 from api.models.explore import (
     Bucket,
     ExploreQuery,
@@ -17,6 +16,7 @@ from api.models.explore import (
     StudyFit,
     Within,
 )
+from api.models.measurement import explore_pair_month
 from api.services.explore.dimensions import Frame, resolve
 from api.services.explore.envelope import (
     check_parameters,
@@ -26,7 +26,7 @@ from api.services.explore.envelope import (
     number,
 )
 from api.services.explore.facts import Fact, check_raw_cap, whole_months
-from api.services.explore.filters import parse_filter, resolve_fact_filter
+from api.services.explore.filters import criteria_of, parse_filter, resolve_fact_filter
 from api.services.explore.load import heavy, sort_memory
 from api.services.explore.matrix_cells import (
     EMPTY_CELL,
@@ -38,7 +38,23 @@ from api.services.explore.matrix_cells import (
     single_study,
     unfiltered_scope,
 )
-from api.services.explore.pair_moments import answers_pearson, pearson_cells
+from api.services.explore.pair_moments import (
+    answers_pearson,
+    fit_rows,
+    fit_rows_statement,
+    partner_rows,
+    pearson_cells,
+)
+from api.services.explore.pair_points import (
+    POOL_MIN,
+    build_pool,
+    id_frame,
+    numbered,
+    numbered_points,
+    pool_step,
+    splits_by_ids,
+    thin_datasets,
+)
 from api.services.explore.schema import METRICS
 from fastapi import HTTPException
 from sqlalchemy import and_, bindparam, case, func, literal, tuple_, union_all
@@ -46,6 +62,10 @@ from sqlmodel import col, select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 AGGS = ("pairs", "matrix", "partners", "partnered")
+# the grains whose co-timed rows are co-timed hours too: a pair with no sums
+# (`explore_pair_month`) has none. At day, two readings of one day can pair
+# without sharing an hour
+HOURLY_PAIRS = ("hour", "raw")
 # points a pairs chart gets at most; the fit is always over every row
 SAMPLE = 2000
 METRIC_MODELS = {"space": Space, "building": Building}
@@ -243,8 +263,9 @@ class RelationshipService:
             await check_raw_cap(self.session, filter, scanned)
         filter = await resolve_fact_filter(self.session, filter)
         # the metric routes read one row per space and day: light. The
-        # matrix takes a slot only for the cells it computes
-        gated = query.x not in METRICS and agg != "matrix"
+        # matrix, the pairs and the partners read stored rows, and take a
+        # slot only for what they scan
+        gated = query.x not in METRICS and agg == "partnered"
         async with heavy(self.session, gated):
             buckets, grain_label = await self._dispatch(
                 agg, grain, query, filter, slugs, specs, version
@@ -275,73 +296,163 @@ class RelationshipService:
             return await self._partnered(grain, query, filter), grain
         if query.x in METRICS:
             return await self._metric_pairs(grain, query, filter, specs), "space"
-        return await self._pairs(grain, query, filter, specs), grain
+        return await self._pairs(grain, query, filter, specs, version), grain
 
-    def _paired(self, grain: str, query: ExploreQuery, filter: dict):
-        """Self-join: x readings as `a`, y readings as `b`, matched on
-        dataset, space and time (and instrument at raw)."""
-        a, b = Fact(grain, "a"), Fact(grain, "b")
-        on = [
-            a.c.dataset_id == b.c.dataset_id,
-            a.c.space_id == b.c.space_id,
-            a.time == b.time,
-        ]
-        if grain == "raw":
-            on.append(a.c.instrument_id == b.c.instrument_id)
-        frame = a.frame()
-        frame.select_from = a.table.join(b.table, and_(*on))
-        return a, b, frame
-
-    async def _pairs(self, grain, query, filter, specs) -> list[Bucket]:
-        a, b, frame = self._paired(grain, query, filter)
-        keys = [spec.column(frame) for spec in specs]
-        rows = paired_rows(
-            keys, a.value, b.value, a.c.space_id, a.c.study_id, query.method
+    async def _pairs(self, grain, query, filter, specs, version) -> list[Bucket]:
+        """y against x (docs/266-correlation-matrix-pair-cells.md). The rows
+        are those of the matrix: one value per parameter per (dataset,
+        building, space, time), the highest when several instruments measure
+        it, so a pair has the n and r of its matrix cell. The fit comes from
+        the sums of the pair when they answer the query, else from the
+        measurements. The dots come from the pool of the pair when it holds
+        enough of each bucket, else from the measurements."""
+        x, y = query.x, query.y
+        pair: Pair = (x, y) if x < y else (y, x)
+        flip = x > y
+        by_ids = grain == "hour" and x != y and "instrument" not in criteria_of(filter)
+        sums = (
+            by_ids
+            and whole_months(query)
+            and splits_by_ids(specs, time=False)
+            # a Spearman r ranks inside each bucket: one bucket is a cell
+            and (query.method == "pearson" or not specs)
         )
-        rows = self._pair_where(rows, a, b, query, filter)
-        rows = rows.select_from(frame.select_from).subquery("paired")
-        width = len(keys)
-        fit = fit_statement(rows, width, query.method)
-        buckets, studies = fit_buckets(
-            await self._rows(fit, query.method), width, enough
-        )
+        if sums:
+            frame = id_frame(explore_pair_month)
+            keys = [spec.column(frame) for spec in specs]
+            statement = fit_rows_statement(
+                pair, flip, keys, frame.select_from, query, filter
+            )
+            rows = fit_rows((await self.session.exec(statement)).all(), len(keys))
+            buckets, studies = fit_buckets(rows, len(keys), enough)
+            if query.method == "spearman" and buckets:
+                await self._cell_r(
+                    grain, query, filter, pair, version, buckets, studies
+                )
+        else:
+            async with heavy(self.session):
+                buckets, studies = await self._fit(grain, query, filter, specs)
         await add_studies(self.session, buckets, studies, enough)
-        await self._sample(buckets, keys, a, b, frame, query, filter)
+        if not buckets:
+            return []
+        # the buckets share SAMPLE dots, so a small one keeps its dots
+        quota = math.ceil(SAMPLE / len(buckets))
+        live, datasets = buckets, None
+        if by_ids and splits_by_ids(specs, time=True):
+            thin = await self._pool_dots(
+                buckets, quota, pair, flip, specs, query, filter, version
+            )
+            live = {key: buckets[key] for key in thin}
+            if live:
+                datasets = await thin_datasets(
+                    self.session, pair, specs, query, filter, thin
+                )
+        if live:
+            async with heavy(self.session):
+                await self._dots(live, quota, grain, query, filter, specs, datasets)
         return list(buckets.values())
 
-    async def _sample(self, buckets: dict, keys, a, b, frame, query, filter):
-        """The dots: per bucket, every `ceil(n / quota)`-th row in a stable
-        order. The buckets share SAMPLE, so a small group keeps its dots."""
-        quota = math.ceil(SAMPLE / max(1, len(buckets)))
-        partition = keys or None
-        order = [a.c.dataset_id, a.c.space_id, a.time]
-        numbered = select(
-            *(key.label(f"k{i}") for i, key in enumerate(keys)),
-            a.value.label("x"),
-            b.value.label("y"),
-            func.row_number().over(partition_by=partition, order_by=order).label("rn"),
-            func.count().over(partition_by=partition).label("n"),
-        )
-        numbered = self._pair_where(numbered, a, b, query, filter)
-        sub = numbered.select_from(frame.select_from).subquery()
+    async def _cell_r(self, grain, query, filter, pair, version, buckets, studies):
+        """The Spearman r of the one bucket and of its studies: those of the
+        matrix cell of the pair, stored or computed and stored."""
+        cell = (await self._stored_cells(grain, query, filter, [pair], version))[pair]
+        bucket = buckets[()]
+        bucket.fit.r = number(cell.r) if bucket.enough else None
+        studies[()] = list(cell.studies)
+
+    async def _pivot_pair(self, grain, query, filter, datasets=None):
+        """The matrix pivot of x and y, as a subquery, with its x and y
+        columns: the rows where both are measured pair."""
+        slugs = sorted({query.x, query.y})
+        pivot = await self._pivot(grain, query, filter, slugs, datasets=datasets)
+        pivot = pivot.subquery("pivot")
+        x = pivot.c[f"p{slugs.index(query.x)}"]
+        y = pivot.c[f"p{slugs.index(query.y)}"]
+        return pivot, x, y
+
+    async def _fit(self, grain, query, filter, specs) -> tuple[dict, dict]:
+        """The buckets of a pairs fit from the measurements."""
+        pivot, x, y = await self._pivot_pair(grain, query, filter)
+        frame = id_frame(pivot, pivot.c.time)
+        keys = [spec.column(frame) for spec in specs]
+        rows = paired_rows(keys, x, y, pivot.c.space_id, pivot.c.study_id, query.method)
+        rows = rows.select_from(frame.select_from).where(x.isnot(None), y.isnot(None))
+        rows = rows.subquery("paired")
+        width = len(keys)
+        fit = fit_statement(rows, width, query.method)
+        return fit_buckets(await self._rows(fit, query.method), width, enough)
+
+    async def _pool_dots(
+        self, buckets, quota, pair, flip, specs, query, filter, version
+    ) -> list[tuple]:
+        """The dots from the pool of the pair, built first if it has none.
+        Returns the keys of the buckets it holds too few rows of, with no dot
+        set: below POOL_MIN, or below the bucket's own count if smaller."""
+        code = cell_code()
+        if await pool_step(self.session, pair, version, code) is None:
+            async with heavy(self.session):
+                everything = await resolve_fact_filter(self.session, {})
+                pivot = await self._pivot(
+                    "hour", ExploreQuery(), everything, list(pair)
+                )
+                pivot = pivot.subquery("pivot")
+                rows = select(
+                    pivot.c.dataset_id,
+                    pivot.c.study_id,
+                    pivot.c.building_id,
+                    pivot.c.space_id,
+                    pivot.c.time,
+                    pivot.c.p0.label("x"),
+                    pivot.c.p1.label("y"),
+                ).where(pivot.c.p0.isnot(None), pivot.c.p1.isnot(None))
+                await build_pool(self.session, pair, rows, version, code)
+        statement = numbered_points(pair, flip, specs, query, filter)
+        picked = await self._picked(statement, len(specs), quota)
+        thin = []
+        for key, bucket in buckets.items():
+            count, dots = picked.get(key, (0, []))
+            if count < min(quota, bucket.n, POOL_MIN):
+                thin.append(key)
+                continue
+            bucket.points = dots
+            bucket.sampled = len(dots) < bucket.n
+        return thin
+
+    async def _dots(
+        self, buckets: dict, quota: int, grain, query, filter, specs, datasets=None
+    ):
+        """The dots of `buckets` from the measurements: per bucket, every
+        `ceil(n / quota)`-th row in a stable order. `datasets`, when given,
+        are the only ones the scan reads: those of the buckets."""
+        pivot, x, y = await self._pivot_pair(grain, query, filter, datasets)
+        frame = id_frame(pivot, pivot.c.time)
+        keys = [spec.column(frame) for spec in specs]
+        order = [pivot.c.dataset_id, pivot.c.space_id, pivot.c.time]
+        statement = numbered(keys, x, y, order).select_from(frame.select_from)
+        statement = statement.where(x.isnot(None), y.isnot(None))
+        picked = await self._picked(statement, len(keys), quota)
+        for key, bucket in buckets.items():
+            bucket.points = picked.get(key, (0, []))[1]
+            bucket.sampled = bucket.n > quota
+
+    async def _picked(self, statement, width: int, quota: int) -> dict:
+        """Every `ceil(n / quota)`-th row of each bucket of a `numbered`
+        statement: by key, the bucket's count and its (x, y) dots."""
+        sub = statement.subquery()
         step = (sub.c.n + quota - 1) // quota
         points = select(*sub.c).where((sub.c.rn - 1) % step == 0)
-        width = len(keys)
+        picked: dict[tuple, tuple[int, list]] = {}
         for row in (await self.session.exec(points)).all():
             key = tuple(key_text(v) for v in row[:width])
-            buckets[key].points.append((float(row[width]), float(row[width + 1])))
-        for bucket in buckets.values():
-            bucket.sampled = bucket.n > quota
+            count, dots = picked.setdefault(key, (int(row[width + 3]), []))
+            dots.append((float(row[width]), float(row[width + 1])))
+        return picked
 
     async def _rows(self, statement, method: str) -> list:
         """The rows of a fit. Spearman ranks sort every row and spill to disk
         at the default work_mem: they get SORT_MEMORY, for this statement only."""
         async with sort_memory(self.session, method == "spearman"):
             return (await self.session.exec(statement)).all()
-
-    def _pair_where(self, statement, a: Fact, b: Fact, query, filter):
-        statement = a.where(statement, query, filter, [query.x])
-        return statement.where(b.c.parameter == query.y)
 
     async def _metric_pairs(self, grain, query, filter, specs) -> list[Bucket]:
         """The catalog column named by x against y aggregated per (dataset,
@@ -442,11 +553,12 @@ class RelationshipService:
         cells.update(await store.read(scope, method, rest, version, code))
         missing = [pair for pair in pairs if pair not in cells]
         # a pair with no sums is measured together nowhere: empty, no scan
-        measured = await self._measured(missing)
-        for pair in missing:
-            if pair not in measured:
-                cells[pair] = EMPTY_CELL()
-        missing = [pair for pair in missing if pair in measured]
+        if grain in HOURLY_PAIRS:
+            measured = await self._measured(missing)
+            for pair in missing:
+                if pair not in measured:
+                    cells[pair] = EMPTY_CELL()
+            missing = [pair for pair in missing if pair in measured]
         if missing:
             async with heavy(self.session):
                 computed = await self.compute_cells(grain, query, filter, missing)
@@ -464,29 +576,8 @@ class RelationshipService:
         measure one of the pairs (`explore_pair_month`) and the parameters
         of the pairs only."""
         slugs = sorted({slug for pair in pairs for slug in pair})
-        datasets = sorted(set().union(*(await self._measured(pairs)).values()))
-        if not datasets:
-            return {pair: EMPTY_CELL() for pair in pairs}
         index = {slug: i for i, slug in enumerate(slugs)}
-        fact = Fact(grain)
-        columns = [
-            func.max(fact.value).filter(fact.c.parameter == slug).label(f"p{i}")
-            for i, slug in enumerate(slugs)
-        ]
-        # a dataset is in one study: grouping by it splits no row. A row
-        # with no space is one of its building: two buildings do not pair
-        keys = (
-            fact.c.dataset_id,
-            fact.c.building_id,
-            fact.c.space_id,
-            fact.c.study_id,
-            fact.time,
-        )
-        pivot = select(*keys, *columns)
-        pivot = fact.where(pivot, query, filter, slugs)
-        match = bindparam("matrix_datasets", datasets, expanding=True, unique=True)
-        pivot = pivot.where(fact.c.dataset_id.in_(match.render_literal_execute()))
-        pivot = pivot.group_by(*keys).cte("pivot")
+        pivot = (await self._pivot(grain, query, filter, slugs, pairs)).cte("pivot")
         indexed = [(index[a], index[b]) for a, b in pairs]
         # per pair, (n, n_spaces, r) of the pool, (study_id, n, n_spaces, r)
         # of each study
@@ -526,6 +617,40 @@ class RelationshipService:
             n, n_spaces, r = pooled.get((i, j), (0, 0, None))
             cells[pair] = Cell(n, n_spaces, r, sorted(studies[(i, j)]))
         return cells
+
+    async def _pivot(
+        self, grain, query, filter, slugs: list[str], pairs=None, datasets=None
+    ):
+        """The rows of the matrix: one column p0, p1… per parameter of
+        `slugs`, the highest value of each per (dataset, building, space,
+        study, time). A dataset is in one study: grouping by it splits no
+        row. A row with no space is one of its building: two buildings do
+        not pair. At an hourly grain, the scan reads only the datasets that
+        measure one of `pairs` (all pairs of `slugs` by default) together,
+        and of those only `datasets` if given."""
+        fact = Fact(grain)
+        columns = [
+            func.max(fact.value).filter(fact.c.parameter == slug).label(f"p{i}")
+            for i, slug in enumerate(slugs)
+        ]
+        keys = (
+            fact.c.dataset_id,
+            fact.c.building_id,
+            fact.c.space_id,
+            fact.c.study_id,
+            fact.time,
+        )
+        pivot = select(*keys[:4], fact.time.label("time"), *columns)
+        pivot = fact.where(pivot, query, filter, slugs)
+        if grain in HOURLY_PAIRS and len(slugs) > 1:
+            pairs = pairs if pairs is not None else list(combinations(slugs, 2))
+            measured = set().union(*(await self._measured(pairs)).values())
+            if datasets is not None:
+                measured &= set(datasets)
+            datasets = sorted(measured)
+            match = bindparam("matrix_datasets", datasets, expanding=True, unique=True)
+            pivot = pivot.where(fact.c.dataset_id.in_(match.render_literal_execute()))
+        return pivot.group_by(*keys)
 
     async def _measured(self, pairs: list[Pair]) -> dict[Pair, set[int]]:
         """The pairs with sums in `explore_pair_month`, each with the
@@ -573,26 +698,53 @@ class RelationshipService:
         return list(buckets.values())
 
     async def _partners(self, grain, query, filter) -> list[Bucket]:
-        """The parameters measured with x: per parameter, the (dataset,
-        space, time) rows it shares with x, as a matrix cell with x counts
-        them. One statement, whatever the number of parameters."""
+        """The parameters measured with x: per parameter, the n and n_spaces
+        of its matrix cell with x. The sums answer at the hourly grain over
+        whole months; else one statement over the measurements, whatever the
+        number of parameters."""
         if query.by:
             raise HTTPException(status_code=422, detail="partners takes no `by`")
+        if answers_pearson(grain, query, filter):
+            rows = await partner_rows(self.session, query.x, query, filter)
+        else:
+            async with heavy(self.session):
+                rows = await self._partner_rows(grain, query, filter)
+        return [
+            Bucket(key=[slug], n=int(n), n_spaces=int(s), enough=enough(n, s))
+            for slug, n, s in rows
+        ]
+
+    async def _partner_rows(self, grain, query, filter) -> list[tuple]:
+        """(parameter, rows shared with x, spaces) from the measurements:
+        the rows of the matrix, one per (dataset, building, space, time)."""
         x, other = Fact(grain, "x"), Fact(grain, "other")
         with_x = x.where(
-            select(x.c.dataset_id, x.c.space_id, x.time.label("time")),
+            select(x.c.dataset_id, x.c.building_id, x.c.space_id, x.time.label("time")),
             query,
             filter,
             [query.x],
         )
         with_x = with_x.distinct().subquery("with_x")
+
+        def place(table) -> list:
+            # a row with no space is one of its building, as in the pivot:
+            # -1 stands for none, so that the join can hash
+            return [
+                func.coalesce(table.c.building_id, -1),
+                func.coalesce(table.c.space_id, -1),
+            ]
+
         shared = select(
-            other.c.parameter, other.c.dataset_id, other.c.space_id, other.time
+            other.c.parameter,
+            other.c.dataset_id,
+            other.c.building_id,
+            other.c.space_id,
+            other.time,
         ).join(
             with_x,
             and_(
                 other.c.dataset_id == with_x.c.dataset_id,
-                other.c.space_id == with_x.c.space_id,
+                *(a == b for a, b in zip(place(other), place(with_x))),
                 other.time == with_x.c.time,
             ),
         )
@@ -601,16 +753,13 @@ class RelationshipService:
         counts = select(
             shared.c.parameter, func.count(), func.count(shared.c.space_id.distinct())
         ).group_by(shared.c.parameter)
-        rows = (await self.session.exec(counts)).all()
-        return [
-            Bucket(key=[slug], n=int(n), n_spaces=int(s), enough=enough(n, s))
-            for slug, n, s in rows
-        ]
+        return (await self.session.exec(counts)).all()
 
     async def _partnered(self, grain, query, filter) -> list[Bucket]:
-        """The parameters measured with any other: per parameter, the
-        (dataset, space, time) rows it shares with at least one. One scan
-        for every parameter, where `partners` answers for one x."""
+        """The parameters measured with any other: per parameter, the rows
+        of the matrix, one per (dataset, building, space, time), it shares
+        with at least one. One scan for every parameter, where `partners`
+        answers for one x."""
         if query.by:
             raise HTTPException(status_code=422, detail="partnered takes no `by`")
         fact = Fact(grain)
@@ -618,8 +767,7 @@ class RelationshipService:
         # per row measuring two parameters or more, one line per parameter
         shared = (
             select(func.unnest(func.array_agg(distinct)).label("slug"))
-            .where(fact.c.space_id.isnot(None))
-            .group_by(fact.c.dataset_id, fact.c.space_id, fact.time)
+            .group_by(fact.c.dataset_id, fact.c.building_id, fact.c.space_id, fact.time)
             .having(func.count(distinct) > 1)
         )
         shared = fact.where(shared, query, filter, []).subquery("shared")

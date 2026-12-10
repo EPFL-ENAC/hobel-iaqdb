@@ -1,4 +1,4 @@
-"""The sums behind the Pearson r of a matrix
+"""The sums behind the Pearson r of the matrix and of the Custom Pair chart
 (docs/266-correlation-matrix-pair-cells.md).
 
 `explore_pair_month` holds, per pair of parameters (a < b), dataset, space
@@ -8,16 +8,21 @@ hourly means: the same rows the hourly matrix pairs, one value per
 instruments measure it. Pearson's r is a function of those sums, so the r of
 any union of rows, a filter, comes from adding them: one small statement
 instead of a pivot of `measurement_hour`. The sums are NUMERIC: exact, so a
-constant variable gives no r, as `corr()` does."""
+constant variable gives no r, as `corr()` does.
+
+The same sums give the least-squares line of a pair (`least_squares`), its
+fit by any split of ids (`fit_rows_statement`) and the partners of a
+parameter with their counts (`partner_rows`)."""
 
 from datetime import datetime
+from decimal import Decimal, localcontext
 
 from api.models.explore import ExploreQuery
 from api.models.measurement import explore_pair_build, explore_pair_month
 from api.services.explore.facts import whole_months
 from api.services.explore.filters import apply_id_filter, criteria_of
 from api.services.explore.matrix_cells import EMPTY_CELL, Cell, Pair
-from sqlalchemy import Numeric, cast, func, select, text, tuple_
+from sqlalchemy import Numeric, case, cast, func, or_, select, text, tuple_
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncEngine
 from sqlmodel.ext.asyncio.session import AsyncSession
@@ -128,12 +133,7 @@ async def pearson_cells(
         func.count(t.c.space_id.distinct()),
         r,
     ).where(tuple_(t.c.a, t.c.b).in_(pairs))
-    if query.from_:
-        statement = statement.where(t.c.month >= query.from_)
-    if query.to:
-        statement = statement.where(t.c.month < query.to)
-    statement = apply_id_filter(t, statement, filter, [t.c.a, t.c.b], literal=True)
-    statement = statement.group_by(
+    statement = in_scope(statement, query, filter).group_by(
         func.grouping_sets(tuple_(t.c.a, t.c.b), tuple_(t.c.a, t.c.b, study))
     )
     cells = {pair: EMPTY_CELL() for pair in pairs}
@@ -149,3 +149,100 @@ async def pearson_cells(
     for pair, cell in cells.items():
         cell.studies = sorted(studies[pair])
     return cells
+
+
+def in_scope(statement, query: ExploreQuery, filter: dict):
+    """The rows of the sums in the period and the filter of the query."""
+    t = explore_pair_month
+    if query.from_:
+        statement = statement.where(t.c.month >= query.from_)
+    if query.to:
+        statement = statement.where(t.c.month < query.to)
+    return apply_id_filter(t, statement, filter, [t.c.a, t.c.b], literal=True)
+
+
+def least_squares(n, sx, sy, sxx, syy, sxy) -> tuple:
+    """(slope, intercept, r2, r) of y on x from the sums, as `regr_slope`,
+    `regr_intercept`, `regr_r2` and `corr` give them: no fit for a constant
+    x, r2 = 1 and no r for a constant y. The sums are exact: 60 digits keep
+    the differences of large products exact enough."""
+    if not n:
+        return None, None, None, None
+    with localcontext() as context:
+        context.prec = 60
+        n = Decimal(n)
+        spread_x = n * sxx - sx * sx
+        spread_y = n * syy - sy * sy
+        product = n * sxy - sx * sy
+        if spread_x <= 0:
+            return None, None, None, None
+        slope = product / spread_x
+        intercept = (sy - slope * sx) / n
+        if spread_y <= 0:
+            return float(slope), float(intercept), 1.0, None
+        r = product / (spread_x * spread_y).sqrt()
+        return float(slope), float(intercept), float(r * r), float(r)
+
+
+def fit_rows_statement(pair: Pair, flip: bool, keys: list, select_from, query, filter):
+    """The rows of a pairs fit from the sums, grouped by the keys, then by
+    the keys and the study: (*keys, n, Σx, Σy, Σx², Σy², Σxy, n_spaces,
+    study_id, grouping). `flip` when x is the second parameter of the pair.
+    `select_from` is the sums joined to what the keys read."""
+    t = explore_pair_month
+    sx, sy, sxx, syy = (
+        (t.c.sy, t.c.sx, t.c.syy, t.c.sxx)
+        if flip
+        else (t.c.sx, t.c.sy, t.c.sxx, t.c.syy)
+    )
+    study = t.c.study_id
+    statement = (
+        select(
+            *keys,
+            func.sum(t.c.n),
+            func.sum(sx),
+            func.sum(sy),
+            func.sum(sxx),
+            func.sum(syy),
+            func.sum(t.c.sxy),
+            func.count(t.c.space_id.distinct()),
+            study,
+            func.grouping(study),
+        )
+        .select_from(select_from)
+        .where(t.c.a == pair[0], t.c.b == pair[1])
+    )
+    statement = in_scope(statement, query, filter)
+    return statement.group_by(func.grouping_sets(tuple_(*keys), tuple_(*keys, study)))
+
+
+def fit_rows(rows, width: int) -> list[tuple]:
+    """`fit_rows_statement` rows as the rows of `relationships.fit_statement`:
+    (*keys, n, slope, intercept, r2, r, n_spaces, study_id, grouping)."""
+    fitted = []
+    for row in rows:
+        keys, (n, sx, sy, sxx, syy, sxy, spaces, study, pooled) = (
+            row[:width],
+            row[width:],
+        )
+        n = int(n or 0)
+        fit = least_squares(n, sx, sy, sxx, syy, sxy)
+        fitted.append((*keys, n, *fit, int(spaces), study, pooled))
+    return fitted
+
+
+async def partner_rows(
+    session: AsyncSession, x: str, query: ExploreQuery, filter: dict
+) -> list[tuple[str, int, int]]:
+    """The parameters measured with x, from the sums: (parameter, co-timed
+    hours, spaces behind them), the n and n_spaces of their matrix cell."""
+    t = explore_pair_month
+    other = case((t.c.a == x, t.c.b), else_=t.c.a).label("other")
+    statement = select(
+        other, func.sum(t.c.n), func.count(t.c.space_id.distinct())
+    ).where(or_(t.c.a == x, t.c.b == x))
+    statement = in_scope(statement, query, filter).group_by(other)
+    return [
+        (slug, int(n), int(spaces))
+        for slug, n, spaces in (await session.exec(statement)).all()
+    ]
