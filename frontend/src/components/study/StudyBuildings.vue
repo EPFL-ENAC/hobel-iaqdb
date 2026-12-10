@@ -25,6 +25,9 @@
       row-key="id"
       @request="onRequest"
     >
+      <template v-slot:pagination="scope">
+        <table-pages :scope="scope" :table="tableRef" />
+      </template>
       <template v-slot:header="props">
         <q-tr :props="props">
           <q-th auto-width />
@@ -87,6 +90,7 @@
 
 <script setup lang="ts">
 import MaplibreMap from '@/components/MaplibreMap.vue';
+import TablePages from '@/components/TablePages.vue';
 import GlossaryTip from '@/components/GlossaryTip.vue';
 import StudyItemDetail from '@/components/study/StudyItemDetail.vue';
 import type { LngLatBoundsLike, Map } from 'maplibre-gl';

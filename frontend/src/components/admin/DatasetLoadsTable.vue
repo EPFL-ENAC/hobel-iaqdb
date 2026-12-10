@@ -1,5 +1,6 @@
 <template>
   <q-table
+    ref="tableRef"
     flat
     class="data-table"
     :rows="rows"
@@ -10,6 +11,9 @@
     row-key="id"
     @request="onRequest"
   >
+    <template v-slot:pagination="scope">
+      <table-pages :scope="scope" :table="tableRef" />
+    </template>
     <template v-slot:top-left>
       <div class="row items-center q-gutter-sm">
         <q-btn
@@ -92,6 +96,8 @@
 </template>
 
 <script setup lang="ts">
+import type { QTable } from 'quasar';
+import TablePages from '@/components/TablePages.vue';
 import type { DatasetLoad, LoadReport, LoadStatus } from '@/models';
 import { listLoads } from '@/api/datasets';
 import { notifyError } from '@/utils/notify';
@@ -115,6 +121,7 @@ const catalogStore = useCatalogStore();
 
 const loading = ref(false);
 const rows = ref<DatasetLoad[]>([]);
+const tableRef = ref<QTable>();
 const pagination = ref<Pagination>({ page: 1, rowsPerPage: 25, rowsNumber: 0 });
 const status = ref<'all' | LoadStatus>('all');
 const studyId = ref<number | null>(null);

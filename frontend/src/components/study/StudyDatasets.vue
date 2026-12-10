@@ -14,6 +14,9 @@
       row-key="id"
       @request="onRequest"
     >
+      <template v-slot:pagination="scope">
+        <table-pages :scope="scope" :table="tableRef" />
+      </template>
       <template v-slot:header="props">
         <q-tr :props="props">
           <q-th auto-width />
@@ -67,6 +70,7 @@
 
 <script setup lang="ts">
 import StudyItemDetail from '@/components/study/StudyItemDetail.vue';
+import TablePages from '@/components/TablePages.vue';
 import type { DetailColumn } from '@/components/models';
 import type { Dataset, Variable } from '@/models';
 import { optionLabel, referenceOptions } from '@/utils/options';

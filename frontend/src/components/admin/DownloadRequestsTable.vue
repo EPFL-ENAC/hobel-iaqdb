@@ -1,5 +1,6 @@
 <template>
   <q-table
+    ref="tableRef"
     flat
     class="data-table"
     :rows="rows"
@@ -10,6 +11,9 @@
     row-key="id"
     @request="onRequest"
   >
+    <template v-slot:pagination="scope">
+      <table-pages :scope="scope" :table="tableRef" />
+    </template>
     <template v-slot:top-right>
       <q-btn flat dense round icon="refresh" color="grey-8" @click="onRequest({ pagination })" />
     </template>
@@ -49,6 +53,8 @@
 </template>
 
 <script setup lang="ts">
+import type { QTable } from 'quasar';
+import TablePages from '@/components/TablePages.vue';
 import type { DownloadRequest } from '@/models';
 import { list } from '@/api/download';
 import { notifyError } from '@/utils/notify';
@@ -72,6 +78,7 @@ const authStore = useAuthStore();
 
 const loading = ref(false);
 const rows = ref<DownloadRequest[]>([]);
+const tableRef = ref<QTable>();
 const pagination = ref<Pagination>({ page: 1, rowsPerPage: 25, rowsNumber: 0 });
 
 function formatSize(bytes?: number) {

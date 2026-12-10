@@ -15,6 +15,7 @@
     </div>
 
     <q-table
+      ref="tableRef"
       :rows="variables"
       :columns="columns"
       v-model:pagination="pagination"
@@ -22,6 +23,9 @@
       flat
       class="data-table q-mt-sm"
     >
+      <template v-slot:pagination="scope">
+        <table-pages :scope="scope" :table="tableRef" />
+      </template>
       <template v-slot:body="props">
         <q-tr :props="props">
           <q-td key="name" :props="props">
@@ -57,6 +61,8 @@
 </template>
 
 <script setup lang="ts">
+import type { QTable } from 'quasar';
+import TablePages from '@/components/TablePages.vue';
 import { referenceOptions } from '@/utils/options';
 import type { Dataset, Variable } from '@/models';
 
@@ -69,6 +75,7 @@ const props = defineProps<Props>();
 
 const dataset = ref(props.modelValue);
 const variables = ref<Variable[]>(props.modelValue.variables || []);
+const tableRef = ref<QTable>();
 const pagination = ref({
   sortBy: 'id',
   descending: false,

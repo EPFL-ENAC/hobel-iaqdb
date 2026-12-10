@@ -12,6 +12,9 @@
       :row-key="(row: StudyBundle) => row.study.identifier"
       @request="onRequest"
     >
+      <template v-slot:pagination="scope">
+        <table-pages :scope="scope" :table="tableRef" />
+      </template>
       <template v-slot:top-left>
         <div class="row items-center q-gutter-sm">
           <q-btn
@@ -101,6 +104,7 @@
 
 <script setup lang="ts">
 import type { StudyBundle, Study, Contribution } from '@/models';
+import TablePages from '@/components/TablePages.vue';
 import StudyDraftDialog from '@/components/admin/StudyDraftDialog.vue';
 import StudyUploadDialog from '@/components/contribute/StudyUploadDialog.vue';
 import ConfirmDialog from '@/components/ConfirmDialog.vue';

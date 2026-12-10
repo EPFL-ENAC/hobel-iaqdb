@@ -29,13 +29,18 @@
             file upload. Note that is only a preview of the 10 first lines.
           </div>
           <q-table
+            ref="tableRef"
             :rows="rows"
             :columns="columns"
             flat
             bordered
             table-header-class="text-bold"
             v-model:pagination="pagination"
-          />
+          >
+            <template v-slot:pagination="scope">
+              <table-pages :scope="scope" :table="tableRef" />
+            </template>
+          </q-table>
         </div>
       </q-card-section>
       <q-card-actions v-if="$q.screen.gt.xs" align="right">
@@ -55,7 +60,8 @@
 </template>
 
 <script setup lang="ts">
-import { useQuasar } from 'quasar';
+import TablePages from '@/components/TablePages.vue';
+import { useQuasar, type QTable } from 'quasar';
 import { referenceOptions } from '@/utils/options';
 import Papa from 'papaparse';
 import JSZip from 'jszip';
@@ -80,6 +86,7 @@ const fields = ref([]);
 const rows = ref([]);
 const dictionary = ref<{ [Key: string]: Variable }>({});
 const loadingFile = ref(false);
+const tableRef = ref<QTable>();
 const pagination = ref({
   sortBy: 'id',
   descending: false,
