@@ -32,7 +32,7 @@ export const FILTER_SECTIONS: FilterSection[] = [
 export const SECTION_FIELDS: Record<FilterSection, (keyof FilterDraft)[]> = {
   pollutants: ['parameters'],
   years: ['measurement_years'],
-  where: ['countries', 'cities', 'climate_zones', 'altitudes'],
+  where: ['countries', 'regions', 'cities', 'climate_zones', 'altitudes'],
   buildings: ['building_types', 'construction_years', 'mechanical_ventilation'],
   spaces: ['space_types', 'occupancies', 'mechanical_ventilation_types', 'air_filtrations'],
   people: ['outdoor_envs', 'age_groups', 'socioeconomic_status'],
@@ -46,6 +46,7 @@ export const FILTER_DRAFT: InjectionKey<FilterDraft> = Symbol('filter-draft');
 export function defaultDraft(): FilterDraft {
   return {
     countries: [],
+    regions: [],
     cities: [],
     construction_years: { ...DEFAULT_CONSTRUCTION_YEARS },
     altitudes: { ...DEFAULT_ALTITUDES },
@@ -72,6 +73,7 @@ export function appliedDraft(): FilterDraft {
   const filters = useFiltersStore();
   return {
     countries: [...filters.countries],
+    regions: [...filters.regions],
     cities: [...filters.cities],
     construction_years: { ...filters.construction_years },
     altitudes: { ...filters.altitudes },

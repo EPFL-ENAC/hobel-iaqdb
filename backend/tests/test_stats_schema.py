@@ -30,9 +30,12 @@ async def test_schema_lists_dimensions_parameters_and_version(client, session):
         "label": "Country",
         "entity": "building",
         "filter_path": "$building.country",
-        "drill_to": "city",
+        "drill_to": "region",
         "kind": "category",
     }
+    region = next(d for d in body["dimensions"] if d["key"] == "region")
+    assert region["filter_path"] == "$building.region"
+    assert region["drill_to"] == "city"
     assert len(body["parameters"]) == len(read_parameters())
     pm25 = next(p for p in body["parameters"] if p["slug"] == "pm2_5")
     assert pm25["unit"] == "µg/m³"

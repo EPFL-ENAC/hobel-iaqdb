@@ -358,7 +358,7 @@ export default {
     sections: {
       pollutants: { title: 'Pollutants', subtitle: 'Every parameter, or the ones you pick' },
       years: { title: 'Measurement years', subtitle: 'Any year, or a range of years' },
-      where: { title: 'Where', subtitle: 'Countries, cities, climate, altitude' },
+      where: { title: 'Where', subtitle: 'Countries, regions, cities, climate, altitude' },
       buildings: { title: 'Buildings', subtitle: 'Type, construction year, mechanical ventilation' },
       spaces: { title: 'Spaces', subtitle: 'Space type and use, ventilation, air filtration' },
       people: { title: 'People & surroundings', subtitle: 'Age, socioeconomic status, outdoor environment' },
@@ -385,6 +385,8 @@ export default {
     year_note: 'With all years, every record counts, whatever its date. A shorter range keeps the records of those years and the datasets measured within them, for every parameter you picked. The bars show how many records each year holds under the other filters.',
     countries: 'Countries',
     search_countries: 'Search {count} countries',
+    regions: 'Regions',
+    regions_in_countries: 'Regions in your countries',
     cities: 'Cities',
     cities_in_countries: 'Cities in your countries',
     climate_zone: 'Climate zone',
@@ -426,7 +428,7 @@ export default {
     },
     collection: {
       title: 'What’s in the collection',
-      lead: 'Where the datasets come from, which pollutants they measure, and how complete those records are. Drill into a country to see its cities and studies.',
+      lead: 'Where the datasets come from, which pollutants they measure, and how complete those records are. Drill into a country to see its regions, cities and studies.',
     },
   },
   explore_figures: {
@@ -739,6 +741,7 @@ export default {
       'If a field holds a value, it is filled in. An empty field and the value "unknown" do not count.',
     level_names: {
       country: 'country | countries',
+      region: 'region | regions',
       city: 'city | cities',
       study: 'study | studies',
       dataset: 'dataset | datasets',
@@ -999,6 +1002,7 @@ export default {
     levels: {
       parameter: 'No pollutants | 1 pollutant | {count} pollutants',
       country: 'No countries | 1 country | {count} countries',
+      region: 'No regions | 1 region | {count} regions',
       city: 'No cities | 1 city | {count} cities',
       climate_zone: 'No climate zones | 1 climate zone | {count} climate zones',
       building_type: 'No building types | 1 building type | {count} building types',

@@ -26,6 +26,8 @@ export interface Location {
 export interface Building extends DBModel {
   identifier: string;
   country: string;
+  /** first administrative level, found from the coordinates when the study is published */
+  region?: string | undefined;
   city: string;
   postcode?: string | undefined;
   timezone?: string | undefined;

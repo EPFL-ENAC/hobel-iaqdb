@@ -3,6 +3,8 @@ import { defineStore, type StateTree } from 'pinia';
 /** The filters as values: the store's, or a draft being edited before it is applied. */
 export interface FilterFields {
   countries: string[];
+  /** first administrative level (state, province, canton), kept as "Region, CC" */
+  regions: string[];
   cities: string[];
   construction_years: { min: number; max: number };
   altitudes: { min: number; max: number };
@@ -62,7 +64,7 @@ export function setMeasurementYears(extent: YearRange): void {
   if (setBounds(filters.measurement_years, extent) !== before) filters.notifyUpdate();
 }
 
-/** The store keeps cities as "City, CC"; filters and bucket keys use the bare name. */
+/** The store keeps regions and cities as "Name, CC"; filters and bucket keys use the bare name. */
 export function cityName(entry: string): string {
   return entry.substring(0, entry.length - 4);
 }
@@ -105,6 +107,7 @@ export const useFiltersStore = defineStore(
   'filters',
   () => {
     const countries = ref<string[]>([]);
+    const regions = ref<string[]>([]);
     const cities = ref<string[]>([]);
     const construction_years = ref({ ...DEFAULT_CONSTRUCTION_YEARS });
     const altitudes = ref({ ...DEFAULT_ALTITUDES });
@@ -127,6 +130,7 @@ export const useFiltersStore = defineStore(
 
     function reset() {
       countries.value = [];
+      regions.value = [];
       cities.value = [];
       construction_years.value = { ...DEFAULT_CONSTRUCTION_YEARS };
       altitudes.value = { ...DEFAULT_ALTITUDES };
@@ -152,6 +156,7 @@ export const useFiltersStore = defineStore(
 
     return {
       countries,
+      regions,
       cities,
       construction_years,
       altitudes,
