@@ -116,20 +116,7 @@
       </ul>
 
       <div v-if="pages > 1" class="study-list__pages">
-        <q-pagination
-          v-model="page"
-          :max="pages"
-          :max-pages="7"
-          direction-links
-          boundary-numbers
-          flat
-          color="grey-8"
-          active-design="unelevated"
-          active-color="primary"
-          active-text-color="white"
-          :ripple="false"
-          @update:model-value="toTop"
-        />
+        <page-numbers v-model="page" :max="pages" @update:model-value="toTop" />
       </div>
     </template>
   </section>
@@ -141,6 +128,7 @@
  * each row gives the study's place, years and counts, and opens the study.
  */
 import type { StudySummary } from '@/models';
+import PageNumbers from '@/components/PageNumbers.vue';
 import { exploreFilter, exploreRange } from '@/api/explore';
 import { useExploreRequest } from '@/composables/useExploreQuery';
 import { notifyError } from '@/utils/notify';
@@ -689,11 +677,6 @@ function toTop() {
   display: flex;
   justify-content: center;
   margin-top: 24px;
-
-  // the pages as square as the rest
-  :deep(.q-btn) {
-    border-radius: 2px;
-  }
 }
 
 // a narrow list: the facts go on one line under the name, the sort is a menu
