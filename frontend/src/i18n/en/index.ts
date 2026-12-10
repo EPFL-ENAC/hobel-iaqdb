@@ -1019,6 +1019,7 @@ export default {
     spaces_count: 'Spaces'
   },
   add: 'Add',
+  admin_short: 'Admin',
   administration: 'Administration',
   altitudes_help: 'Altitude of the building',
   app_subtitle: 'The indoor air quality database',
@@ -1077,6 +1078,7 @@ export default {
   home: 'Home',
   home_info: 'Project summary and highlights',
   how_to_cite: 'How to cite',
+  cite: 'Cite',
   inorganic_gases: 'Inorganic gases',
   instruments: 'Instruments',
   introduction: 'Introduction',
