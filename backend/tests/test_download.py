@@ -363,6 +363,27 @@ async def test_estimate_respects_building_filter(client, session, clean_db, tmp_
     assert empty.json()["datasets"] == []
 
 
+async def test_estimate_of_one_study(client, session, clean_db, tmp_path):
+    """The study page download (#268): every dataset and parameter of the
+    study, through the study identifier, as the Explore filter names it."""
+    await loaded_fixture(session, clean_db, tmp_path)
+    everything = await client.post("/downloads/estimate", json={})
+    study = await client.post(
+        "/downloads/estimate",
+        json={"filter": '{"identifier": ["study-a"]}', "parameters": []},
+    )
+    assert study.status_code == 200, study.text
+    # the fixture holds one study, with two datasets
+    assert study.json()["n_datasets"] == 2
+    assert study.json()["n_records"] == everything.json()["n_records"] > 0
+    other = await client.post(
+        "/downloads/estimate",
+        json={"filter": '{"identifier": ["study-b"]}', "parameters": []},
+    )
+    assert other.status_code == 200
+    assert other.json()["n_datasets"] == 0
+
+
 async def test_archive_full_metadata(client, session, clean_db, tmp_path, storage):
     _, mails = storage
     await loaded_fixture(session, clean_db, tmp_path)
