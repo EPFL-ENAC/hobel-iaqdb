@@ -1,9 +1,7 @@
 <template>
-  <div>
-    <div
-      v-if="loading"
-      class="absolute inset-0 flex items-center justify-center bg-white bg-opacity-90"
-    >
+  <!-- the spinner covers the map, in its center, until the map has loaded: Quasar classes, the app has no Tailwind -->
+  <div class="relative-position">
+    <div v-if="loading" class="maplibre-map__loading absolute-full flex flex-center">
       <q-spinner-dots color="primary" size="100px" />
     </div>
     <div id="maplibre-map" :style="`height: ${height}; width: ${width};`" />
@@ -116,3 +114,10 @@ onMounted(() => {
   });
 });
 </script>
+
+<style scoped>
+.maplibre-map__loading {
+  z-index: 1;
+  background: rgba(255, 255, 255, 0.9);
+}
+</style>
