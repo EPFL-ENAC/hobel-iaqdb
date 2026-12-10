@@ -16,10 +16,8 @@ export const useMapStore = defineStore('map', () => {
   const showMap = ref(true);
 
   const buildingsLayer = new BuildingsLayerManager((id) => router.resolve(studyRoute(id)).href, openStudy);
-  const layerManagers = [
-    buildingsLayer,
-    new ClimateZonesLayerManager(),
-  ];
+  const climateZonesLayer = new ClimateZonesLayerManager();
+  const layerManagers = [buildingsLayer, climateZonesLayer];
 
   const layerSelections: LayerSelection[] = layerManagers.map((lm) => ({
     id: lm.getId(),
@@ -101,6 +99,14 @@ export const useMapStore = defineStore('map', () => {
   }
 
   /**
+   * Single out one climate zone on the map, or show them all again.
+   * @param zone the Köppen-Geiger code of the zone, as Cfb, or null
+   */
+  function highlightClimateZone(zone: string | null) {
+    if (map.value) climateZonesLayer.highlight(map.value, zone);
+  }
+
+  /**
    * Get the layer manager by its identifier.
    * @param id the layer identifier
    * @returns
@@ -117,6 +123,7 @@ export const useMapStore = defineStore('map', () => {
     applyLayerVisibility,
     initLayers,
     getLayerManager,
+    highlightClimateZone,
     findLayer,
     openStudy,
     shownBuildings,
