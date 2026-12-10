@@ -125,7 +125,7 @@ declare global {
   export type { LayerSelection } from './stores/map'
   import('./stores/map')
   // @ts-ignore
-  export type { Settings } from './stores/settings'
+  export type { ClimateScheme, Settings } from './stores/settings'
   import('./stores/settings')
 }
 

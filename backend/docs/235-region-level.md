@@ -2,7 +2,7 @@
 status: implemented
 issue: 235
 last_updated: 2026-12-10
-summary: A building has a region, the first administrative level of its country (state, province, canton). Publishing a study finds it from the building coordinates in an offline boundary file, Natural Earth admin-1. The "Where" filters get a Regions group, and the country drill goes country, region, city, study. `make fill-regions` fills the region of the buildings published before.
+summary: A building has a region, the first administrative level of its country (state, province, canton). Publishing a study finds it from the building coordinates in an offline boundary file, Natural Earth admin-1. The "Where" filters get a Regions group, and the country drill goes country, region, city, study. `make fill-locations` fills the region of the buildings published before.
 ---
 
 # Region level between country and city
@@ -36,7 +36,7 @@ When a study is published, `StudyService.save` sets the region of each building 
 For the buildings published before the migration, run this command once after the deploy:
 
 ```sh
-make fill-regions
+make fill-locations
 ```
 
 It fills the buildings without a region and raises the catalog version, so that Explore drops its cached answers. Then it prints the number of buildings left without a region per country. If `S3_PATH_PREFIX` is production, add `ALLOW_PROD=1`.

@@ -2,7 +2,12 @@
   <!-- over the map: the climate zones layer, and its legend while it shows -->
   <q-card flat bordered class="climate-zones-control">
     <div class="climate-zones-control__header row items-center no-wrap">
-      <q-checkbox dense v-model="visible" :label="t('layer.show_climate-zones')" @update:model-value="onToggle" />
+      <q-checkbox
+        dense
+        v-model="visible"
+        :label="t('layer.show_climate-zones')"
+        @update:model-value="applyVisibility"
+      />
       <q-space />
       <q-btn
         flat
@@ -14,8 +19,11 @@
         @click="helpStore.toggleHelp('climate-zones')"
       />
     </div>
-    <!-- the zones by main Köppen group: a swatch, the code, the name. A row's tooltip says what the zone is, and the
-         map shows that zone alone while the pointer is on its row -->
+    <div v-if="visible" class="climate-zones-control__scheme">
+      <ClimateSchemeToggle />
+    </div>
+    <!-- the zones by main Köppen group or ASHRAE thermal number: a swatch, the code, the name. A row's
+         tooltip says what the zone is, and the map shows that zone alone while the pointer is on its row -->
     <div v-if="visible" class="climate-zones-control__legend" @mouseleave="hover(null)">
       <section v-for="group in groups" :key="group.code" class="climate-zones-control__group">
         <div class="climate-zones-control__group-title">{{ group.code }} · {{ group.name }}</div>
@@ -39,17 +47,23 @@
 </template>
 
 <script setup lang="ts">
-import { KOPPEN_CLIMATES, KOPPEN_GROUPS, lookupGlossary } from '@/utils/glossary';
+import ClimateSchemeToggle from '@/components/ClimateSchemeToggle.vue';
+import { ASHRAE_GROUPS, ASHRAE_ZONES, KOPPEN_CLIMATES, KOPPEN_GROUPS, lookupGlossary } from '@/utils/glossary';
 import { CLIMATE_ZONE_COLORS } from '@/layers/climate_zones';
+import { ASHRAE_ZONE_COLORS } from '@/layers/ashrae_zones';
 
 const { t } = useI18n();
 const mapStore = useMapStore();
 const helpStore = useHelpStore();
+const settingsStore = useSettingsStore();
 
-const visible = ref(mapStore.findLayer('climate-zones')?.visible ?? false);
+/** the layer of each scheme: one shows at a time */
+const LAYERS = { koppen: 'climate-zones', ashrae: 'ashrae-zones' } as const;
 
-/** The legend: the zones under their main group (the first letter of the code), in the order of the colors. */
-const groups = KOPPEN_GROUPS.map((group) => ({
+const visible = ref(Object.values(LAYERS).some((id) => mapStore.findLayer(id)?.visible));
+
+/** The Köppen legend: the zones under their main group (the first letter of the code), in the order of the colors. */
+const koppenGroups = KOPPEN_GROUPS.map((group) => ({
   code: group.code,
   name: group.name,
   zones: CLIMATE_ZONE_COLORS.filter((zone) => zone.code.startsWith(group.code)).map((zone) => {
@@ -62,6 +76,18 @@ const groups = KOPPEN_GROUPS.map((group) => ({
     };
   }),
 })).filter((group) => group.zones.length);
+
+/** The ASHRAE legend: the zones under their thermal number, 0 to 8. */
+const ashraeGroups = ASHRAE_GROUPS.map((group) => ({
+  code: group.code,
+  name: group.name,
+  zones: ASHRAE_ZONE_COLORS.filter((zone) => zone.code.startsWith(group.code)).map((zone) => {
+    const climate = ASHRAE_ZONES.find((c) => c.code === zone.code);
+    return { code: zone.code, color: zone.color, name: climate?.name ?? '', detail: climate?.detail };
+  }),
+}));
+
+const groups = computed(() => (settingsStore.climateScheme === 'ashrae' ? ashraeGroups : koppenGroups));
 
 /** The zone singled out on the map, while the pointer is on its row. */
 const hovered = ref<string | null>(null);
@@ -79,12 +105,24 @@ onBeforeUnmount(() => {
   mapStore.highlightClimateZone(null);
 });
 
-function onToggle() {
-  const layer = mapStore.findLayer('climate-zones');
-  if (!layer) return;
-  layer.visible = visible.value;
-  mapStore.applyLayerVisibility('climate-zones');
+/** Show the layer of the scheme when the box is ticked, and never the other one. */
+function applyVisibility() {
+  for (const [scheme, id] of Object.entries(LAYERS)) {
+    const layer = mapStore.findLayer(id);
+    if (!layer) continue;
+    layer.visible = visible.value && scheme === settingsStore.climateScheme;
+    mapStore.applyLayerVisibility(id);
+  }
 }
+
+// another scheme: its layer instead, nothing singled out
+watch(
+  () => settingsStore.climateScheme,
+  () => {
+    hover(null);
+    applyVisibility();
+  },
+);
 </script>
 
 <style scoped lang="scss">
@@ -101,6 +139,10 @@ function onToggle() {
 // room around the checkbox and the help button, as around the rows below
 .climate-zones-control__header {
   padding: 8px 8px 8px 12px;
+}
+
+.climate-zones-control__scheme {
+  padding: 0 8px 8px 12px;
 }
 
 .climate-zones-control__legend {

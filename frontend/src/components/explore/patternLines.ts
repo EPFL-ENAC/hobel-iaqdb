@@ -6,11 +6,13 @@ import type { ExploreBucket, ExploreResult, ExploreStats } from '@/models';
 
 /** a year by month, a month by day, all years by calendar month, or by season */
 export type PatternBy = 'month' | 'day' | 'month_of_year' | 'season';
-export type PatternSplit = 'climate_group' | 'hemisphere' | 'none';
+/** the climate groups split by those of the reader's scheme: Köppen-Geiger or ASHRAE 169 (#235) */
+export type PatternSplit = 'climate_group' | 'ashrae_group' | 'hemisphere' | 'none';
 
 /** the groups of each split, in legend order: a group's colour follows its place */
 export const SPLIT_KEYS: Record<Exclude<PatternSplit, 'none'>, string[]> = {
   climate_group: ['A', 'B', 'C', 'D', 'E'],
+  ashrae_group: ['0', '1', '2', '3', '4', '5', '6', '7', '8'],
   hemisphere: ['north', 'south'],
 };
 
@@ -131,7 +133,7 @@ export function mixedLines(
   const seen = new Map<string | null, { hemispheres: Set<string>; climates: Set<string> }>();
   for (const bucket of mix?.buckets || []) {
     const [climate, hemisphere] = bucket.key;
-    const key = split === 'none' ? null : ((split === 'climate_group' ? climate : hemisphere) ?? null);
+    const key = split === 'none' ? null : ((split === 'hemisphere' ? hemisphere : climate) ?? null);
     const groups = seen.get(key) ?? { hemispheres: new Set(), climates: new Set() };
     seen.set(key, groups);
     if (hemisphere) groups.hemispheres.add(hemisphere);
