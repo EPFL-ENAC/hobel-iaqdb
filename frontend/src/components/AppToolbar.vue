@@ -16,9 +16,9 @@
     </q-toolbar>
   -->
   <q-toolbar>
-    <a href="https://epfl.ch" target="_blank" class="q-mt-sm">
-      <img src="/EPFL_logo.png" :style="`height: ${$q.screen.lt.md ? '15px' : '25px'}`" />
-    </a>
+    <router-link to="/" class="q-mt-sm" :aria-label="t('home')">
+      <img src="/EPFL_logo.png" alt="EPFL" :style="`height: ${$q.screen.lt.md ? '15px' : '25px'}`" />
+    </router-link>
     <span class="q-ml-md text-bold q-mt-xs" :style="`font-size: ${$q.screen.lt.md ? '1.3em' : '1.5em'}`">{{ t('app_title') }}</span>
     <q-tabs
       v-if="!$q.screen.lt.sm"
@@ -35,33 +35,22 @@
     <q-space />
     <span v-if="!$q.screen.lt.md">
       <q-btn
+        v-for="action in actions"
+        :key="action.label"
         flat
-        round
-        icon="help_outline"
-        :title="t('glossary.title')"
-        @click="helpStore.toggleGlossary()"
-      ></q-btn>
-      <q-btn
-        flat
-        round
-        icon="menu_book"
-        :title="t('resources')"
-        @click="showResources = true"
-      ></q-btn>
-      <q-btn
-        flat
-        round
-        icon="format_quote"
-        :title="t('how_to_cite')"
-        @click="showCite = true"
-      ></q-btn>
-      <q-btn
-        flat
-        round
-        icon="settings"
-        :to="'/admin'"
-        class="on-left"
-      ></q-btn>
+        no-caps
+        dense
+        padding="xs sm"
+        class="toolbar-action"
+        :round="!showActionLabels"
+        :icon="action.icon"
+        :label="showActionLabels ? action.label : undefined"
+        :aria-label="action.label"
+        :to="action.to"
+        @click="action.onClick?.()"
+      >
+        <q-tooltip v-if="!showActionLabels">{{ action.label }}</q-tooltip>
+      </q-btn>
     </span>
     <q-btn v-if="$q.screen.lt.md" flat round icon="more_vert">
       <q-popup-proxy>
@@ -115,8 +104,9 @@
         </q-list>
       </q-popup-proxy>
     </q-btn>
-    <a href="https://www.epfl.ch/labs/hobel/" target="_blank" class="q-mt-xs">
-      <span class="text-logo q-mb-xs" :style="`font-size: ${$q.screen.lt.md ? '1.3em' : '2.3em'}`">HOBEL</span>
+    <q-separator vertical inset class="q-mx-sm" />
+    <a href="https://www.epfl.ch/labs/hobel/" target="_blank" class="flex items-center q-px-xs">
+      <span class="text-logo" :style="`font-size: ${$q.screen.lt.md ? '1.2em' : '1.4em'}`">HOBEL</span>
     </a>
     <q-btn
       v-if="$q.screen.lt.md && route.path === '/data-hub'"
@@ -174,7 +164,24 @@ onMounted(() => {
   }
 });
 
+// Labels next to the icons when there is room, a tooltip on the icon alone when there is not.
+const showActionLabels = computed(() => $q.screen.gt.md);
+
+const actions = computed(() => [
+  { label: t('glossary.title'), icon: 'menu_book', onClick: () => helpStore.toggleGlossary() },
+  { label: t('resources'), icon: 'link', onClick: () => (showResources.value = true) },
+  { label: t('cite'), icon: 'format_quote', onClick: () => (showCite.value = true) },
+  { label: t('admin_short'), icon: 'admin_panel_settings', to: '/admin' },
+]);
+
 function toggleRightDrawer() {
   emit('toggle-right');
 }
 </script>
+
+<style scoped>
+/* Quasar puts 12px between a button's icon and its label: halve it to keep the header compact. */
+.toolbar-action :deep(.q-icon.on-left) {
+  margin-right: 6px;
+}
+</style>
