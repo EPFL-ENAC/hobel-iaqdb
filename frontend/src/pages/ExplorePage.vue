@@ -8,14 +8,14 @@
           v-if="exploreStore.schema"
           :aspect="t('explore_figures.by_country.aspect')"
           :title="t('explore_figures.by_country.title')"
-          :path="['country', 'city', 'study']"
+          :path="['country', 'region', 'city', 'study']"
         />
-        <CoverageFigure v-if="exploreStore.schema" :path="['country', 'city', 'study']" />
+        <CoverageFigure v-if="exploreStore.schema" :path="['country', 'region', 'city', 'study']" />
         <MetadataFigure
           v-if="exploreStore.schema"
           :aspect="t('explore_figures.by_building_type.aspect')"
           :title="t('explore_figures.by_building_type.title')"
-          :path="['building_type', 'country', 'city', 'study']"
+          :path="['building_type', 'country', 'region', 'city', 'study']"
         />
         <PeriodFigure
           :eyebrow="t('explore_figures.measurement_period.eyebrow')"
@@ -28,7 +28,7 @@
           :aspect="t('explore_figures.by_climate_zone.aspect')"
           :title="t('explore_figures.by_climate_zone.title')"
           :key="`climate-${scheme}`"
-          :path="inActive(['climate_group', 'climate_zone', 'country', 'city', 'study'])"
+          :path="inActive(['climate_group', 'climate_zone', 'country', 'region', 'city', 'study'])"
           layout="stacked"
           :limit="4"
         />
@@ -54,7 +54,7 @@
           :title="t('explore_figures.by_space_type.title')"
           :definition="t('explore_figures.by_space_type.definition')"
           entity="spaces"
-          :path="['space_type', 'country', 'city', 'study']"
+          :path="['space_type', 'country', 'region', 'city', 'study']"
           layout="stacked"
           :limit="6"
         />
