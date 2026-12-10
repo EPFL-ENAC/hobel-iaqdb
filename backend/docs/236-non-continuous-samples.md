@@ -1,7 +1,7 @@
 ---
 status: accepted
 issue: 236
-last_updated: 2026-12-03
+last_updated: 2026-12-10
 summary: A sample with a start and an end time (a passive sampler, a 24-h filter) gets an averaging period from its length. It shows in the charts of that period only. The hourly view drops the samples longer than one hour, and a new view `measurement_sample` keeps them.
 ---
 
@@ -78,6 +78,12 @@ The relationships chapter keeps `measurement_day` and `measurement_month` withou
 ## Rollout
 
 The migration rebuilds the four views and fills `measurement_sample`. On the local data of 2026-10-23, a refresh of the views took about 8 minutes. The Explore cache needs no step: a change of the code changes `CODE_VERSION`.
+
+The migration drops the views first and fills the new ones last. Until the refresh ends, Explore reads empty views, so the charts, the record counts and the Context menu are blank. The full data takes longer than the local data. If the refresh stops, the old views are already gone. To deploy:
+
+1. Run `alembic upgrade head` outside the hours of use, and before the new backend serves traffic.
+2. Make sure that the migration ends without an error. Then make sure that `measurement_day` and `measurement_sample` have rows.
+3. If the refresh stopped, run `CALL refresh_continuous_aggregate('<view>', NULL, NULL)` on the four views of `VIEWS` in the migration, in that order, and then on `measurement_sample`.
 
 ## Tests
 
