@@ -265,10 +265,18 @@ p:last-child {
     color: $grey-7;
     border-bottom: 1px solid $grey-10;
     transition: color 0.15s ease-in-out;
+    // a name on two lines ends on the same line as the others, just over the rule
+    vertical-align: bottom;
 
     &.sortable:hover,
     &.sorted {
       color: $grey-10;
+    }
+
+    // the arrow only on the sorted column: Quasar hides the others with opacity, so they still take a place, and
+    // a long name broke onto a second line for an arrow that does not show. The dark name says a column can sort.
+    &:not(.sorted) .q-table__sort-icon {
+      display: none;
     }
   }
 
@@ -289,10 +297,18 @@ p:last-child {
     border-bottom-color: transparent;
   }
 
+  /* the left padding lines the panel up with the text of the first column: the expand button cell, 56px, then the
+     16px padding of a cell */
   tbody td.data-table__drawer {
-    padding: 0 16px 16px 56px;
+    padding: 0 16px 24px 72px;
     background: $grey-2;
     border-bottom: 1px solid $grey-4;
+
+    /* a thin rule between the row and its details: the details read as a part of their own, under the row */
+    > * {
+      padding-top: 16px;
+      border-top: 1px solid $grey-4;
+    }
 
     @media (max-width: $breakpoint-xs-max) {
       padding-left: 16px;
