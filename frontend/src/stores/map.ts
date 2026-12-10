@@ -39,6 +39,11 @@ export const useMapStore = defineStore('map', () => {
     void router.push(studyRoute(id));
   }
 
+  /** Send the buildings' request before the map is ready: call it when the page that holds the map opens. */
+  function prefetchBuildings() {
+    buildingsLayer.prefetch();
+  }
+
   /** The building features the map shows now, after the filters. */
   function shownBuildings() {
     return buildingsLayer.shownFeatures();
@@ -119,6 +124,7 @@ export const useMapStore = defineStore('map', () => {
     getLayerManager,
     findLayer,
     openStudy,
+    prefetchBuildings,
     shownBuildings,
   };
 });

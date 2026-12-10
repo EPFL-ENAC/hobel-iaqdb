@@ -12,8 +12,8 @@ from api.models.geo import (
 )
 from api.services.building import BuildingService
 from api.services.geo import GeoService
-from api.services.study import StudyService
-from fastapi import APIRouter, Body, Depends, Query
+from api.utils.http import gzip_json
+from fastapi import APIRouter, Body, Depends, Query, Request, Response
 from fastapi.concurrency import run_in_threadpool
 from timezonefinder import TimezoneFinder
 
@@ -21,52 +21,47 @@ router = APIRouter()
 tf = TimezoneFinder()
 
 
-@router.get("/buildings")
+@router.get("/buildings", response_model=BuildingFeatures)
 async def getBuildings(
+    request: Request,
     session: AsyncSession = Depends(get_session),
-) -> BuildingFeatures:
-    studyResults = await StudyService(session).find({}, [], [])
-    buildingsResult = await BuildingService(session).find({}, [], [])
-
-    studies = {study.id: study for study in studyResults.data}
-
-    features = []
-    for building in buildingsResult.data:
-        mechanical_ventilation_types = "|".join(
-            set(
-                [
-                    space.mechanical_ventilation_type
-                    for space in building.spaces
-                    if space.mechanical_ventilation_type is not None
-                ]
-            )
+) -> Response:
+    """All the buildings that have coordinates, as GeoJSON points. The body is about
+    0.6 MB for 1000 buildings and gzip makes it 15 times smaller: the map shows its
+    markers only once it has the body"""
+    features = [
+        BuildingFeature(
+            geometry=Geometry(coordinates=[building.long, building.lat], type="Point"),
+            properties=BuildingProperties(
+                id=str(building.id),
+                identifier=str(building.identifier),
+                country=building.country,
+                city=building.city,
+                climate_zone=building.climate_zone,
+                altitude=building.altitude,
+                age_group=building.age_group,
+                socioeconomic_status=building.socioeconomic_status,
+                building_type=building.type,
+                construction_year=building.construction_year,
+                outdoor_env=building.outdoor_env,
+                mechanical_ventilation=building.mechanical_ventilation,
+                mechanical_ventilation_types=ventilation_types or "",
+                spaces_count=spaces_count,
+                study_id=study_identifier,
+                study_name=study_name,
+            ),
+            type="Feature",
         )
-        if building.long is None or building.lat is None:
-            continue
-        geometry = Geometry(coordinates=[building.long, building.lat], type="Point")
-        properties = BuildingProperties(
-            id=str(building.id),
-            identifier=str(building.identifier),
-            country=building.country,
-            city=building.city,
-            climate_zone=building.climate_zone,
-            altitude=building.altitude,
-            age_group=building.age_group,
-            socioeconomic_status=building.socioeconomic_status,
-            building_type=building.type,
-            construction_year=building.construction_year,
-            outdoor_env=building.outdoor_env,
-            mechanical_ventilation=building.mechanical_ventilation,
-            mechanical_ventilation_types=mechanical_ventilation_types,
-            spaces_count=len(building.spaces),
-            study_id=studies[building.study_id].identifier,
-            study_name=studies[building.study_id].name,
-        )
-        feature = BuildingFeature(
-            geometry=geometry, properties=properties, type="Feature"
-        )
-        features.append(feature)
-    return BuildingFeatures(features=features, type="FeatureCollection")
+        for (
+            building,
+            study_identifier,
+            study_name,
+            spaces_count,
+            ventilation_types,
+        ) in await BuildingService(session).map_rows()
+    ]
+    body = BuildingFeatures(features=features, type="FeatureCollection")
+    return gzip_json(request, body.model_dump_json().encode())
 
 
 @router.get("/climate-zone")

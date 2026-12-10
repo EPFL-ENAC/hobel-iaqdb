@@ -113,6 +113,8 @@ import { useStudyItemsTable } from '@/composables/useStudyItemsTable';
 
 const catalogStore = useCatalogStore();
 const mapStore = useMapStore();
+// the buildings load with the base map, not after it
+mapStore.prefetchBuildings();
 const { t } = useI18n();
 
 const { tableRef, rows, loading, pagination, onRequest } = useStudyItemsTable<Building>('buildings');

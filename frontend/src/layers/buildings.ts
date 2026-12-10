@@ -40,6 +40,8 @@ export class BuildingsLayerManager extends LayerManager {
   buildingsData: FeatureCollection | null = null;
   filteredData: FeatureCollection | null = null;
   spiderfy: Spiderfy | null = null;
+  /** The buildings' request, sent before the map is ready (see prefetch). */
+  private pending: Promise<FeatureCollection> | null = null;
 
   /**
    * @param studyHref the address of a study's page, from the study identifier
@@ -60,15 +62,21 @@ export class BuildingsLayerManager extends LayerManager {
     return true;
   }
 
-  async append(map: Map): Promise<void> {
-    const response = await fetch(GEOJSON_URL);
-    const geoJson = (await response.json()) as FeatureCollection;
-    this.buildingsData = geoJson;
+  /**
+   * Send the buildings' request now, if none is on its way: the request and the base map then load at the same
+   * time. append takes the answer, and the next map sends a new request.
+   */
+  prefetch(): void {
+    this.pending ??= fetch(GEOJSON_URL).then((response) => response.json() as Promise<FeatureCollection>);
+  }
 
-    const { data: image } = await map.loadImage(
-      '/circle.png',
-    );
-    map.addImage('marker-icon', image,  { sdf: true });
+  async append(map: Map): Promise<void> {
+    this.prefetch();
+    const buildings = this.pending!;
+    this.pending = null;
+    const [geoJson, { data: image }] = await Promise.all([buildings, map.loadImage('/circle.png')]);
+    this.buildingsData = geoJson;
+    map.addImage('marker-icon', image, { sdf: true });
 
     map.addSource('buildings', {
       type: 'geojson',
