@@ -1075,6 +1075,8 @@ export default {
   error_not_found: 'Oops. Nothing here...',
   filters: 'Filters',
   fix_validation_errors: 'Please make sure mandatory fields have been provided with a valid value.',
+  feedback: 'Feedback',
+  feedback_info: 'Report a bug or suggest an improvement: create an issue on GitHub',
   home: 'Home',
   home_info: 'Project summary and highlights',
   how_to_cite: 'How to cite',
