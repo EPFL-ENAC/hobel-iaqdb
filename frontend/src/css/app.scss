@@ -300,6 +300,61 @@ p:last-child {
   }
 }
 
+/* The bottom of a table paged with TablePages: the rows shown on the left, the numbered pages of the
+   study list in the middle, the rows per page on the right. On a phone, the pages go on a line of their own. */
+.q-table__bottom:has(.table-pages) {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  column-gap: 16px;
+  padding-top: 8px;
+  padding-bottom: 8px;
+
+  .q-table__separator {
+    display: none;
+  }
+
+  .q-table__control:has(> .table-pages),
+  .table-pages {
+    display: contents;
+  }
+
+  .table-pages__range {
+    grid-row: 1;
+    grid-column: 1;
+  }
+
+  .table-pages__numbers {
+    grid-row: 1;
+    grid-column: 2;
+  }
+
+  .q-table__control:not(:has(> .table-pages)) {
+    grid-row: 1;
+    grid-column: 3;
+    justify-self: end;
+  }
+
+  @media (max-width: $breakpoint-xs-max) {
+    grid-template-columns: 1fr 1fr;
+    row-gap: 4px;
+
+    .table-pages__numbers {
+      grid-column: 1 / -1;
+      justify-self: center;
+    }
+
+    .table-pages__range,
+    .q-table__control:not(:has(> .table-pages)) {
+      grid-row: 2;
+    }
+
+    .q-table__control:not(:has(> .table-pages)) {
+      grid-column: 2;
+    }
+  }
+}
+
 .circle-letter {
   display: inline-flex;
   justify-content: center;
