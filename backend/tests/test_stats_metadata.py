@@ -58,6 +58,27 @@ async def test_count_by_dimension(client, session, clean_db, tmp_path):
     ]
 
 
+
+async def test_count_and_filter_by_region(client, session, clean_db, tmp_path):
+    # the country drills to its regions, a region to its cities
+    await loaded_fixture(session, clean_db, tmp_path)
+    response = await client.get(
+        "/stats/metadata", params={"entity": "buildings", "by": "region,country"}
+    )
+    assert response.json()["buckets"] == [
+        {"key": ["Berlin", "DE"], "n": 1},
+        {"key": ["Zürich", "CH"], "n": 1},
+    ]
+    response = await client.get(
+        "/stats/metadata",
+        params={
+            "entity": "buildings",
+            "by": "city",
+            "filter": json.dumps({"$building": {"region": ["Zürich"]}}),
+        },
+    )
+    assert response.json()["buckets"] == [{"key": ["Zurich"], "n": 1}]
+
 async def test_count_datasets_with_parameter_and_filter(
     client, session, clean_db, tmp_path
 ):

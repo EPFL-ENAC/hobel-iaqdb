@@ -38,6 +38,9 @@ export function useFilterSummary() {
         case 'countries':
           out.push(...draft.countries.map((key) => keyLabel('country', key)));
           break;
+        case 'regions':
+          out.push(...draft.regions.map(cityName));
+          break;
         case 'cities':
           out.push(...draft.cities.map(cityName));
           break;

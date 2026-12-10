@@ -33,8 +33,9 @@ function valuesOf(value: unknown): string[] {
  * The string-array criteria of `exploreFilter()`, by filter block: the key
  * they take there, then the field of the filters store they come from. Read
  * the other way round by `applyExploreParams()`, so the two cannot drift.
- * `country` is the only one `$building.city` also needs, to name a city the
- * way the store keeps it; the ranges have criteria of their own.
+ * `country` is the only one `$building.region` and `$building.city` also
+ * need, to name a region or a city the way the store keeps it; the ranges
+ * have criteria of their own.
  */
 const ARRAY_CRITERIA = {
   $building: {
@@ -93,10 +94,12 @@ function buildingCriteria(filters: FilterFields) {
   )
     ? [{ altitude: { $gte: filters.altitudes.min } }, { altitude: { $lte: filters.altitudes.max } }]
     : [];
+  const regions = (filters.regions || []).map(cityName);
   const cities = (filters.cities || []).map(cityName);
   return {
     $and: constructionYears.length || altitudes.length ? [...constructionYears, ...altitudes] : undefined,
     ...pickCriteria('$building', filters),
+    region: nonEmpty(regions),
     city: nonEmpty(cities),
     mechanical_ventilation: filters.mechanical_ventilation || undefined,
   };
@@ -160,11 +163,12 @@ export function applyExploreParams(params: Pick<ExploreParams, 'filter' | 'param
     const ventilation = valuesOf(building['mechanical_ventilation'])[0];
     if (ventilation) filters.mechanical_ventilation = ventilation;
 
-    // the store keeps "City, CC": a city criterion is the bare name, the country its cc
+    // the store keeps "Name, CC": a region or city criterion is the bare name, the country its cc
     const country = valuesOf(building['country'])[0];
-    const cities = valuesOf(building['city']).map((city) =>
-      city.includes(', ') || !country ? city : `${city}, ${country}`,
-    );
+    const withCountry = (name: string) => (name.includes(', ') || !country ? name : `${name}, ${country}`);
+    const regions = valuesOf(building['region']).map(withCountry);
+    if (regions.length) filters.regions = [...new Set(regions)];
+    const cities = valuesOf(building['city']).map(withCountry);
     if (cities.length) filters.cities = [...new Set(cities)];
   }
 

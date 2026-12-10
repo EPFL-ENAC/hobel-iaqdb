@@ -138,6 +138,9 @@ class Certification(CertificationBase, table=True):
 class BuildingBase(SQLModel):
     identifier: str
     country: Optional[str] = Field(default=None)
+    # first administrative level (state, province, canton), found from the
+    # coordinates: GeoService.readRegion
+    region: Optional[str] = Field(default=None)
     city: Optional[str] = Field(default=None)
     postcode: Optional[str] = Field(default=None)
     timezone: Optional[str] = Field(default=None)

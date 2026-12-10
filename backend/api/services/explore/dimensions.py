@@ -215,8 +215,10 @@ DIMENSIONS: dict[str, DimensionSpec] = {
         # the data hub map shows the buildings a filter keeps, by their id
         _category("building", "Building", "building", "id", "$building.id", None),
         _category(
-            "country", "Country", "building", "country", "$building.country", "city"
+            "country", "Country", "building", "country", "$building.country", "region"
         ),
+        # first administrative level, from the coordinates (docs/235-region-level.md)
+        _category("region", "Region", "building", "region", "$building.region", "city"),
         _category("city", "City", "building", "city", "$building.city", "study"),
         DimensionSpec(
             "climate_group",
