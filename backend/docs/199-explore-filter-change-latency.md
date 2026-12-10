@@ -220,6 +220,8 @@ Expected result, an estimate: 50 to 300 ms for the 10 pairs of the Spearman matr
 
 Not started on 2026-12-03. It waits for open decision 3.
 
+On 2026-12-10, plan `266-correlation-matrix-pair-cells.md` took the matrix part of this phase. It stores `explore_pair_month` for Pearson and exact Spearman cells by scope, in place of the rank bins. The pair chart and the partners are still open.
+
 ### Phase 6, connections and guards
 
 - HTTP/2 at the ingress of the cluster. The browser then sends all requests on one connection. In development, the frontend calls uvicorn directly, and uvicorn has no HTTP/2. So the local benchmark stays on HTTP/1.1.

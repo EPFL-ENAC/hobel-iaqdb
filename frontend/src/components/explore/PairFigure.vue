@@ -149,7 +149,7 @@ const DEFAULT_Y = 'pm2_5';
 const root = ref<HTMLElement | null>(null);
 const x = ref<string | null>(null);
 const y = ref<string | null>(null);
-const method = ref<Method>('spearman');
+const method = ref<Method>('pearson');
 const { split, splitOptions } = useSplitChoice();
 /** variables measured together with x, enough for a correlation */
 const partners = ref<Set<string>>(new Set());

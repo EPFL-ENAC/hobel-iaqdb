@@ -12,6 +12,8 @@ docs/199-explore-filter-change-latency.md). The small views without an index
 on the id columns take the subquery: there a list of a few hundred ids adds
 40 to 70 ms of planning and no speed."""
 
+import json
+
 from api.models.catalog import Building, Dataset, Instrument, Space, Study
 from api.models.measurement import DatasetParameter
 from api.services.explore.dimensions import (
@@ -93,6 +95,21 @@ def parse_filter(raw: str | None) -> dict:
     if not isinstance(parsed, dict):
         raise HTTPException(status_code=422, detail="filter must be a JSON object")
     return parsed
+
+
+def canonical_filter(raw: str | None) -> str | None:
+    """The filter in one form: keys in another order or an equivalent filter
+    give the same text. An empty entity block filters nothing: the page
+    sends `"$space": {}`, a script can leave it out, and both give the same
+    text. None for no filter."""
+    filter = {
+        name: value
+        for name, value in parse_filter(raw).items()
+        if not (name.startswith("$") and value == {})
+    }
+    if not filter:
+        return None
+    return json.dumps(filter, sort_keys=True, separators=(",", ":"))
 
 
 def criteria_of(filter: dict) -> dict[str, dict]:
@@ -207,29 +224,29 @@ def apply_fact_filter(fact, statement, filter: dict, literal: bool = True):
     """Measurements: `column IN (ids matching the block)` on the fact table,
     as a literal list when `resolve_fact_filter` read the ids and `literal`
     is true (the table has an index on the column), else as a subquery."""
+    return apply_id_filter(fact, statement, filter, [fact.c.parameter], literal)
+
+
+def apply_id_filter(table, statement, filter: dict, parameters: list, literal: bool):
+    """`apply_fact_filter` on any table with the `<entity>_id` columns the
+    filter names. A field read on `dataset_parameter` keeps the rows whose
+    (dataset, parameter) matches, for each of the parameter columns: a pair
+    table keeps a pair only when both of its parameters match."""
     ids = getattr(filter, "ids", {})
-    columns = {
-        "study": fact.c.study_id,
-        "building": fact.c.building_id,
-        "space": fact.c.space_id,
-        "dataset": fact.c.dataset_id,
-        "instrument": fact.c.instrument_id,
-    }
     for entity, criteria in criteria_of(filter).items():
+        column = table.c[f"{entity}_id"]
         own, clauses = split_parameter_fields(entity, criteria)
         for clause in clauses:
             pairs = select(DatasetParameter.dataset_id, DatasetParameter.parameter)
-            statement = statement.where(
-                tuple_(fact.c.dataset_id, fact.c.parameter).in_(
-                    pairs.where(clause(DatasetParameter))
+            pairs = pairs.where(clause(DatasetParameter))
+            for parameter in parameters:
+                statement = statement.where(
+                    tuple_(table.c.dataset_id, parameter).in_(pairs)
                 )
-            )
         if literal and entity in ids:
             # literal: the plan of a prepared statement does not see bound ids
             match = bindparam(f"{entity}_ids", ids[entity], expanding=True, unique=True)
-            statement = statement.where(
-                columns[entity].in_(match.render_literal_execute())
-            )
+            statement = statement.where(column.in_(match.render_literal_execute()))
         elif own:
-            statement = statement.where(columns[entity].in_(id_subquery(entity, own)))
+            statement = statement.where(column.in_(id_subquery(entity, own)))
     return statement

@@ -7,6 +7,7 @@ from collections import defaultdict
 from itertools import combinations
 
 from api.models.catalog import Building, Space, Study
+from api.models.measurement import explore_pair_month
 from api.models.explore import (
     Bucket,
     ExploreQuery,
@@ -27,9 +28,20 @@ from api.services.explore.envelope import (
 from api.services.explore.facts import Fact, check_raw_cap, whole_months
 from api.services.explore.filters import parse_filter, resolve_fact_filter
 from api.services.explore.load import heavy, sort_memory
+from api.services.explore.matrix_cells import (
+    EMPTY_CELL,
+    Cell,
+    CellStore,
+    Pair,
+    cell_code,
+    scope_of,
+    single_study,
+    unfiltered_scope,
+)
+from api.services.explore.pair_moments import answers_pearson, pearson_cells
 from api.services.explore.schema import METRICS
 from fastapi import HTTPException
-from sqlalchemy import and_, case, func, literal, tuple_, union_all
+from sqlalchemy import and_, bindparam, case, func, literal, tuple_, union_all
 from sqlmodel import col, select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
@@ -230,10 +242,12 @@ class RelationshipService:
             scanned = [] if agg in ("partners", "partnered") else slugs
             await check_raw_cap(self.session, filter, scanned)
         filter = await resolve_fact_filter(self.session, filter)
-        # the metric routes read one row per space and day: light
-        async with heavy(self.session, query.x not in METRICS):
+        # the metric routes read one row per space and day: light. The
+        # matrix takes a slot only for the cells it computes
+        gated = query.x not in METRICS and agg != "matrix"
+        async with heavy(self.session, gated):
             buckets, grain_label = await self._dispatch(
-                agg, grain, query, filter, slugs, specs
+                agg, grain, query, filter, slugs, specs, version
             )
         meta = Meta(
             source="relationships",
@@ -249,10 +263,10 @@ class RelationshipService:
         )
         return await finish(self.session, query, filter, meta, buckets, specs)
 
-    async def _dispatch(self, agg, grain, query, filter, slugs, specs):
+    async def _dispatch(self, agg, grain, query, filter, slugs, specs, version):
         """The buckets of the route and the grain its meta reports."""
         if agg == "matrix":
-            return await self._matrix(grain, query, filter, slugs), grain
+            return await self._matrix(grain, query, filter, slugs, version), grain
         if agg == "partners" and query.x in METRICS:
             return await self._metric_partners(grain, query, filter), "space"
         if agg == "partners":
@@ -396,43 +410,103 @@ class RelationshipService:
             fact.c.dataset_id, fact.c.space_id, fact.c.building_id, fact.c.study_id
         ).subquery()
 
-    async def _matrix(self, grain, query, filter, slugs) -> list[Bucket]:
-        """One scan: pivot the filtered rows to one column per parameter
-        per (dataset, space, time), then correlate every pair."""
+    async def _matrix(self, grain, query, filter, slugs, version) -> list[Bucket]:
+        """One cell per pair of parameters (docs/266-correlation-matrix-pair
+        -cells.md). Pearson over hourly means and whole months adds the
+        stored sums. Otherwise the cells come from `explore_matrix_cell`, and
+        the pairs it does not hold yet are computed and stored: a matrix with
+        one more parameter computes its new pairs only."""
         if query.by:
             raise HTTPException(status_code=422, detail="matrix takes no `by`")
+        # the parameters are sorted: each pair is (a, b) with a < b
+        pairs = list(combinations(slugs, 2))
+        if query.method == "pearson" and answers_pearson(grain, query, filter):
+            cells = await pearson_cells(self.session, pairs, query, filter)
+        else:
+            cells = await self._stored_cells(grain, query, filter, pairs, version)
+        return await self._buckets(pairs, cells)
+
+    async def _stored_cells(self, grain, query, filter, pairs, version):
+        """The cells of the scope of the query, the missing ones computed and
+        stored. A Spearman matrix of one study reads the study entries of
+        the unfiltered cells, which the fill job computes (warmup.py)."""
+        store, code, method = CellStore(self.session), cell_code(), query.method
+        cells: dict[Pair, Cell] = {}
+        study = single_study(grain, query, filter)
+        if study is not None and method == "spearman":
+            scope, _ = unfiltered_scope()
+            stored = await store.read(scope, method, pairs, version, code)
+            cells = {pair: cell.of_study(study) for pair, cell in stored.items()}
+        scope, params = scope_of(query, grain)
+        rest = [pair for pair in pairs if pair not in cells]
+        cells.update(await store.read(scope, method, rest, version, code))
+        missing = [pair for pair in pairs if pair not in cells]
+        # a pair with no sums is measured together nowhere: empty, no scan
+        measured = await self._measured(missing)
+        for pair in missing:
+            if pair not in measured:
+                cells[pair] = EMPTY_CELL()
+        missing = [pair for pair in missing if pair in measured]
+        if missing:
+            async with heavy(self.session):
+                computed = await self.compute_cells(grain, query, filter, missing)
+            await store.write(scope, params, method, computed, version, code)
+            await self.session.commit()
+            cells.update(computed)
+        return cells
+
+    async def compute_cells(
+        self, grain, query, filter, pairs: list[Pair]
+    ) -> dict[Pair, Cell]:
+        """The cells of `pairs` from the measurements: pivot the filtered
+        rows to one column per parameter per (dataset, building, space,
+        time), then correlate each pair. The scan reads the datasets that
+        measure one of the pairs (`explore_pair_month`) and the parameters
+        of the pairs only."""
+        slugs = sorted({slug for pair in pairs for slug in pair})
+        datasets = sorted(set().union(*(await self._measured(pairs)).values()))
+        if not datasets:
+            return {pair: EMPTY_CELL() for pair in pairs}
+        index = {slug: i for i, slug in enumerate(slugs)}
         fact = Fact(grain)
         columns = [
             func.max(fact.value).filter(fact.c.parameter == slug).label(f"p{i}")
             for i, slug in enumerate(slugs)
         ]
-        # a dataset is in one study: grouping by it splits no row
-        pivot = select(
-            fact.c.dataset_id, fact.c.space_id, fact.c.study_id, fact.time, *columns
+        # a dataset is in one study: grouping by it splits no row. A row
+        # with no space is one of its building: two buildings do not pair
+        keys = (
+            fact.c.dataset_id,
+            fact.c.building_id,
+            fact.c.space_id,
+            fact.c.study_id,
+            fact.time,
         )
+        pivot = select(*keys, *columns)
         pivot = fact.where(pivot, query, filter, slugs)
-        pivot = pivot.group_by(
-            fact.c.dataset_id, fact.c.space_id, fact.c.study_id, fact.time
-        ).cte("pivot")
-        pairs = list(combinations(range(len(slugs)), 2))
+        match = bindparam("matrix_datasets", datasets, expanding=True, unique=True)
+        pivot = pivot.where(fact.c.dataset_id.in_(match.render_literal_execute()))
+        pivot = pivot.group_by(*keys).cte("pivot")
+        indexed = [(index[a], index[b]) for a, b in pairs]
         # per pair, (n, n_spaces, r) of the pool, (study_id, n, n_spaces, r)
         # of each study
         pooled: dict[tuple[int, int], tuple] = {}
         studies: dict[tuple[int, int], list[tuple]] = defaultdict(list)
 
-        def add(pair, pooled_row, study, *cell):
+        def add(pair, pooled_row, study, n, n_spaces, r):
+            cell = (int(n), int(n_spaces), number(r))
             if pooled_row:
                 pooled[pair] = cell
-            else:
+            elif cell[0]:
                 studies[pair].append((study, *cell))
 
         if query.method == "spearman":
-            rows = await self._rows(self._ranked(pivot, pairs), "spearman")
+            rows = await self._rows(self._ranked(pivot, indexed), "spearman")
             for i, j, pooled_row, study, *cell in rows:
                 add((i, j), pooled_row, study, *cell)
         else:
             stats = []
-            for i, j in pairs:
+            for i, j in indexed:
                 a, b = pivot.c[f"p{i}"], pivot.c[f"p{j}"]
                 both = and_(a.isnot(None), b.isnot(None))
                 stats.append(func.count(a).filter(b.isnot(None)))
@@ -445,24 +519,51 @@ class RelationshipService:
                 .group_by(by_study([], study))
             )
             for row in (await self.session.exec(statement)).all():
-                for k, pair in enumerate(pairs):
+                for k, pair in enumerate(indexed):
                     add(pair, row[-1], row[-2], *row[3 * k : 3 * k + 3])
+        cells = {}
+        for pair, (i, j) in zip(pairs, indexed):
+            n, n_spaces, r = pooled.get((i, j), (0, 0, None))
+            cells[pair] = Cell(n, n_spaces, r, sorted(studies[(i, j)]))
+        return cells
+
+    async def _measured(self, pairs: list[Pair]) -> dict[Pair, set[int]]:
+        """The pairs with sums in `explore_pair_month`, each with the
+        datasets that measure it."""
+        measured: dict[Pair, set[int]] = defaultdict(set)
+        if not pairs:
+            return measured
+        t = explore_pair_month
+        statement = (
+            select(t.c.a, t.c.b, t.c.dataset_id)
+            .where(tuple_(t.c.a, t.c.b).in_(pairs))
+            .distinct()
+        )
+        for a, b, dataset in (await self.session.exec(statement)).all():
+            measured[(a, b)].add(dataset)
+        return measured
+
+    async def _buckets(self, pairs: list[Pair], cells: dict[Pair, Cell]):
+        """The buckets of the matrix, in the order of the pairs. A cell keeps
+        its r below the minimum sample size: the minimum applies here."""
         buckets = {}
-        for i, j in pairs:
-            n, n_spaces, r = pooled[(i, j)]
-            reached = enough(n, n_spaces)
-            buckets[(i, j)] = Bucket(
-                key=[slugs[i], slugs[j]],
-                n=int(n),
-                n_spaces=int(n_spaces),
+        studies = {}
+        for pair in pairs:
+            cell = cells[pair]
+            reached = enough(cell.n, cell.n_spaces)
+            buckets[pair] = Bucket(
+                key=list(pair),
+                n=cell.n,
+                n_spaces=cell.n_spaces,
                 enough=reached,
                 fit=Fit(
                     slope=None,
                     intercept=None,
                     r2=None,
-                    r=number(r) if reached else None,
+                    r=cell.r if reached else None,
                 ),
             )
+            studies[pair] = list(cell.studies)
         # a cell with no co-timed rows stays in a partial matrix (the grid
         # must be complete), but a matrix with no data at all is the empty
         # state of D3: no buckets, `available_parameters` filled
