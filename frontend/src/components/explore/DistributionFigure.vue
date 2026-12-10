@@ -165,6 +165,11 @@ function onContext(value: string | null): void {
 
 onMounted(() => void refresh());
 onFiltersApplied(() => void refresh());
+// another climate scheme: its contexts in the menu, and the chart on them
+watch(
+  () => useSettingsStore().climateScheme,
+  () => void refresh(),
+);
 
 /** another reference: other levels and shares when its averaging differs */
 function onReference(b: ExploreBenchmark): void {

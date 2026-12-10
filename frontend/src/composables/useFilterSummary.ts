@@ -47,6 +47,9 @@ export function useFilterSummary() {
         case 'climate_zones':
           out.push(...draft.climate_zones.map((key) => keyLabel('climate_zone', key)));
           break;
+        case 'ashrae_zones':
+          out.push(...draft.ashrae_zones.map((key) => `ASHRAE ${keyLabel('ashrae_zone', key)}`));
+          break;
         case 'building_types':
           out.push(...draft.building_types.map((key) => keyLabel('building_type', key)));
           break;

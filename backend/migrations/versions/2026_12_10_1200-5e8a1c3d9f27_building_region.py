@@ -3,7 +3,7 @@
 The first administrative level of a building (state, province, canton),
 found from its coordinates (docs/235-region-level.md). The column starts
 empty: a data upload fills it for the buildings it loads, and
-`make fill-regions` fills it for the buildings loaded before.
+`make fill-locations` fills it for the buildings loaded before.
 
 Revision ID: 5e8a1c3d9f27
 Revises: 84758ea77961

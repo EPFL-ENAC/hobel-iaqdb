@@ -56,6 +56,8 @@
  * where a click on a month shows its days. A long-term reference has no share
  * per month: it compares with one mean per space over the whole period.
  */
+import { inScheme } from '@/composables/useClimateDimensions';
+import { ASHRAE_GROUP_COLORS } from '@/layers/ashrae_zones';
 import ECharts from 'vue-echarts';
 import type { EChartsOption } from 'echarts';
 import { use } from 'echarts/core';
@@ -158,6 +160,7 @@ const { t, locale } = useI18n();
 const { formatValue, formatShare, describeReference, describeSample, describeHidden, withPollutants } =
   useChartFormat();
 const exploreStore = useExploreStore();
+const settingsStore = useSettingsStore();
 
 /** the spaces of each pollutant: one with fewer than the minimum has no point to show (#232) */
 const sampleRequest = useExploreRequest('measurements');
@@ -243,8 +246,10 @@ const yearOptions = computed(() => [
 const groupingOptions = computed(() =>
   (['month', 'season'] as const).map((value) => ({ value, label: t(`explore_figures.pattern.groupings.${value}`) })),
 );
+/** the climate split of the reader's scheme */
+const climateSplit = computed(() => inScheme('climate_group', settingsStore.climateScheme) as PatternSplit);
 const splitOptions = computed(() =>
-  (['none', 'climate_group', 'hemisphere'] as const).map((value) => ({
+  (['none', climateSplit.value, 'hemisphere'] as const).map((value) => ({
     value,
     label: t(`explore_figures.pattern.splits.${value}`),
   })),
@@ -294,6 +299,11 @@ function onSplit(value: PatternSplit): void {
 
 onMounted(() => void refresh());
 onFiltersApplied(() => void refresh());
+// another climate scheme: its groups, for the lines and for the mix said under the chart
+watch(climateSplit, (next) => {
+  if (split.value === 'climate_group' || split.value === 'ashrae_group') split.value = next;
+  void rebuild();
+});
 
 /** another reference: the same periods, against it */
 function onReference(b: ExploreBenchmark): void {
@@ -337,7 +347,7 @@ function levelOf(by: PatternBy, from: string | null, to: string | null): Level |
     stats: { ...base, by: groups, agg: 'stats', grain: 'day' },
     exceedance:
       b.grain === 'space' ? null : { ...base, by: groups, agg: 'exceedance', grain: b.grain, threshold: b.value },
-    mix: { ...base, by: ['climate_group', 'hemisphere'], agg: 'count', grain: 'day' },
+    mix: { ...base, by: [climateSplit.value, 'hemisphere'], agg: 'count', grain: 'day' },
     by,
     split: split.value,
     from,
@@ -390,7 +400,8 @@ function lookOf(split: PatternSplit, key: string | null): LineLook {
   if (key === null || order < 0)
     return { label: t(`explore_figures.pattern.unknown.${split}`), color: SERIES_UNKNOWN, order: keys.length };
   const label = split === 'hemisphere' ? t(`explore_figures.pattern.hemispheres.${key}`) : keyLabel(split, key);
-  return { label, color: SERIES_COLORS[order] ?? SERIES_UNKNOWN, order };
+  const colors = split === 'ashrae_group' ? ASHRAE_GROUP_COLORS : SERIES_COLORS;
+  return { label, color: colors[order] ?? SERIES_UNKNOWN, order };
 }
 
 function toView(level: Level, { stats, exceedance, mix }: Loaded): View {

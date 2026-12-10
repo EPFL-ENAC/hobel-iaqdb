@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from typing import Any, Callable
 
 from api.models.explore import Dimension
+from api.services.ashrae import ASHRAE_ZONES
 from api.services.explore.seasons import hemisphere_of, season_of, season_year_of
 from fastapi import HTTPException
 from sqlalchemy import and_, case, extract, func, or_
@@ -32,6 +33,22 @@ def climate_group_of(climate_zone: Any) -> Any:
     """The group of a zone, from the mapping; null for a zone outside it
     ("NA", at sea)."""
     return case(ZONE_GROUPS, value=climate_zone)
+
+
+# The ASHRAE 169 zones of each thermal number, 0 (extremely hot) to 8
+# (subarctic) (docs/235-ashrae-climate-zones.md).
+ASHRAE_GROUPS: dict[str, tuple[str, ...]] = {
+    number: tuple(zone for zone in ASHRAE_ZONES if zone[0] == number)
+    for number in "012345678"
+}
+ASHRAE_ZONE_GROUPS = {
+    zone: group for group, zones in ASHRAE_GROUPS.items() for zone in zones
+}
+
+
+def ashrae_group_of(ashrae_zone: Any) -> Any:
+    """The thermal number of an ASHRAE zone; null without a zone."""
+    return case(ASHRAE_ZONE_GROUPS, value=ashrae_zone)
 
 
 @dataclass(frozen=True)
@@ -236,6 +253,25 @@ DIMENSIONS: dict[str, DimensionSpec] = {
             "building",
             "climate_zone",
             "$building.climate_zone",
+            "country",
+        ),
+        # ASHRAE 169, from the coordinates (docs/235-ashrae-climate-zones.md)
+        DimensionSpec(
+            "ashrae_group",
+            "ASHRAE climate group",
+            "building",
+            # no column of the building: see filters.DERIVED_FIELDS
+            "$building.ashrae_group",
+            "ashrae_zone",
+            "category",
+            lambda f: ashrae_group_of(f.use("building").ashrae_zone),
+        ),
+        _category(
+            "ashrae_zone",
+            "ASHRAE climate zone",
+            "building",
+            "ashrae_zone",
+            "$building.ashrae_zone",
             "country",
         ),
         _category(

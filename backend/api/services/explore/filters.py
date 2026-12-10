@@ -15,6 +15,8 @@ on the id columns take the subquery: there a list of a few hundred ids adds
 from api.models.catalog import Building, Dataset, Instrument, Space, Study
 from api.models.measurement import DatasetParameter
 from api.services.explore.dimensions import (
+    ASHRAE_GROUPS,
+    ASHRAE_ZONE_GROUPS,
     KOPPEN_GROUPS,
     STUDY_DURATION,
     TIME_RESOLUTION,
@@ -42,31 +44,43 @@ MODELS = {
 }
 
 
-def climate_group_clause(model, groups: list[str | None]):
+def _group_clause(zone, groups: list[str | None], by_group: dict, by_zone: dict):
     """Buildings with a zone of one of the groups; None, with no zone of the
-    mapping (null or "NA"), as the climate_group dimension buckets them."""
+    mapping (null or "NA"), as the group dimensions bucket them."""
     unknown = [
         g
         for g in groups
-        if g is not None and (not isinstance(g, str) or g not in KOPPEN_GROUPS)
+        if g is not None and (not isinstance(g, str) or g not in by_group)
     ]
     if unknown:
         raise HTTPException(
             status_code=422,
             detail=f"unknown climate group {unknown}, expected one of"
-            f" {sorted(KOPPEN_GROUPS)}",
+            f" {sorted(by_group)}",
         )
-    zone = model.climate_zone
-    zones = [z for g in groups if g is not None for z in KOPPEN_GROUPS[g]]
+    zones = [z for g in groups if g is not None for z in by_group[g]]
     clauses = [zone.in_(zones)] if zones else []
     if None in groups:
-        clauses.append(or_(zone.is_(None), zone.not_in(list(ZONE_GROUPS))))
+        clauses.append(or_(zone.is_(None), zone.not_in(list(by_zone))))
     return or_(*clauses)
+
+
+def climate_group_clause(model, groups: list[str | None]):
+    """Buildings with a Köppen-Geiger zone of one of the groups."""
+    return _group_clause(model.climate_zone, groups, KOPPEN_GROUPS, ZONE_GROUPS)
+
+
+def ashrae_group_clause(model, groups: list[str | None]):
+    """Buildings with an ASHRAE 169 zone of one of the thermal numbers."""
+    return _group_clause(model.ashrae_zone, groups, ASHRAE_GROUPS, ASHRAE_ZONE_GROUPS)
 
 
 # filter fields that are no column of the model: a clause per list of values
 DERIVED_FIELDS = {
-    Building: {"climate_group": climate_group_clause},
+    Building: {
+        "climate_group": climate_group_clause,
+        "ashrae_group": ashrae_group_clause,
+    },
     Study: {
         "study_duration": lambda model, keys: STUDY_DURATION.clause(
             model.duration, keys

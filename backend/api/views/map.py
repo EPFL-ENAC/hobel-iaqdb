@@ -11,9 +11,9 @@ from api.models.geo import (
     TimeZone,
 )
 from api.services.building import BuildingService
-from api.services.geo import GeoService
+from api.services.geo import GeoService, ashrae_zones_geojson
 from api.services.study import StudyService
-from fastapi import APIRouter, Body, Depends, Query
+from fastapi import APIRouter, Body, Depends, Query, Response
 from fastapi.concurrency import run_in_threadpool
 from timezonefinder import TimezoneFinder
 
@@ -50,6 +50,7 @@ async def getBuildings(
             country=building.country,
             city=building.city,
             climate_zone=building.climate_zone,
+            ashrae_zone=building.ashrae_zone,
             altitude=building.altitude,
             age_group=building.age_group,
             socioeconomic_status=building.socioeconomic_status,
@@ -75,6 +76,21 @@ async def getClimateZone(
 ) -> ClimateZone:
     service = GeoService()
     return service.readClimateZone(lon, lat, precise)
+
+
+@router.get("/ashrae-zones", response_class=Response)
+async def getAshraeZones() -> Response:
+    """The ASHRAE 169 zones as GeoJSON polygons, one feature per zone with
+    the property `zone` (docs/235-ashrae-climate-zones.md). The file is sent
+    as it is stored, gzip-compressed; it changes only with a deploy."""
+    return Response(
+        content=ashrae_zones_geojson(),
+        media_type="application/geo+json",
+        headers={
+            "Content-Encoding": "gzip",
+            "Cache-Control": "public, max-age=86400",
+        },
+    )
 
 
 @router.get("/elevation")

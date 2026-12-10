@@ -27,7 +27,8 @@
           v-if="exploreStore.schema"
           :aspect="t('explore_figures.by_climate_zone.aspect')"
           :title="t('explore_figures.by_climate_zone.title')"
-          :path="['climate_group', 'climate_zone', 'country', 'city', 'study']"
+          :key="`climate-${scheme}`"
+          :path="inActive(['climate_group', 'climate_zone', 'country', 'city', 'study'])"
           layout="stacked"
           :limit="4"
         />
@@ -125,7 +126,8 @@
           v-if="exploreStore.schema"
           :aspect="t('explore_figures.groups.climate.aspect')"
           :title="t('explore_figures.groups.climate.title')"
-          :path="['climate_group', 'climate_zone']"
+          :key="`climate-groups-${scheme}`"
+          :path="inActive(['climate_group', 'climate_zone'])"
         />
         <GroupFigure
           v-if="exploreStore.schema"
@@ -165,9 +167,12 @@ import GroupFigure from '@/components/explore/GroupFigure.vue';
 import RelationshipFigure from '@/components/explore/RelationshipFigure.vue';
 import CorrelationFigure from '@/components/explore/CorrelationFigure.vue';
 import PairFigure from '@/components/explore/PairFigure.vue';
+import { useClimateDimensions } from '@/composables/useClimateDimensions';
 
 const { t } = useI18n();
 const exploreStore = useExploreStore();
+// the climate figures in the reader's scheme, built anew when it changes (#235)
+const { scheme, inActive } = useClimateDimensions();
 
 onMounted(() => {
   void exploreStore.loadSchema();
