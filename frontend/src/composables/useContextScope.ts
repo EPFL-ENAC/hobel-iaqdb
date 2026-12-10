@@ -11,6 +11,7 @@ import type { Ref } from 'vue';
 import { isUnknownKey, SPLIT_DIMENSIONS, STATS_CONTEXTS } from '@/components/plots/charts';
 import { exploreFilter, exploreRange } from '@/api/explore';
 import { useExploreRequest } from '@/composables/useExploreQuery';
+import { inScheme } from '@/composables/useClimateDimensions';
 import { DEFAULT_PARAMETER } from '@/stores/explore';
 
 /**
@@ -188,15 +189,22 @@ export function useContextChoice(
 ) {
   const { t } = useI18n();
   const exploreStore = useExploreStore();
+  const settingsStore = useSettingsStore();
   const context = ref<string | null>(optional ? null : initial);
-  const probes = STATS_CONTEXTS.filter((key) => !exclude.includes(key)).map(
-    (key) => [key, useExploreRequest('measurements')] as const,
+  // a probe per slot: a climate slot asks for the key of the reader's scheme (#235)
+  const slots = STATS_CONTEXTS.filter((key) => !exclude.includes(key)).map(
+    (slot) => [slot, useExploreRequest('measurements')] as const,
+  );
+  const probes = computed(() =>
+    slots.map(
+      ([slot, probe]) => [inScheme(slot, settingsStore.climateScheme), probe] as const,
+    ),
   );
 
   /** context keys with a known value; null until every probe answered */
   const available = computed(() => {
     const keys = new Set<string>();
-    for (const [key, probe] of probes) {
+    for (const [key, probe] of probes.value) {
       const buckets = probe.result.value?.buckets;
       if (!buckets) return null;
       if (buckets.some((b) => counts(b, requireKnown))) keys.add(key);
@@ -206,7 +214,7 @@ export function useContextChoice(
 
   const contextOptions = computed(() => {
     const withData = available.value;
-    const options = probes.flatMap(([key]) => {
+    const options = probes.value.flatMap(([key]) => {
       const dimension = exploreStore.dimension(key);
       if (!dimension || (withData && !withData.has(key))) return [];
       return [{ value: key, label: dimension.label }];
@@ -230,8 +238,11 @@ export function useContextChoice(
    */
   async function refresh(): Promise<void> {
     const slug = parameter.value;
+    // a climate context follows the scheme: Köppen groups become ASHRAE groups
+    if (context.value)
+      context.value = inScheme(context.value, settingsStore.climateScheme);
     await Promise.all(
-      probes.map(([key, probe]) =>
+      probes.value.map(([key, probe]) =>
         probe.load(
           slug && exploreStore.dimension(key)
             ? {

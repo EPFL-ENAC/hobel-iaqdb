@@ -65,6 +65,10 @@
               <span>{{ col.value }}</span>
               <GlossaryTip :term="props.row.climate_zone" />
             </span>
+            <span v-else-if="col.name === 'ashrae_zone' && props.row.ashrae_zone" class="row items-center no-wrap q-gutter-x-xs">
+              <span>{{ col.value }}</span>
+              <GlossaryTip :term="`ashrae_${props.row.ashrae_zone}`" />
+            </span>
             <span v-else-if="col.name === 'city'" :title="`${props.row.long}, ${props.row.lat}`">
               {{ [props.row.city, countryLabel(props.row.country)].filter(Boolean).join(', ') }}
             </span>
@@ -112,10 +116,11 @@ import {
   spaceTypeOptions,
   yesNoOptions,
 } from '@/utils/options';
-import { formatClimateZone } from '@/utils/glossary';
+import { formatAshraeZone, formatClimateZone } from '@/utils/glossary';
 import { useStudyItemsTable } from '@/composables/useStudyItemsTable';
 
 const catalogStore = useCatalogStore();
+const settingsStore = useSettingsStore();
 const mapStore = useMapStore();
 const { t } = useI18n();
 
@@ -137,14 +142,24 @@ const columms = computed(() => {
       sortable: true,
       field: 'city',
     },
-    {
-      name: 'climate_zone',
-      label: t('study.building.climate_zone'),
-      align: 'left' as const,
-      sortable: true,
-      field: 'climate_zone',
-      format: (v: string) => formatClimateZone(v),
-    },
+    // the zone of the reader's climate scheme (#235)
+    settingsStore.climateScheme === 'ashrae'
+      ? {
+          name: 'ashrae_zone',
+          label: t('study.building.ashrae_zone'),
+          align: 'left' as const,
+          sortable: true,
+          field: 'ashrae_zone',
+          format: (v: string) => formatAshraeZone(v),
+        }
+      : {
+          name: 'climate_zone',
+          label: t('study.building.climate_zone'),
+          align: 'left' as const,
+          sortable: true,
+          field: 'climate_zone',
+          format: (v: string) => formatClimateZone(v),
+        },
     {
       name: 'outdoor_env',
       label: t('study.building.outdoor_env'),

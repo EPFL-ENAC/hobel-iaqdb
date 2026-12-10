@@ -12,6 +12,8 @@ import { applyExploreParams } from '@/api/explore';
 import {
   ageGroupOptions,
   buildingTypeOptions,
+  ashraeGroupOptions,
+  ashraeOptions,
   climateGroupOptions,
   climateOptions,
   countryOptions,
@@ -178,7 +180,11 @@ export function isUnknownKey(key: string | null | undefined): boolean {
   return key === null || key === undefined || key.toLowerCase() === 'unknown';
 }
 
-/** The contexts a statistics chart can compare, in menu order. */
+/**
+ * The contexts a statistics chart can compare, in menu order. The climate
+ * ones are slots: they take the keys of the reader's climate scheme
+ * (`inScheme`, #235).
+ */
 export const STATS_CONTEXTS = [
   'country',
   'city',
@@ -201,6 +207,8 @@ const KEY_OPTIONS: Record<string, OptionItem[]> = {
   country: countryOptions,
   climate_group: climateGroupOptions,
   climate_zone: climateOptions,
+  ashrae_group: ashraeGroupOptions,
+  ashrae_zone: ashraeOptions,
   building_type: buildingTypeOptions,
   ventilation: yesNoOptions,
   ventilation_type: [
@@ -298,10 +306,12 @@ function listFilter(field: (filters: FiltersStore) => string[]): GlobalFilter {
 const GLOBAL_FILTERS: Record<string, GlobalFilter> = {
   identifier: listFilter((f) => f.study_ids),
   '$building.country': listFilter((f) => f.countries),
-  // the store keeps "City, CC" and a city key is the bare name, without its
-  // country: a selected city highlights, a click cannot add one
+  // the store keeps "Name, CC" and a region or city key is the bare name,
+  // without its country: a selected one highlights, a click cannot add one
+  '$building.region': { selected: (f) => f.regions.map(cityName) },
   '$building.city': { selected: (f) => f.cities.map(cityName) },
   '$building.climate_zone': listFilter((f) => f.climate_zones),
+  '$building.ashrae_zone': listFilter((f) => f.ashrae_zones),
   '$building.type': listFilter((f) => f.building_types),
   '$building.mechanical_ventilation': {
     selected: (f) => (f.mechanical_ventilation ? [f.mechanical_ventilation] : []),

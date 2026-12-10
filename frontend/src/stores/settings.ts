@@ -3,8 +3,12 @@ import { LocalStorage } from 'quasar';
 
 const APP_STORAGE_NAME = 'iaq_settings';
 
+/** the climate classification the filters, charts and map show (#235) */
+export type ClimateScheme = 'koppen' | 'ashrae';
+
 export type Settings = {
   intro_shown: boolean;
+  climate_scheme?: ClimateScheme;
 };
 
 export const useSettingsStore = defineStore('settings', () => {
@@ -33,9 +37,16 @@ export const useSettingsStore = defineStore('settings', () => {
     LocalStorage.set(APP_STORAGE_NAME, JSON.stringify(settings.value));
   }
 
+  /** Köppen-Geiger unless the reader picked ASHRAE 169, kept between visits */
+  const climateScheme = computed<ClimateScheme>({
+    get: () => settings.value?.climate_scheme ?? 'koppen',
+    set: (value) => saveSettings({ ...initSettings(), climate_scheme: value }),
+  });
+
   return {
     settings,
     initSettings,
     saveSettings,
+    climateScheme,
   };
 });

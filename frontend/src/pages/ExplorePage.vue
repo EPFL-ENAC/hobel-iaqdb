@@ -8,14 +8,14 @@
           v-if="exploreStore.schema"
           :aspect="t('explore_figures.by_country.aspect')"
           :title="t('explore_figures.by_country.title')"
-          :path="['country', 'city', 'study']"
+          :path="['country', 'region', 'city', 'study']"
         />
-        <CoverageFigure v-if="exploreStore.schema" :path="['country', 'city', 'study']" />
+        <CoverageFigure v-if="exploreStore.schema" :path="['country', 'region', 'city', 'study']" />
         <MetadataFigure
           v-if="exploreStore.schema"
           :aspect="t('explore_figures.by_building_type.aspect')"
           :title="t('explore_figures.by_building_type.title')"
-          :path="['building_type', 'country', 'city', 'study']"
+          :path="['building_type', 'country', 'region', 'city', 'study']"
         />
         <PeriodFigure
           :eyebrow="t('explore_figures.measurement_period.eyebrow')"
@@ -27,7 +27,8 @@
           v-if="exploreStore.schema"
           :aspect="t('explore_figures.by_climate_zone.aspect')"
           :title="t('explore_figures.by_climate_zone.title')"
-          :path="['climate_group', 'climate_zone', 'country', 'city', 'study']"
+          :key="`climate-${scheme}`"
+          :path="inActive(['climate_group', 'climate_zone', 'country', 'region', 'city', 'study'])"
           layout="stacked"
           :limit="4"
         />
@@ -53,7 +54,7 @@
           :title="t('explore_figures.by_space_type.title')"
           :definition="t('explore_figures.by_space_type.definition')"
           entity="spaces"
-          :path="['space_type', 'country', 'city', 'study']"
+          :path="['space_type', 'country', 'region', 'city', 'study']"
           layout="stacked"
           :limit="6"
         />
@@ -125,7 +126,8 @@
           v-if="exploreStore.schema"
           :aspect="t('explore_figures.groups.climate.aspect')"
           :title="t('explore_figures.groups.climate.title')"
-          :path="['climate_group', 'climate_zone']"
+          :key="`climate-groups-${scheme}`"
+          :path="inActive(['climate_group', 'climate_zone'])"
         />
         <GroupFigure
           v-if="exploreStore.schema"
@@ -165,9 +167,12 @@ import GroupFigure from '@/components/explore/GroupFigure.vue';
 import RelationshipFigure from '@/components/explore/RelationshipFigure.vue';
 import CorrelationFigure from '@/components/explore/CorrelationFigure.vue';
 import PairFigure from '@/components/explore/PairFigure.vue';
+import { useClimateDimensions } from '@/composables/useClimateDimensions';
 
 const { t } = useI18n();
 const exploreStore = useExploreStore();
+// the climate figures in the reader's scheme, built anew when it changes (#235)
+const { scheme, inActive } = useClimateDimensions();
 
 onMounted(() => {
   void exploreStore.loadSchema();

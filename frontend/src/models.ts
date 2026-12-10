@@ -26,6 +26,8 @@ export interface Location {
 export interface Building extends DBModel {
   identifier: string;
   country: string;
+  /** first administrative level, found from the coordinates when the study is published */
+  region?: string | undefined;
   city: string;
   postcode?: string | undefined;
   timezone?: string | undefined;
@@ -33,6 +35,8 @@ export interface Building extends DBModel {
   lat?: number | undefined;
   altitude?: number | undefined;
   climate_zone?: string | undefined;
+  /** ASHRAE 169 zone, as 4A, found from the coordinates when the study is published (#235) */
+  ashrae_zone?: string | undefined;
   type?: string;
   other_type?: string | undefined;
   outdoor_env?: string;

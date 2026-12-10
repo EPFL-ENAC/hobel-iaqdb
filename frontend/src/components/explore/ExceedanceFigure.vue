@@ -64,13 +64,14 @@ import { exploreFilter, exploreRange } from '@/api/explore';
 import { useChartFormat } from '@/composables/useChartFormat';
 import { useParameterChoice } from '@/composables/useContextScope';
 import { useExploreRequest } from '@/composables/useExploreQuery';
+import { inScheme } from '@/composables/useClimateDimensions';
 import { useFigureReference } from '@/composables/useFigureReference';
 import type { ExploreBenchmark, ExploreBucket, ExploreParams } from '@/models';
 import { onFiltersApplied, useLatestRun } from '@/composables/useFilterUpdates';
 
 use([SVGRenderer, BarChart, GridComponent, TooltipComponent]);
 
-/** the building segments of the menu, in its order */
+/** the building segments of the menu, in its order; the climate one takes the group of the reader's scheme */
 const SEGMENTS = ['building_type', 'construction_decade', 'ventilation_type', 'climate_group'] as const;
 type Segment = (typeof SEGMENTS)[number];
 
@@ -85,6 +86,12 @@ const props = withDefaults(defineProps<Props>(), { height: 320 });
 const { t } = useI18n();
 const { formatShare, formatCount, describeReference, describeSample, withPollutants } = useChartFormat();
 const exploreStore = useExploreStore();
+const settingsStore = useSettingsStore();
+
+/** the dimension a segment asks for: climate_group or ashrae_group, after the scheme */
+function dimensionOf(key: Segment): string {
+  return inScheme(key, settingsStore.climateScheme);
+}
 
 /** each segment's groups for every pollutant: the spaces behind a group are the same at every grain */
 const sampleRequests = SEGMENTS.map((key) => ({ key, request: useExploreRequest('measurements') }));
@@ -126,7 +133,7 @@ const segmentOptions = computed(() =>
     .filter(({ request }) =>
       request.result.value?.buckets.some((bucket) => bucket.key[1] === parameter.value && shown(bucket)),
     )
-    .map(({ key }) => ({ value: key, label: t(`explore_figures.exceedance.segments.${key}`) })),
+    .map(({ key }) => ({ value: key, label: t(`explore_figures.exceedance.segments.${dimensionOf(key)}`) })),
 );
 
 /** Keep the segment while it has a group to show, else take the first that has. */
@@ -171,7 +178,7 @@ async function refresh(): Promise<void> {
 function sampleQuery(key: Segment): ExploreParams {
   return {
     agg: 'stats',
-    by: [key, 'parameter'],
+    by: [dimensionOf(key), 'parameter'],
     grain: 'day',
     filter: exploreFilter(),
     ...exploreRange(),
@@ -198,6 +205,10 @@ function onReference(b: ExploreBenchmark): void {
 
 onMounted(() => void refresh());
 onFiltersApplied(() => void refresh());
+watch(
+  () => settingsStore.climateScheme,
+  () => void refresh(),
+);
 
 /** The distribution's exceedance query for all the data; none without a pollutant and its reference. */
 function exceedanceQuery(): ExploreParams | null {
@@ -217,7 +228,7 @@ function exceedanceQuery(): ExploreParams | null {
 /** The same, by the segment. */
 function segmentQuery(): ExploreParams | null {
   const base = exceedanceQuery();
-  return base && { ...base, by: [segment.value] };
+  return base && { ...base, by: [dimensionOf(segment.value)] };
 }
 
 async function reload(): Promise<void> {
@@ -232,7 +243,7 @@ const referenceText = computed(() => (benchmark.value ? describeReference(benchm
 
 /** "construction period", "construction periods": the segment's level name for `count` */
 function levelName(count: number): string {
-  return t(`explore_figures.level_names.${segment.value}`, count);
+  return t(`explore_figures.level_names.${dimensionOf(segment.value)}`, count);
 }
 
 /** "12% of 4,210 hours above 1,200 ppm" */
@@ -269,7 +280,7 @@ function columnOf(bucket: ExploreBucket): Column {
   const label =
     segment.value === 'construction_decade'
       ? t('explore_figures.exceedance.decade', { year: value })
-      : keyLabel(segment.value, value);
+      : keyLabel(dimensionOf(segment.value), value);
   return {
     label,
     share: bucket.exceedance?.share ?? 0,

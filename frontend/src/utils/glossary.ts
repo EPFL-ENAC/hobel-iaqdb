@@ -179,6 +179,51 @@ export function formatClimateZone(code: string | null | undefined): string {
   return match ? `${match.code}, ${match.name}` : code;
 }
 
+/**
+ * ASHRAE 169 thermal numbers, from the degree-days: 0 extremely hot to 8
+ * subarctic (backend/docs/235-ashrae-climate-zones.md).
+ */
+export const ASHRAE_GROUPS: readonly KoppenClimate[] = [
+  { code: '0', name: 'extremely hot', detail: 'ASHRAE 169 zone 0: over 6000 cooling degree-days (base 10 °C) a year.' },
+  { code: '1', name: 'very hot', detail: 'ASHRAE 169 zone 1: 5000 to 6000 cooling degree-days (base 10 °C) a year.' },
+  { code: '2', name: 'hot', detail: 'ASHRAE 169 zone 2: 3500 to 5000 cooling degree-days (base 10 °C) a year.' },
+  { code: '3', name: 'warm', detail: 'ASHRAE 169 zone 3: up to 2000 heating degree-days (base 18.3 °C) a year.' },
+  { code: '4', name: 'mixed', detail: 'ASHRAE 169 zone 4: 2000 to 3000 heating degree-days (base 18.3 °C) a year.' },
+  { code: '5', name: 'cool', detail: 'ASHRAE 169 zone 5: 3000 to 4000 heating degree-days (base 18.3 °C) a year.' },
+  { code: '6', name: 'cold', detail: 'ASHRAE 169 zone 6: 4000 to 5000 heating degree-days (base 18.3 °C) a year.' },
+  { code: '7', name: 'very cold', detail: 'ASHRAE 169 zone 7: 5000 to 7000 heating degree-days (base 18.3 °C) a year.' },
+  { code: '8', name: 'subarctic', detail: 'ASHRAE 169 zone 8: over 7000 heating degree-days (base 18.3 °C) a year.' },
+];
+
+/** the moisture letters of ASHRAE 169: A humid, B dry, C marine */
+const ASHRAE_MOISTURE: Record<string, { name: string; detail: string }> = {
+  A: { name: 'humid', detail: 'humid (neither dry nor marine)' },
+  B: { name: 'dry', detail: 'dry: less rain than 2 × (mean temperature + 7) cm a year' },
+  C: { name: 'marine', detail: 'marine: mild winter, cool summer, and a dry summer' },
+};
+
+/** The ASHRAE 169 zones as the backend codes them (api/services/ashrae.py), in order. */
+export const ASHRAE_ZONES: readonly KoppenClimate[] = [
+  '0A', '0B', '1A', '1B', '2A', '2B', '3A', '3B', '3C', '4A', '4B', '4C', '5A', '5B', '5C', '6A', '6B', '7', '8',
+].map((code) => {
+  const group = ASHRAE_GROUPS.find((g) => g.code === code[0])!;
+  const moisture = code[1] ? ASHRAE_MOISTURE[code[1]] : undefined;
+  return {
+    code,
+    name: moisture ? `${group.name}, ${moisture.name}` : group.name,
+    detail: moisture ? `${group.detail} Moisture ${code[1]}, ${moisture.detail}.` : group.detail,
+  };
+});
+
+const ASHRAE_MAP = new Map<string, KoppenClimate>(ASHRAE_ZONES.map((c) => [c.code.toLowerCase(), c]));
+
+/** "4A" -> "4A, mixed, humid"; returns the input unchanged when unknown. */
+export function formatAshraeZone(code: string | null | undefined): string {
+  if (!code) return '';
+  const match = ASHRAE_MAP.get(code.trim().toLowerCase());
+  return match ? `${match.code}, ${match.name}` : code;
+}
+
 const CORE_ENTRIES: readonly GlossaryEntry[] = [
   // Climate overview
   {
@@ -188,6 +233,14 @@ const CORE_ENTRIES: readonly GlossaryEntry[] = [
     definition:
       'Climate classification using 1 to 3 letters: first letter is the main group (A tropical, B arid, C temperate, D continental, E polar), second is seasonal precipitation, third is temperature.',
     aliases: ['climate zone', 'climate zones', 'climate_zone'],
+  },
+  {
+    key: 'ashrae_climate',
+    term: 'ASHRAE 169 climate zones',
+    category: 'climate',
+    definition:
+      'Climate zones of the building energy standards (ASHRAE 169, IECC): a number from 0 (extremely hot) to 8 (subarctic), from the heating and cooling degree-days, then a letter for moisture: A humid, B dry, C marine. Here they are derived from gridded open data, not from the station table of the standard.',
+    aliases: ['ashrae zone', 'ashrae zones', 'ashrae_zone', 'ashrae 169'],
   },
 
   // Ventilation
@@ -475,10 +528,20 @@ const CLIMATE_ENTRIES: readonly GlossaryEntry[] = [
   aliases: [c.code.toLowerCase(), `${c.code}, ${c.name}`.toLowerCase()],
 }));
 
+// the zones only: a bare thermal number ("7") would match other values
+const ASHRAE_ENTRIES: readonly GlossaryEntry[] = ASHRAE_ZONES.map((c) => ({
+  key: `ashrae_${c.code}`,
+  term: `${c.code}, ${c.name}`,
+  category: 'climate' as const,
+  definition: c.detail,
+  aliases: [`${c.code}, ${c.name}`.toLowerCase()],
+}));
+
 /** Single list powering both inline tooltips and the Help Drawer glossary section. */
 export const GLOSSARY: readonly GlossaryEntry[] = [
   ...CORE_ENTRIES,
   ...CLIMATE_ENTRIES,
+  ...ASHRAE_ENTRIES,
 ];
 
 export const GLOSSARY_CATEGORIES: readonly GlossaryCategory[] = [

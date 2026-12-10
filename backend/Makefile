@@ -49,6 +49,12 @@ import-benchmarks-check:
 fill-time-steps:
 	uv run dotenv -f "$(env_path)" run python -m api.scripts.fill_time_steps $(if $(ALLOW_PROD),--allow-prod)
 
+# `make fill-locations` fills building.region and building.ashrae_zone for the buildings loaded before
+# migrations 5e8a1c3d9f27 and a3c9e5b71d42, from their coordinates (docs/235-region-level.md,
+# docs/235-ashrae-climate-zones.md); add ALLOW_PROD=1 when S3_PATH_PREFIX is production
+fill-locations:
+	uv run dotenv -f "$(env_path)" run python -m api.scripts.fill_locations $(if $(ALLOW_PROD),--allow-prod)
+
 # `make explore-bench` times the requests of the default Explore page against a running backend
 # (docs/199-explore-load-performance.md); args="--cold" misses every cache, args="--mode seq" runs them one by one
 explore-bench:

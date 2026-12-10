@@ -85,6 +85,41 @@ async def test_publish_copies_indexed_files(session, monkeypatch):
     assert await StudyFileService(session).keys("s1", "pub") == [pub]
 
 
+async def test_publish_finds_locations_from_coordinates(session, monkeypatch):
+    async def fake_copy(pairs):
+        pass
+
+    async def fake_upload(*args, **kwargs):
+        pass
+
+    monkeypatch.setattr(study_module, "copy_objects", fake_copy)
+    monkeypatch.setattr(s3_client, "upload_local_file", fake_upload)
+    draft = StudyDraft.model_validate(
+        {
+            "identifier": "s1",
+            "name": "Study A",
+            "buildings": [
+                # a region in the draft is never kept: the coordinates decide
+                {
+                    "identifier": "B1",
+                    "country": "CH",
+                    "long": 6.566,
+                    "lat": 46.519,
+                    "region": "Zürich",
+                    "ashrae_zone": "8",
+                },
+                {"identifier": "B2", "country": "CH"},
+            ],
+        }
+    )
+    study = await StudyService(session).save(draft)
+    found = {
+        b.identifier: (b.region, b.ashrae_zone)
+        for b in (await StudyService(session).get(study.id)).buildings
+    }
+    assert found == {"B1": ("Vaud", "4A"), "B2": (None, None)}
+
+
 async def test_private_emails_are_not_public(session, client, monkeypatch):
     uploaded = {}
 

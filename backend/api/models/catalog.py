@@ -138,11 +138,17 @@ class Certification(CertificationBase, table=True):
 class BuildingBase(SQLModel):
     identifier: str
     country: Optional[str] = Field(default=None)
+    # first administrative level (state, province, canton), found from the
+    # coordinates: GeoService.readRegion
+    region: Optional[str] = Field(default=None)
     city: Optional[str] = Field(default=None)
     postcode: Optional[str] = Field(default=None)
     timezone: Optional[str] = Field(default=None)
     altitude: Optional[int] = Field(default=None)
     climate_zone: Optional[str] = Field(default=None)
+    # ASHRAE 169 climate zone (4A, 7), from the coordinates when a study is
+    # published (docs/235-ashrae-climate-zones.md)
+    ashrae_zone: Optional[str] = Field(default=None)
     long: Optional[float] = Field(default=None)
     lat: Optional[float] = Field(default=None)
     type: Optional[str] = Field(default=None)

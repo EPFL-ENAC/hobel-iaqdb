@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia';
 import { BuildingsLayerManager } from '@/layers/buildings';
 import { ClimateZonesLayerManager } from '@/layers/climate_zones';
+import { AshraeZonesLayerManager } from '@/layers/ashrae_zones';
 import type { Map } from 'maplibre-gl';
 import type { FeatureFilter } from '@/layers/models';
 
@@ -17,7 +18,8 @@ export const useMapStore = defineStore('map', () => {
 
   const buildingsLayer = new BuildingsLayerManager((id) => router.resolve(studyRoute(id)).href, openStudy);
   const climateZonesLayer = new ClimateZonesLayerManager();
-  const layerManagers = [buildingsLayer, climateZonesLayer];
+  const ashraeZonesLayer = new AshraeZonesLayerManager();
+  const layerManagers = [buildingsLayer, climateZonesLayer, ashraeZonesLayer];
 
   const layerSelections: LayerSelection[] = layerManagers.map((lm) => ({
     id: lm.getId(),
@@ -100,10 +102,12 @@ export const useMapStore = defineStore('map', () => {
 
   /**
    * Single out one climate zone on the map, or show them all again.
-   * @param zone the Köppen-Geiger code of the zone, as Cfb, or null
+   * @param zone the code of the zone in the reader's scheme, as Cfb or 4A, or null
    */
   function highlightClimateZone(zone: string | null) {
-    if (map.value) climateZonesLayer.highlight(map.value, zone);
+    if (!map.value) return;
+    const ashrae = useSettingsStore().climateScheme === 'ashrae';
+    (ashrae ? ashraeZonesLayer : climateZonesLayer).highlight(map.value, zone);
   }
 
   /**
