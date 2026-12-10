@@ -1,3 +1,4 @@
+import pytest
 from api.services.benchmark import BenchmarkService, parse_benchmarks
 from api.services.explore.cache import cache
 from api.services.explore.dimensions import DIMENSIONS
@@ -36,6 +37,13 @@ async def test_schema_lists_dimensions_parameters_and_version(client, session):
     assert len(body["parameters"]) == len(read_parameters())
     pm25 = next(p for p in body["parameters"] if p["slug"] == "pm2_5")
     assert pm25["unit"] == "µg/m³"
+    # the unit factors of parameters.csv, for a reader's own file (#234)
+    assert pm25["conversions"]["µg/m³"] == {"factor": 1, "offset": 0}
+    temperature = next(p for p in body["parameters"] if p["slug"] == "air_temperature")
+    assert temperature["conversions"]["°F"] == {
+        "factor": pytest.approx(0.5555556),
+        "offset": pytest.approx(-17.777778),
+    }
     default = pm25["benchmarks"][0]
     assert default["is_default"] and default["id"] == "pm-2"
     assert default["institution"] == "CEN" and default["region"] == "Worldwide"

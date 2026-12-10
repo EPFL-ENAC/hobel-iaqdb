@@ -1,6 +1,7 @@
 <template>
   <q-page>
     <ExploreHero />
+    <CompareDialog />
     <ExploreChapter :title="t('explore_chapters.collection.title')" :lead="t('explore_chapters.collection.lead')">
       <!-- the building types rank with the first two: as wide as they are -->
       <FigureGrid>
@@ -165,6 +166,7 @@ import GroupFigure from '@/components/explore/GroupFigure.vue';
 import RelationshipFigure from '@/components/explore/RelationshipFigure.vue';
 import CorrelationFigure from '@/components/explore/CorrelationFigure.vue';
 import PairFigure from '@/components/explore/PairFigure.vue';
+import CompareDialog from '@/components/compare/CompareDialog.vue';
 
 const { t } = useI18n();
 const exploreStore = useExploreStore();

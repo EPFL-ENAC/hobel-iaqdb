@@ -274,11 +274,19 @@ export interface ExploreBenchmark {
   note: string | null;
 }
 
+/** A unit to the canonical unit of a parameter: value * factor + offset (#234). */
+export interface ExploreConversion {
+  factor: number;
+  offset: number;
+}
+
 export interface ExploreParameter {
   slug: string;
   label: string;
   reference: string;
   unit: string;
+  /** each accepted unit to the canonical unit, as the data upload converts it */
+  conversions: Record<string, ExploreConversion>;
   benchmarks: ExploreBenchmark[];
 }
 

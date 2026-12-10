@@ -23,11 +23,15 @@
       <div class="distribution-table__label" :style="`grid-row: ${i + 2};`">
         <div class="row items-center no-wrap q-gutter-x-xs" :title="row.label">
           <span class="distribution-table__name">{{ row.label }}</span>
-          <GlossaryTip :term="row.key" :fallback="row.label" />
+          <GlossaryTip v-if="!row.mine" :term="row.key" :fallback="row.label" />
         </div>
         <div v-if="row.sublabel" class="distribution-table__sublabel">{{ row.sublabel }}</div>
       </div>
-      <div class="distribution-table__plot" :style="`grid-row: ${i + 2};`">
+      <div
+        class="distribution-table__plot"
+        :class="{ 'distribution-table__plot--mine': row.mine }"
+        :style="`grid-row: ${i + 2};`"
+      >
         <span
           class="distribution-table__whisker"
           :style="`left: ${at(row.stats.p05)}%; width: ${at(row.stats.p95) - at(row.stats.p05)}%;`"
@@ -41,7 +45,11 @@
           <div v-for="(line, i) in row.tooltip" :key="i">{{ line }}</div>
         </q-tooltip>
       </div>
-      <div class="distribution-table__share" :style="`grid-row: ${i + 2};`">
+      <div
+        class="distribution-table__share"
+        :class="{ 'distribution-table__share--mine': row.mine }"
+        :style="`grid-row: ${i + 2};`"
+      >
         <span class="distribution-table__track">
           <span v-if="row.share !== null" class="distribution-table__fill" :style="`width: ${row.share * 100}%;`" />
         </span>
@@ -90,6 +98,8 @@ export interface DistributionRow {
   share: number | null;
   /** lines said on hover */
   tooltip?: string[];
+  /** the reader's own data (#234): its own color */
+  mine?: boolean;
 }
 </script>
 
@@ -208,6 +218,7 @@ useImagePart((width) =>
         p95: at(row.stats.p95) / 100,
         share: row.share,
         shareText: row.share === null ? '–' : shareText(row.share),
+        mine: !!row.mine,
       })),
       ticks: props.ticks.map((tick) => ({ at: at(tick) / 100, text: tickText(tick) })),
       marks: lines.value.map((mark) => ({
@@ -367,6 +378,20 @@ useImagePart((width) =>
   display: block;
   height: 100%;
   background: $figure-accent;
+}
+
+// the reader's own data (#234)
+.distribution-table__plot--mine .distribution-table__whisker {
+  border-top-color: $figure-mine;
+}
+
+.distribution-table__plot--mine .distribution-table__box {
+  border-color: $figure-mine;
+  background: $figure-mine-tint;
+}
+
+.distribution-table__share--mine .distribution-table__fill {
+  background: $figure-mine;
 }
 
 .distribution-table__percent {

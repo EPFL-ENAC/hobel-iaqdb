@@ -1,0 +1,11 @@
+{
+  "thresholds": {
+    "co2": 1000.0,
+    "air_temperature": 22.0
+  },
+  "hemisphere": "north",
+  "period": {
+    "from": "2024-02-27",
+    "to": "2024-06-02"
+  }
+}

@@ -334,6 +334,88 @@ export default {
       years: 'measurement years',
     },
   },
+  /** "Compare my data" (#234): the reader's own file, read in the browser */
+  compare: {
+    open: 'Compare my data',
+    mine: 'Your data',
+    dialog: {
+      title: 'Compare my data',
+      privacy: 'Your file stays in this browser: it is never uploaded, and it is gone when you reload the page.',
+      steps: { file: 'File', summary: 'Summary' },
+      pick: 'Pick a CSV file in the layout below',
+      too_large: 'This file is {size}. The limit is {max}.',
+      read_error: 'Could not read the file: {message}',
+      reading: 'Reading the file: {share}',
+      empty: 'This file has a header row but no readings.',
+      summary_lead: 'Each row of your file goes to one count.',
+      space: 'Space',
+      pollutant: 'Pollutant',
+      loaded: 'Loaded',
+      missing: 'Missing',
+      unparseable_value: 'Not a number',
+      unparseable_timestamp: 'Bad timestamp',
+      nothing_loaded:
+        'No value of the file loaded. Check that each timestamp reads as 2024-03-04T08:00:00 and each value is a number.',
+      hemisphere: 'Hemisphere of the building',
+      hemispheres: { north: 'North', south: 'South' },
+      hemisphere_hint: 'The seasons of the monthly pattern depend on it.',
+      back: 'Back',
+      cancel: 'Cancel',
+      compare: 'Compare',
+    },
+    /** the one file layout, in the file step of the dialog */
+    format: {
+      lead: 'Your file must be a CSV file with one row per reading and these five columns. The first row is the header, with these names.',
+      columns_label: 'The columns of the file',
+      column: 'Column',
+      holds: 'What it holds',
+      example: 'Example',
+      columns: {
+        timestamp: 'The date and time of the reading, in ISO 8601: year-month-day, then hour:minute.',
+        space_id: 'The name of the room. Each name is one space in the charts.',
+        parameter: 'The pollutant, by its code in the list below.',
+        value: 'The reading: a number such as 412 or 21.5.',
+        unit: 'The unit of the value. It must be one of the units of the pollutant in the list below.',
+      },
+      sample: 'The first rows of the template',
+      download: 'Download the template',
+      rules: {
+        space:
+          'Put all your rooms and pollutants in one file: one row for each reading. Two rooms give two rows at the same time.',
+        missing: 'An empty value, NA or NULL counts as missing. A row with a missing value is not an error.',
+        time: 'A time zone at the end of a timestamp, such as Z or +01:00, is dropped: the clock time stays.',
+        extra:
+          'Other columns are ignored. This is the long layout of the data upload, with unit in place of real_unit.',
+      },
+      parameters: 'Pollutants and units ({count})',
+      parameter: 'Code and name',
+      units: 'Units',
+    },
+    /** why a file does not read: the reader fixes the file */
+    problems: {
+      columns:
+        'The header has no column {columns}. The first row of the file must be: timestamp,space_id,parameter,value,unit.',
+      space: 'Row {row}: the space_id is empty. Give each row the name of its room.',
+      parameter: 'Row {row}: "{value}" is not a pollutant code. Use a code from the list of pollutants and units.',
+      unit: 'Row {row}: "{value}" is not a unit of {parameter}. Use one of: {units}.',
+      too_many: 'Your file has more than {max} pollutants. Keep {max} at most.',
+    },
+    bar: {
+      label: 'Your data',
+      summary: '{file}: {pollutants}, {spaces}, {period}',
+      spaces: '{count} space | {count} spaces',
+      edit: 'Load another file',
+      remove: 'Remove my data',
+      follows: 'The filters choose the spaces your data is compared with.',
+    },
+    /** the sublabel of the reader's row and bar */
+    sample: '{spaces} of your file, {count} {periods}',
+    not_in_file: 'Your file has no {pollutant}.',
+    mine_reading: 'The purple one, "Your data", is your file.',
+    pattern_none: 'Your file has no data in this view.',
+    pattern_tip: 'Your data: median {value}, middle half {low} – {high}, {days}',
+    days: '{count} day | {count} days',
+  },
   filter_bar: {
     label: 'Filters',
     showing: 'showing',
