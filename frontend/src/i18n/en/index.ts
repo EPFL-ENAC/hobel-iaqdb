@@ -1072,6 +1072,7 @@ export default {
   duplicate: 'Duplicate',
   edit: 'Edit',
   files: 'Files',
+  study_folder: 'Study folder',
   error_not_found: 'Oops. Nothing here...',
   filters: 'Filters',
   fix_validation_errors: 'Please make sure mandatory fields have been provided with a valid value.',
