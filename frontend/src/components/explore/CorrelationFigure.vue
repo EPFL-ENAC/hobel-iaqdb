@@ -129,7 +129,7 @@ const DEFAULT_SET = ['co2', 'pm2_5', 'air_temperature', 'relative_humidity', 'no
 const base = ref<string[]>([...DEFAULT_SET]);
 /** the pollutants of the matrix */
 const selected = ref<string[]>([]);
-const method = ref<Method>('spearman');
+const method = ref<Method>('pearson');
 
 const coverage = useParametersWithRecords();
 const { result, loading, error, empty, load } = useExploreRequest('relationships');

@@ -36,6 +36,7 @@ from api.models.measurement import (
     measurement,
     measurement_statistic,
 )
+from api.services.explore.pair_moments import PairMomentService
 from api.services.explore.tables import CONTINUOUS_AGGREGATES
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
@@ -642,13 +643,16 @@ class MeasurementService:
     async def refresh_all(self) -> None:
         """Bring the continuous aggregates up to date with `measurement`.
         Only invalidated buckets are recomputed. Runs outside a transaction,
-        as TimescaleDB requires."""
+        as TimescaleDB requires. Then build the matrix sums of the datasets
+        loaded since (pair_moments.py)."""
         async with self.engine.connect() as conn:
             conn = await conn.execution_options(isolation_level="AUTOCOMMIT")
             for view in CONTINUOUS_AGGREGATES:
                 await conn.execute(
                     text(f"CALL refresh_continuous_aggregate('{view}', NULL, NULL)")
                 )
+        # the matrix sums read `measurement_hour`: after its refresh
+        await PairMomentService(self.engine).sync()
 
     async def compress(self, first_at, last_at) -> int:
         """Compress (or recompress) every chunk overlapping [first_at, last_at].
