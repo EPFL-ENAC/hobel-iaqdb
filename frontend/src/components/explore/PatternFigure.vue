@@ -36,7 +36,14 @@
         @click="onClick"
       />
     </FigureFrame>
-    <ReferenceSource v-if="!emptyMessage" :parameter="parameter" :benchmark="benchmark" compared @pick="onReference" />
+    <ReferenceSource
+      v-if="!emptyMessage"
+      :parameter="parameter"
+      :benchmark="benchmark"
+      compared
+      line
+      @pick="onReference"
+    />
     <template #footer>
       <button v-if="drilled" type="button" class="figure-link" @click="popTo(0)">
         <q-icon name="arrow_back" size="14px" class="q-mr-xs" />{{ t('explore_figures.pattern.back', { year }) }}

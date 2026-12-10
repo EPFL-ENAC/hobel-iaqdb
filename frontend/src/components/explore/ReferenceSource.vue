@@ -1,7 +1,8 @@
 <template>
   <div v-if="benchmark" class="reference-source">
     <span class="reference-source__label row items-center no-wrap q-gutter-x-xs">
-      <span>{{ t('explore_figures.reference_source.label') }}</span>
+      <span v-if="line" class="reference-source__key" aria-hidden="true" />
+      <span>{{ t(`explore_figures.reference_source.${line ? 'legend' : 'label'}`) }}</span>
       <GlossaryTip term="parameter_reference" />
     </span>
     <ReferenceMenu
@@ -38,7 +39,8 @@
  * with the value, to pick another one, then the source and a link to it. A
  * tooltip on the source gives institution, year, region, type of limit and
  * averaging period. With `compared`, it also says which means the figure
- * compares with the reference. A pick goes back to the figure.
+ * compares with the reference. With `line`, the label is a legend entry: a
+ * red key and "Red line: reference". A pick goes back to the figure.
  */
 import ReferenceMenu from '@/components/explore/ReferenceMenu.vue';
 import GlossaryTip from '@/components/GlossaryTip.vue';
@@ -50,6 +52,8 @@ const props = defineProps<{
   benchmark: ExploreBenchmark | null;
   /** the figure counts the periods above the reference, at the reference's grain */
   compared?: boolean;
+  /** the figure draws the reference as a red line: the label says so, with a key */
+  line?: boolean;
 }>();
 const emit = defineEmits<{ pick: [benchmark: ExploreBenchmark] }>();
 const { t } = useI18n();
@@ -89,6 +93,13 @@ const comparison = computed(() => {
 .reference-source__label {
   font-weight: 500;
   color: $grey-10;
+}
+
+// the reference line of the charts: same color, same thickness
+.reference-source__key {
+  width: 16px;
+  height: 2px;
+  background: $figure-gap;
 }
 
 .reference-source__label,

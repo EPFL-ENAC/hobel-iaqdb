@@ -35,6 +35,7 @@
       :parameter="parameter"
       :benchmark="benchmark"
       compared
+      line
       @pick="onReference"
     />
     <template #footer>
@@ -275,29 +276,22 @@ const medianLine = computed(() =>
     : t('explore_figures.distribution.line_median', { value: withUnit(databaseMedian.value) }),
 );
 
-/** what the lines stand for, under the figure; the note says what the boxes are */
+/**
+ * what the dashed line stands for, under the figure; the reference line has
+ * its legend entry beside the reference, and the note says what the boxes are
+ */
 const legend = computed(() => {
-  if (!benchmark.value || !rows.value.length) return '';
-  return [
-    t('explore_figures.distribution.legend_reference', { value: referenceText.value }),
-    ...(databaseMedian.value === null
-      ? []
-      : [t('explore_figures.distribution.legend_median', { value: withUnit(databaseMedian.value) })]),
-  ].join(' · ');
+  if (!benchmark.value || !rows.value.length || databaseMedian.value === null) return '';
+  const median = t('explore_figures.distribution.legend_median', { value: withUnit(databaseMedian.value) });
+  return median.charAt(0).toUpperCase() + median.slice(1);
 });
 
 /** the boxes draw themselves: the image adds the units, the reference and the median */
-const image = computed<FigureImage>(() => {
-  const median =
-    benchmark.value && rows.value.length && databaseMedian.value !== null
-      ? t('explore_figures.distribution.legend_median', { value: withUnit(databaseMedian.value) })
-      : '';
-  return {
-    pollutants: parameter.value ? [parameter.value] : [],
-    reference: benchmark.value,
-    notes: [median.charAt(0).toUpperCase() + median.slice(1)],
-  };
-});
+const image = computed<FigureImage>(() => ({
+  pollutants: parameter.value ? [parameter.value] : [],
+  reference: benchmark.value,
+  notes: [legend.value],
+}));
 
 /** the grain of the levels, the reference's averaging period */
 const grain = computed(() => benchmark.value?.grain ?? 'day');
