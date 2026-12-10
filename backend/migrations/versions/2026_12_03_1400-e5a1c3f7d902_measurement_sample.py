@@ -140,9 +140,7 @@ def upgrade() -> None:
         f"data_type <> 'statistical'"
         f" AND (end_ts IS NULL OR end_ts <= ts + {SAMPLE_HOUR})"
     )
-    averaging = (
-        f"CASE WHEN end_ts <= ts + {SAMPLE_DAY} THEN 'day' ELSE 'long_term' END"
-    )
+    averaging = f"CASE WHEN end_ts <= ts + {SAMPLE_DAY} THEN 'day' ELSE 'long_term' END"
     op.execute(
         f"""
         CREATE MATERIALIZED VIEW measurement_sample

@@ -36,8 +36,7 @@ async def test_count_by_parameter_at_each_grain(client, session, clean_db, tmp_p
             assert bucket["n"] == expected_n, (grain, slug)
             # the hours leave out the daily sample of pm2_5
             expected_records = sum(
-                sum(map(len, group(p).values())) if group else len(p)
-                for p in series
+                sum(map(len, group(p).values())) if group else len(p) for p in series
             )
             assert bucket["n_records"] == expected_records, (grain, slug)
         assert body["meta"]["n"] == sum(b["n"] for b in body["buckets"])

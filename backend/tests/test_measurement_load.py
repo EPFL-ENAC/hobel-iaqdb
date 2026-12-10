@@ -364,9 +364,7 @@ async def test_each_particle_size_is_a_parameter(session, clean_db, tmp_path):
         count("200", "#/L", particle_size_threshold_um="2.5"),
         count("30", particle_size_bin="0.3-0.5 µm"),
         count("41", particle_size_bin="0.5–1 µm"),
-        count(
-            "40", particle_size_bin_lower_um="0.5", particle_size_bin_upper_um="1.0"
-        ),
+        count("40", particle_size_bin_lower_um="0.5", particle_size_bin_upper_um="1.0"),
         count("5000", particle_size_fraction="ultrafine particles"),
         # no size: the count of every size the instrument sees
         count("700"),
