@@ -1,7 +1,7 @@
 ---
 status: accepted
 issue: 236
-last_updated: 2026-12-03
+last_updated: 2026-12-10
 summary: A particle count gets the parameter of its size. The data upload reads the size from `context_json`. It loads a size limit under pn1, pn25 or pn10, and a size bin under a new bin parameter. A size with no parameter, and a fluorescent count, is an unknown parameter.
 ---
 
@@ -53,7 +53,7 @@ The table `PARTICLE_SIZES` gives the parameter of each size:
 
 The five bin parameters are new in `parameters.csv`. The size limits get the #/m³ conversion of `particle_number_concentration`. A row with no size key keeps its slug.
 
-A size that is not in the table gets a slug with its size in brackets. A row with a `fluorescence_class` gets one too, for example `particle_number_concentration [FL1 0.5-0.6 µm]`. The dictionary does not know this slug, so the row goes to the unknown parameters of the load report. No size is mixed with another size. The fluorescent counts of Li 2022 count only the biological particles of each class, so they are not plain particle counts. If a participant asks for them, they get parameters of their own.
+A size that is not in the table gets a slug with its size in brackets. A size that the load cannot read, for example "> 10 µm" or a bin with one bound, gets a slug with its text in brackets. A bin can use a hyphen, an en dash or a minus sign. A row with a `fluorescence_class` gets one too, for example `particle_number_concentration [FL1 0.5-0.6 µm]`. The dictionary does not know this slug, so the row goes to the unknown parameters of the load report. No size is mixed with another size. The fluorescent counts of Li 2022 count only the biological particles of each class, so they are not plain particle counts. If a participant asks for them, they get parameters of their own.
 
 The Explore glossary lists the bin slugs under particle number concentration and explains a size limit and a size bin.
 

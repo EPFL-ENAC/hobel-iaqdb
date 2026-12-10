@@ -342,8 +342,8 @@ async def test_time_series_falls_back_to_start_timestamp(session, clean_db, tmp_
 async def test_each_particle_size_is_a_parameter(session, clean_db, tmp_path):
     """A particle count under one slug, with its size in `context_json`, loads
     under the parameter of its size (docs/236-particle-number-size-bins.md).
-    A size with no parameter, and a fluorescent count, is an unknown
-    parameter: no size is mixed with another."""
+    A size with no parameter, a size the load cannot read, and a fluorescent
+    count, is an unknown parameter: no size is mixed with another."""
     fx = await make_fixture(session, tmp_path)
     slug = "particle_number_concentration"
 
@@ -363,6 +363,7 @@ async def test_each_particle_size_is_a_parameter(session, clean_db, tmp_path):
         count("100", particle_size_threshold_um="1", original_parameter="pn1"),
         count("200", "#/L", particle_size_threshold_um="2.5"),
         count("30", particle_size_bin="0.3-0.5 µm"),
+        count("41", particle_size_bin="0.5–1 µm"),
         count(
             "40", particle_size_bin_lower_um="0.5", particle_size_bin_upper_um="1.0"
         ),
@@ -374,6 +375,9 @@ async def test_each_particle_size_is_a_parameter(session, clean_db, tmp_path):
         count("12", "µg/m³", "pm2_5", particle_size_threshold_um="1"),
         # unknown parameters
         count("50", particle_size_bin="0.3-1 µm"),
+        count("70", particle_size_bin="> 10 µm"),
+        count("80", particle_size_threshold_um="PM1"),
+        count("90", particle_size_bin_lower_um="0.3"),
         count(
             "60",
             fluorescence_class="FL1",
@@ -385,6 +389,9 @@ async def test_each_particle_size_is_a_parameter(session, clean_db, tmp_path):
     report = await MeasurementService(clean_db).load(fx.datasets["D2"], [path])
     assert report.unknown_parameter == {
         f"{slug} [0.3-1.0 µm]": 1,
+        f"{slug} [> 10 µm]": 1,
+        f"{slug} [PM1]": 1,
+        f"{slug} [0.3]": 1,
         f"{slug} [FL1 0.5-0.6 µm]": 1,
     }
     loaded = (
@@ -401,6 +408,7 @@ async def test_each_particle_size_is_a_parameter(session, clean_db, tmp_path):
             ("pn25", 0.2),
             ("pn_0_3_0_5", 30.0),
             ("pn_0_5_1", 40.0),
+            ("pn_0_5_1", 41.0),
             ("total_ufp", 5000.0),
             (slug, 700.0),
             (slug, 800.0),

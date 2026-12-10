@@ -106,7 +106,8 @@ CSV_OPTIONS = (
 # a parameter of its own (docs/236-particle-number-size-bins.md), as (lower µm,
 # upper µm, size fraction, slug): a cumulative size has no lower limit. A size
 # not listed here, and a fluorescent particle count (`fluorescence_class`), is
-# an unknown parameter: no size is mixed with another.
+# an unknown parameter: no size is mixed with another. So is a size that the
+# load cannot read, e.g. "> 10 µm": it keeps its text in the slug.
 PARTICLE_NUMBER = "particle_number_concentration"
 PARTICLE_SIZES = (
     (None, 1.0, None, "pn1"),
@@ -119,7 +120,16 @@ PARTICLE_SIZES = (
     (5.0, 10.0, None, "pn_5_10"),
     (None, None, "ultrafine particles", "total_ufp"),
 )
-SIZE_BIN = r"^\s*([0-9.]+)\s*-\s*([0-9.]+)"
+# "0.3-0.5 µm", with a hyphen, an en dash or a minus sign
+SIZE_BIN = r"^\s*([0-9.]+)\s*[-–−]\s*([0-9.]+)"
+SIZE_KEYS = (
+    "fluorescence_class",
+    "particle_size_fraction",
+    "particle_size_threshold_um",
+    "particle_size_bin",
+    "particle_size_bin_lower_um",
+    "particle_size_bin_upper_um",
+)
 # advisory lock (pg_advisory_lock(int)) serializing every measurement writer
 WRITE_LOCK = 0x1A0F
 _local_write_lock = asyncio.Lock()
@@ -215,7 +225,7 @@ def _classified_sql(files: list[str], columns: set[str]) -> str:
         return f'"{name}"' if name in columns else "NULL::VARCHAR"
 
     def size(key: str) -> str:
-        return f"json_extract_string(context, '$.{key}')"
+        return f"nullif(trim(json_extract_string(context, '$.{key}')), '')"
 
     def size_bin(group: int) -> str:
         bin_ = size("particle_size_bin")
@@ -246,6 +256,7 @@ def _classified_sql(files: list[str], columns: set[str]) -> str:
     ),
     sized AS (
         SELECT *,
+            concat_ws(' ', {", ".join(size(key) for key in SIZE_KEYS)}) AS size_text,
             {size("fluorescence_class")} AS fluorescence,
             {size("particle_size_fraction")} AS size_fraction,
             coalesce(
@@ -265,12 +276,13 @@ def _classified_sql(files: list[str], columns: set[str]) -> str:
         )
     ),
     raw AS (
-        SELECT s.* EXCLUDE (source_slug, context_text, context, fluorescence,
-                            size_fraction, size_lower, size_upper),
-            CASE WHEN coalesce(fluorescence, size_fraction, size_lower::VARCHAR,
-                               size_upper::VARCHAR) IS NULL
-                 THEN source_slug
+        SELECT s.* EXCLUDE (source_slug, context_text, context, size_text,
+                            fluorescence, size_fraction, size_lower, size_upper),
+            CASE WHEN size_text = '' THEN source_slug
                  WHEN fluorescence IS NULL AND z.slug IS NOT NULL THEN z.slug
+                 -- a size key the load cannot read: its text, as written
+                 WHEN size_fraction IS NULL AND size_upper IS NULL
+                 THEN source_slug || ' [' || size_text || ']'
                  ELSE source_slug || ' [' || concat_ws(' ', fluorescence,
                      size_fraction, coalesce(size_lower || '-', '≤')
                      || size_upper || ' µm') || ']' END AS slug
