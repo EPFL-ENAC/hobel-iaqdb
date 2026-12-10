@@ -828,6 +828,7 @@ export default {
     included_datasets: 'Included datasets ({count})',
     excluded_datasets: 'Excluded by embargo ({count})',
     dataset_records: '{count} records',
+    study_intro: 'All the raw measurements of this study are prepared in the background as a zip archive of CSV files, with the description of the study, its license and its citation. A download link valid for 7 days is sent to your email address.',
     relationship_item: 'Matched observations (.zip)',
     relationship_caption: 'CSV + README + metadata',
     relationship_caption_count: '{count} observations · CSV + README + metadata',
