@@ -12,7 +12,7 @@
     />
     <span class="reference-source__name">
       <span class="reference-source__text">{{ benchmark.source }}</span>
-      <q-icon name="info_outline" size="14px" class="reference-source__info" />
+      <q-icon name="info_outline" size="16px" class="reference-source__info" />
       <q-tooltip max-width="320px" anchor="top middle" self="bottom middle" :offset="[0, 6]">
         <div class="reference-source__tip">
           <p class="reference-source__tip-title">{{ benchmark.source }}</p>
@@ -80,9 +80,15 @@ const comparison = computed(() => {
   gap: 8px;
   min-width: 0;
   margin: 24px 0;
-  font-size: 0.75rem;
-  line-height: 20px;
+  font-size: 0.875rem;
+  line-height: 28px;
   color: $grey-7;
+}
+
+// the label leads the line: as dark as the menus of the card header
+.reference-source__label {
+  font-weight: 500;
+  color: $grey-10;
 }
 
 .reference-source__label,
