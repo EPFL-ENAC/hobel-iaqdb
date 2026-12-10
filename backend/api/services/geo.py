@@ -7,9 +7,11 @@ from functools import lru_cache
 from importlib.resources import files
 
 import rasterio
+import rasterio.windows
 import requests
 from api.config import config
 from api.models.geo import ClimateZone, Elevation, Location
+from api.services.ashrae import ASHRAE_ZONES
 from shapely import Point, STRtree
 from shapely.geometry import shape
 from timezonefinder import TimezoneFinder
@@ -61,6 +63,34 @@ def _climate_raster(precise: bool):
     return rasterio.open(str(files("api") / "data" / name))
 
 
+# ASHRAE 169 zones at 0.25 degree, made by api/scripts/make_ashrae_zones.py
+ASHRAE_RASTER = files("api") / "data" / "ashrae_169_0p25.tif"
+# how far a point in the sea looks for land, in cells (2 cells, about 50 km:
+# the Shanghai city point of the local data lies 2 cells off the grid's land)
+ASHRAE_MAX_CELLS = 2
+# the cell offsets within ASHRAE_MAX_CELLS, the nearest first
+_ASHRAE_NEIGHBORS = sorted(
+    (
+        (r, c)
+        for r in range(-ASHRAE_MAX_CELLS, ASHRAE_MAX_CELLS + 1)
+        for c in range(-ASHRAE_MAX_CELLS, ASHRAE_MAX_CELLS + 1)
+    ),
+    key=lambda rc: rc[0] ** 2 + rc[1] ** 2,
+)
+
+
+@lru_cache(maxsize=1)
+def _ashrae_raster():
+    # value = index in ASHRAE_ZONES + 1, 0 = sea or no data
+    return rasterio.open(str(ASHRAE_RASTER))
+
+
+@lru_cache(maxsize=1)
+def ashrae_zones_geojson() -> bytes:
+    """The gzip-compressed GeoJSON of the ASHRAE zones, for the map."""
+    return (files("api") / "data" / "ashrae_169.geojson.gz").read_bytes()
+
+
 # a point this far from every region of its country has no region (degrees,
 # about 20 km): it covers coasts, the simplified edges of admin1.geojson.gz,
 # and a city located by the center of its box, which can fall in the sea
@@ -83,7 +113,9 @@ def _regions() -> tuple[dict[str, tuple[list[str], STRtree]], STRtree]:
         names.append(feature["properties"]["name"])
         shapes.append(shape(feature["geometry"]))
         land.append(shapes[-1])
-    countries = {cc: (names, STRtree(shapes)) for cc, (names, shapes) in by_country.items()}
+    countries = {
+        cc: (names, STRtree(shapes)) for cc, (names, shapes) in by_country.items()
+    }
     return countries, STRtree(land)
 
 
@@ -135,6 +167,25 @@ class GeoService:
         if value > 0 and value <= 30:
             name = CLIMATE_ZONES[value - 1]
         return ClimateZone(id=value, name=name, lon=lon, lat=lat)
+
+    def readAshraeZone(self, lon: float | None, lat: float | None) -> str | None:
+        """The ASHRAE 169 climate zone of a point (4A, 7), None without a
+        point. A 0.25 degree cell without land (a coast, an estuary, a city
+        box center in the sea) takes the zone of the nearest land cell within
+        ASHRAE_MAX_CELLS cells, else None."""
+        if lon is None or lat is None:
+            return None
+        k = ASHRAE_MAX_CELLS
+        with _raster_lock:
+            raster = _ashrae_raster()
+            row, col = raster.index(lon, lat)
+            window = rasterio.windows.Window(col - k, row - k, 2 * k + 1, 2 * k + 1)
+            cells = raster.read(1, window=window, boundless=True, fill_value=0)
+        for r, c in _ASHRAE_NEIGHBORS:
+            value = int(cells[k + r, k + c])
+            if 0 < value <= len(ASHRAE_ZONES):
+                return ASHRAE_ZONES[value - 1]
+        return None
 
     def readRegion(
         self, lon: float | None, lat: float | None, country: str | None

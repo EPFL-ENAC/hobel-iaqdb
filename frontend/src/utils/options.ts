@@ -1,4 +1,4 @@
-import { KOPPEN_CLIMATES, KOPPEN_GROUPS } from '@/utils/glossary';
+import { ASHRAE_GROUPS, ASHRAE_ZONES, KOPPEN_CLIMATES, KOPPEN_GROUPS } from '@/utils/glossary';
 
 export interface OptionItem {
   value: string;
@@ -15,6 +15,15 @@ export const climateOptions = sortByLabel(
 
 /** The main Köppen groups: the first level of the climate drill. */
 export const climateGroupOptions = KOPPEN_GROUPS.map((g) => ({
+  value: g.code,
+  label: `${g.code}, ${g.name}`,
+}));
+
+/** The ASHRAE 169 zones, in the order of the standard (0A to 8). */
+export const ashraeOptions = ASHRAE_ZONES.map((c) => ({ value: c.code, label: `${c.code}, ${c.name}` }));
+
+/** The ASHRAE 169 thermal numbers: the first level of the climate drill under ASHRAE. */
+export const ashraeGroupOptions = ASHRAE_GROUPS.map((g) => ({
   value: g.code,
   label: `${g.code}, ${g.name}`,
 }));

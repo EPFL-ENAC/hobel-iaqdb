@@ -10,6 +10,8 @@ export interface FilterFields {
   altitudes: { min: number; max: number };
   measurement_years: { min: number; max: number };
   climate_zones: string[];
+  /** ASHRAE 169 zones (#235): kept when the reader switches back to Köppen-Geiger */
+  ashrae_zones: string[];
   study_ids: string[];
   building_types: string[];
   age_groups: string[];
@@ -113,6 +115,7 @@ export const useFiltersStore = defineStore(
     const altitudes = ref({ ...DEFAULT_ALTITUDES });
     const measurement_years = ref({ ...DEFAULT_MEASUREMENT_YEARS });
     const climate_zones = ref<string[]>([]);
+    const ashrae_zones = ref<string[]>([]);
     const study_ids = ref<string[]>([]);
     const building_types = ref<string[]>([]);
     const age_groups = ref<string[]>([]);
@@ -136,6 +139,7 @@ export const useFiltersStore = defineStore(
       altitudes.value = { ...DEFAULT_ALTITUDES };
       measurement_years.value = { ...DEFAULT_MEASUREMENT_YEARS };
       climate_zones.value = [];
+      ashrae_zones.value = [];
       study_ids.value = [];
       building_types.value = [];
       age_groups.value = [];
@@ -162,6 +166,7 @@ export const useFiltersStore = defineStore(
       altitudes,
       measurement_years,
       climate_zones,
+      ashrae_zones,
       study_ids,
       building_types,
       age_groups,

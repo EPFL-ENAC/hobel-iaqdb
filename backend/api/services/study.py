@@ -301,6 +301,7 @@ class StudyService:
             building.region = geo.readRegion(
                 building.long, building.lat, building.country
             )
+            building.ashrae_zone = geo.readAshraeZone(building.long, building.lat)
 
             self.session.add(building)
             await self.session.commit()

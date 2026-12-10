@@ -58,7 +58,6 @@ async def test_count_by_dimension(client, session, clean_db, tmp_path):
     ]
 
 
-
 async def test_count_and_filter_by_region(client, session, clean_db, tmp_path):
     # the country drills to its regions, a region to its cities
     await loaded_fixture(session, clean_db, tmp_path)
@@ -78,6 +77,7 @@ async def test_count_and_filter_by_region(client, session, clean_db, tmp_path):
         },
     )
     assert response.json()["buckets"] == [{"key": ["Zurich"], "n": 1}]
+
 
 async def test_count_datasets_with_parameter_and_filter(
     client, session, clean_db, tmp_path
@@ -528,6 +528,43 @@ async def test_climate_group_drills_into_its_zones(client, session, clean_db):
     assert await counts("city", {"climate_group": "C", "country": "CH"}) == {
         "Zurich": 1
     }
+
+
+async def test_ashrae_group_drills_into_its_zones(client, session, clean_db):
+    cache.clear()
+    fx = await make_catalog(session)
+    session.add_all(
+        [
+            Building(identifier="B3", ashrae_zone="4A", study_id=fx.study_id),
+            Building(identifier="B4", ashrae_zone="4C", study_id=fx.study_id),
+            Building(identifier="B5", ashrae_zone="7", study_id=fx.study_id),
+        ]
+    )
+    await session.commit()
+
+    async def counts(by: str, filter: dict | None = None) -> dict:
+        params = {"entity": "buildings", "by": by}
+        if filter is not None:
+            params["filter"] = json.dumps({"$building": filter})
+        response = await client.get("/stats/metadata", params=params)
+        assert response.status_code == 200, response.text
+        return {b["key"][0]: b["n"] for b in response.json()["buckets"]}
+
+    # B1 and B2 of the catalog have no ASHRAE zone
+    assert await counts("ashrae_group") == {"4": 2, "7": 1, None: 2}
+    assert await counts("ashrae_zone", {"ashrae_group": "4"}) == {"4A": 1, "4C": 1}
+    assert await counts("ashrae_zone", {"ashrae_zone": ["7"]}) == {"7": 1}
+    assert await counts("ashrae_zone", {"ashrae_group": [None]}) == {None: 2}
+    for group in ["9", "4A", [["4"]], 4]:
+        response = await client.get(
+            "/stats/metadata",
+            params={
+                "entity": "buildings",
+                "by": "ashrae_zone",
+                "filter": json.dumps({"$building": {"ashrae_group": group}}),
+            },
+        )
+        assert response.status_code == 422, group
 
 
 async def test_unknown_climate_group_is_refused(client, clean_db):

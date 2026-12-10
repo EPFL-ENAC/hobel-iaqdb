@@ -1,7 +1,7 @@
 from unittest.mock import MagicMock, patch
 
 from api.models.catalog import Building
-from api.scripts.fill_regions import fill_regions
+from api.scripts.fill_locations import fill_locations
 from api.services import geo
 from api.services.catalog_version import CatalogVersionService
 from api.services.geo import GeoService
@@ -70,21 +70,51 @@ def test_read_region():
     assert service.readRegion(6.566, 46.519, "XX") is None
 
 
-async def test_fill_regions(session):
+async def test_fill_locations(session):
     session.add_all(
         [
             Building(identifier="B1", country="CH", long=6.566, lat=46.519),
             Building(identifier="B2", country="CH"),
-            Building(identifier="B3", country="CH", region="Zürich"),
+            Building(
+                identifier="B3",
+                country="CH",
+                long=8.54,
+                lat=47.37,
+                region="Zürich",
+                ashrae_zone="6A",
+            ),
+            # the region known, the zone missing
+            Building(
+                identifier="B4", country="CH", long=8.54, lat=47.37, region="Zürich"
+            ),
         ]
     )
     await session.commit()
-    assert await fill_regions(session) == 1
+    assert await fill_locations(session) == 2
     assert await CatalogVersionService(session).get() == 2
     buildings = (await session.exec(select(Building))).all()
-    assert {b.identifier: b.region for b in buildings} == {
-        "B1": "Vaud",
-        "B2": None,
-        # a region set before is kept
-        "B3": "Zürich",
+    assert {b.identifier: (b.region, b.ashrae_zone) for b in buildings} == {
+        "B1": ("Vaud", "4A"),
+        "B2": (None, None),
+        # what was set before is kept
+        "B3": ("Zürich", "6A"),
+        "B4": ("Zürich", "4A"),
     }
+
+
+def test_read_ashrae_zone():
+    geo = GeoService()
+    places = {
+        "Miami": ((-80.19, 25.76), "1A"),
+        "Phoenix": ((-112.07, 33.45), "2B"),
+        "Seattle": ((-122.33, 47.61), "4C"),
+        "Fairbanks": ((-147.72, 64.84), "8"),
+        "Dubai": ((55.27, 25.20), "0B"),
+    }
+    found = {name: geo.readAshraeZone(*point) for name, (point, _) in places.items()}
+    assert found == {name: zone for name, (_, zone) in places.items()}
+    # a city point in the Yangtze estuary, 2 cells off the land of the grid
+    assert geo.readAshraeZone(122.04, 31.27) == "3A"
+    # no point, or the open sea
+    assert geo.readAshraeZone(None, None) is None
+    assert geo.readAshraeZone(-30.0, 40.0) is None

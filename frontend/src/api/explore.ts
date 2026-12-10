@@ -45,6 +45,7 @@ const ARRAY_CRITERIA = {
     age_group: 'age_groups',
     outdoor_env: 'outdoor_envs',
     climate_zone: 'climate_zones',
+    ashrae_zone: 'ashrae_zones',
   },
   $space: {
     mechanical_ventilation_type: 'mechanical_ventilation_types',
