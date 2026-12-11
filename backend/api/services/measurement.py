@@ -4,7 +4,8 @@ their `statistical` rows into `measurement_statistic`.
 Every row of every file goes to exactly one bin of the LoadReport: loaded,
 statistical, missing, unknown parameter/statistic/unit, unparseable
 value/timestamp. Nothing is guessed: a rejected row is counted and reported,
-never fixed.
+never fixed. The `parameter` column holds a dictionary slug (`co2`), or the
+label of the upload template (`Carbon dioxide`, `CO2`): see parameter_names.
 
 The CSV side is DuckDB (streaming, bounded memory); the database side is
 asyncpg COPY, then compression, continuous aggregate refresh and the
@@ -163,6 +164,19 @@ def _extract_csvs(paths: list[Path], folder: Path) -> list[str]:
     return files
 
 
+def parameter_names(parameters: list[Parameter]) -> dict[str, str]:
+    """Lowercase name -> slug of the names a `parameter` cell may hold: the
+    slug (`co2`, also written `CO2`) and the label (`Carbon dioxide`), as the
+    files of the upload template write them. A label that several parameters
+    share names none of them, and a slug wins over the label of another."""
+    by_label: dict[str, set[str]] = {}
+    for p in parameters:
+        by_label.setdefault(p.label.strip().lower(), set()).add(p.slug)
+    names = {label: slugs.pop() for label, slugs in by_label.items() if len(slugs) == 1}
+    names.update({p.slug.lower(): p.slug for p in parameters})
+    return names
+
+
 def _files_sql(files: list[str]) -> str:
     return "[" + ", ".join("'" + f.replace("'", "''") + "'" for f in files) + "]"
 
@@ -195,7 +209,7 @@ def _classified_sql(files: list[str], columns: set[str]) -> str:
     return f"""
     WITH raw AS (
         SELECT
-            coalesce(trim(parameter), '') AS slug,
+            coalesce(n.name_slug, trim(parameter), '') AS slug,
             coalesce(trim(data_type), '') AS data_type,
             coalesce(trim({c("statistic")}), '') AS statistic,
             nullif(trim(building_id), '') AS building_ident,
@@ -213,6 +227,7 @@ def _classified_sql(files: list[str], columns: set[str]) -> str:
                      THEN NULL ELSE trim({c("inferred_unit")}) END
             ) AS unit
         FROM read_csv({files_sql}, {CSV_OPTIONS})
+        LEFT JOIN parameter_names n ON n.name = lower(trim(parameter))
     ),
     typed AS (
         SELECT r.*, d.factor, d.off, d.unit AS accepted_unit, k.slug AS known_slug,
@@ -297,6 +312,12 @@ class MeasurementReader:
                 for p in parameters
                 for unit, conv in p.conversions.items()
             ],
+        )
+        # named apart from any CSV column: the join leaves the columns unqualified
+        con.execute("CREATE TABLE parameter_names (name VARCHAR, name_slug VARCHAR)")
+        con.executemany(
+            "INSERT INTO parameter_names VALUES (?, ?)",
+            list(parameter_names(parameters).items()),
         )
         con.execute("CREATE TABLE buildings (identifier VARCHAR, id INTEGER)")
         con.executemany(

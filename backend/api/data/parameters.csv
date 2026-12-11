@@ -104,4 +104,4 @@ limonene,Limonene,individual volatile organic compounds,µg/m³,"{""µg/m³"": {
 2_phenoxyethanol,2-Phenoxyethanol,individual volatile organic compounds,µg/m³,"{""µg/m³"": {""factor"": 1}, ""ppb"": {""factor"": 5.650716}}"
 2_propanol_1_2_methoxypropoxy,1-(2-Methoxypropoxy)-2-propanol,individual volatile organic compounds,µg/m³,"{""µg/m³"": {""factor"": 1}, ""ppb"": {""factor"": 6.06135}}"
 diethylene_glycol_monobutyl_ether_acetate,Diethylene glycol monobutyl ether acetate,individual volatile organic compounds,µg/m³,"{""µg/m³"": {""factor"": 1}, ""ppb"": {""factor"": 8.354192}}"
-biocontaminants,Biocontaminants (sequence reads),biocontaminants,sequence reads,"{""sequence reads"": {""factor"": 1}, ""reads/sample"": {""factor"": 1}}"
+biocontaminants,Biocontaminants (sequence reads),biocontaminants,sequence reads,"{""sequence reads"": {""factor"": 1}, ""reads/sample"": {""factor"": 1}, ""CFU/m³"": {""factor"": 1}}"

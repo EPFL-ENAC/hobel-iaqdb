@@ -4,8 +4,8 @@ from datetime import timedelta
 
 import pytest
 from api.models.catalog import Dataset
-from api.models.measurement import DatasetParameter
-from api.services.measurement import MeasurementService
+from api.models.measurement import DatasetParameter, Parameter
+from api.services.measurement import MeasurementService, parameter_names
 from sqlalchemy import text
 from sqlmodel import select
 from tests.fixtures import (
@@ -495,3 +495,29 @@ async def test_cascades_are_index_lookups_even_in_bulk_mode(
         await session.rollback()
         await service.create_bulk_indexes()
     assert "ix_measurement_parameter_ts" in await index_names(session)
+
+
+def test_parameter_names_are_slugs_and_unique_labels():
+    """A template file writes `CO2` or `Carbon dioxide` for `co2`. A label two
+    parameters share names neither, and a slug wins over a label."""
+
+    def parameter(slug: str, label: str) -> Parameter:
+        conversions = {"x": {"factor": 1}}
+        return Parameter(
+            slug=slug, label=label, reference="r", unit="x", conversions=conversions
+        )
+
+    names = parameter_names(
+        [
+            parameter("co2", "Carbon dioxide"),
+            parameter("particle_number", "Particle number concentration"),
+            parameter("particle_number_concentration", "Particle number concentration"),
+            parameter("tvoc", "VOC"),
+            parameter("voc", "Volatile organic compounds"),
+        ]
+    )
+    assert names["co2"] == "co2"
+    assert names["carbon dioxide"] == "co2"
+    assert "particle number concentration" not in names
+    assert names["particle_number_concentration"] == "particle_number_concentration"
+    assert names["voc"] == "voc"

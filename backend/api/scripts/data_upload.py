@@ -7,12 +7,19 @@ Expected layout, one folder per study named by its identifier:
     UPLOAD_DATA/<identifier>/<type>/**/*.csv|*.zip  processed data files
 
 where <type> is e.g. time_series, time_integrated, statistical or
-source_packages. Files are matched to the datasets of metadata.json through
-the `source_outer_file` column of the processed CSV (also inside zips), which
-names the file originally uploaded for that dataset. CSVs without that
-column (raw copies, notes) are not processed files: they are skipped with a
-warning. Datasets that no file refers to are dropped from the import with a
-warning.
+source_packages. Only CSVs and zips of CSVs are read: other files (Excel,
+PDF, notes) are skipped with a warning. Files are matched to the datasets of
+metadata.json through the `source_outer_file` column of the processed CSV
+(also inside zips), which names the file originally uploaded for that
+dataset, or else through the name of the processed file itself. A CSV
+without that column is in the format of the upload template: outside
+source_packages, it is matched by its own name to the file of a dataset,
+and its `parameter` cells may hold the dictionary labels (see
+measurement.parameter_names). In source_packages, such a CSV is the original
+the contributor sent, whose template copy is in a <type> folder: skipped with
+a warning. A dataset with a processed file takes no template file. Datasets
+that no file refers to are dropped from the import with a warning. A study
+duration of a fraction of a month is rounded up, with a warning.
 
 Files are uploaded straight to the study draft on S3, in concurrent parts. A
 re-run only uploads what changed: the MD5 of each file is stored with the S3
@@ -39,6 +46,7 @@ import csv
 import hashlib
 import io
 import json
+import math
 import re
 import sys
 import time
@@ -80,6 +88,10 @@ PART_SIZE = 32 << 20
 # In-flight parts, all files together: bounds memory to CONCURRENCY x PART_SIZE
 # and stays within the connection pool of the shared S3 client
 UPLOAD_CONCURRENCY = 8
+# The folder of the files a contributor sent, as sent: read only when processed
+SOURCE_PACKAGES = "source_packages"
+# The data files: every other file is skipped
+DATA_SUFFIXES = (".csv", ".zip")
 # ANSI color codes of the terminal output
 RED = "31"
 GREEN = "32"
@@ -138,9 +150,12 @@ def first_source_file(stream) -> str | None:
 def source_files(path: Path) -> set[str]:
     """Names of the originally uploaded files a processed file was built from."""
     names = set()
-    if path.suffix == ".zip":
+    if path.suffix.lower() == ".zip":
         with zipfile.ZipFile(path) as archive:
-            for member in zip_csv_members(archive):
+            members = zip_csv_members(archive)
+            if not members:
+                raise NotProcessed("no CSV file in the zip")
+            for member in members:
                 with archive.open(member) as stream:
                     names.add(first_source_file(stream))
     else:
@@ -152,10 +167,20 @@ def source_files(path: Path) -> set[str]:
     return names
 
 
+def template_names(path: Path) -> set[str]:
+    """Names of a file in the upload template format: its own, or the names
+    of its CSVs for a zip."""
+    if path.suffix.lower() != ".zip":
+        return {path.name}
+    with zipfile.ZipFile(path) as archive:
+        return {Path(member).name for member in zip_csv_members(archive)}
+
+
 def match_files_to_datasets(
     folder: Path, draft: StudyDraft, files: list[Path]
 ) -> tuple[list[tuple[DatasetDraft, list[Path]]], list[str]]:
-    """Assign each processed file to exactly one dataset of the draft."""
+    """Assign each data file to exactly one dataset of the draft: a processed
+    file by its `source_outer_file`, a template file by its name."""
     datasets_by_source: dict[str, list[DatasetDraft]] = {}
     for dataset in draft.datasets:
         for child in (dataset.folder or {}).get("children") or []:
@@ -163,30 +188,73 @@ def match_files_to_datasets(
                 dataset
             )
 
-    files_by_dataset: dict[int, list[Path]] = {}
+    processed: dict[int, list[Path]] = {}
+    templates: dict[int, list[Path]] = {}
     warnings = []
+    not_data = []
     for path in files:
+        rel = path.relative_to(folder)
+        if path.suffix.lower() not in DATA_SUFFIXES:
+            not_data.append(rel.as_posix())
+            continue
         try:
             sources = source_files(path)
+        except UnicodeDecodeError:
+            warnings.append(f"{rel} skipped: not UTF-8 text")
+            continue
         except NotProcessed as e:
-            warnings.append(f"{path.relative_to(folder)} skipped: {e}")
+            if rel.parts[0] == SOURCE_PACKAGES:
+                warnings.append(f"{rel} skipped: {e}, an original file")
+                continue
+            names = template_names(path)
+            candidates = {
+                id(d): d
+                for name in names
+                for d in datasets_by_source.get(normalize_name(name), [])
+            }
+            if len(candidates) != 1:
+                warnings.append(
+                    f"{rel} skipped: {e}, and its name matches"
+                    f" {len(candidates)} dataset(s), expected 1"
+                )
+                continue
+            templates.setdefault(candidates.popitem()[0], []).append(path)
             continue
         candidates = {
             id(d): d
             for name in sources
             for d in datasets_by_source.get(normalize_name(name), [])
         }
+        if not candidates:
+            # the dataset may name the processed file instead of the original
+            candidates = {
+                id(d): d
+                for name in template_names(path)
+                for d in datasets_by_source.get(normalize_name(name), [])
+            }
         if len(candidates) != 1:
             raise ValueError(
-                f"{path.relative_to(folder)} built from {sorted(sources)} "
+                f"{rel} built from {sorted(sources)} "
                 f"matches {len(candidates)} dataset(s) "
                 f"{sorted(d.name for d in candidates.values())}, expected 1"
             )
-        files_by_dataset.setdefault(candidates.popitem()[0], []).append(path)
+        processed.setdefault(candidates.popitem()[0], []).append(path)
+    if not_data:
+        shown = ", ".join(not_data[:3]) + (", ..." if len(not_data) > 3 else "")
+        warnings.append(f"{len(not_data)} file(s) skipped, not CSV or zip: {shown}")
 
     matched = []
     for dataset in draft.datasets:
-        paths = files_by_dataset.get(id(dataset))
+        paths = processed.get(id(dataset))
+        template_paths = templates.get(id(dataset), [])
+        if paths and template_paths:
+            # the same rows, once processed: loading both would double them
+            for path in template_paths:
+                warnings.append(
+                    f"{path.relative_to(folder)} skipped: dataset"
+                    f" '{dataset.name}' has a processed file"
+                )
+        paths = paths or template_paths
         if paths:
             matched.append((dataset, paths))
         else:
@@ -198,7 +266,16 @@ def match_files_to_datasets(
 
 def load_study(folder: Path) -> UploadStudy:
     """Read and validate one study folder, without touching DB or S3."""
-    draft = StudyDraft.model_validate_json((folder / "metadata.json").read_text())
+    metadata = json.loads((folder / "metadata.json").read_text())
+    warnings = []
+    duration = metadata.get("duration")
+    if isinstance(duration, float) and not duration.is_integer():
+        # stored in whole months: a campaign of a few days lasts one month
+        metadata["duration"] = math.ceil(duration)
+        warnings.append(
+            f"duration {duration} months rounded up to {metadata['duration']}"
+        )
+    draft = StudyDraft.model_validate(metadata)
     if draft.identifier != folder.name:
         raise ValueError(
             f"folder name does not match metadata identifier '{draft.identifier}'"
@@ -207,7 +284,8 @@ def load_study(folder: Path) -> UploadStudy:
     files = data_files(folder)
     if not files:
         raise ValueError("no data file")
-    dataset_files, warnings = match_files_to_datasets(folder, draft, files)
+    dataset_files, file_warnings = match_files_to_datasets(folder, draft, files)
+    warnings += file_warnings
     return UploadStudy(
         folder=folder, draft=draft, dataset_files=dataset_files, warnings=warnings
     )
