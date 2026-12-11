@@ -1,7 +1,8 @@
 <template>
   <div v-if="benchmark" class="reference-source">
     <span class="reference-source__label row items-center no-wrap q-gutter-x-xs">
-      <span>{{ t('explore_figures.reference_source.label') }}</span>
+      <span v-if="line" class="reference-source__key" aria-hidden="true" />
+      <span>{{ t(`explore_figures.reference_source.${line ? 'legend' : 'label'}`) }}</span>
       <GlossaryTip term="parameter_reference" />
     </span>
     <ReferenceMenu
@@ -12,7 +13,7 @@
     />
     <span class="reference-source__name">
       <span class="reference-source__text">{{ benchmark.source }}</span>
-      <q-icon name="info_outline" size="14px" class="reference-source__info" />
+      <q-icon name="info_outline" size="16px" class="reference-source__info" />
       <q-tooltip max-width="320px" anchor="top middle" self="bottom middle" :offset="[0, 6]">
         <div class="reference-source__tip">
           <p class="reference-source__tip-title">{{ benchmark.source }}</p>
@@ -38,7 +39,8 @@
  * with the value, to pick another one, then the source and a link to it. A
  * tooltip on the source gives institution, year, region, type of limit and
  * averaging period. With `compared`, it also says which means the figure
- * compares with the reference. A pick goes back to the figure.
+ * compares with the reference. With `line`, the label is a legend entry: a
+ * red key and "Red line: reference". A pick goes back to the figure.
  */
 import ReferenceMenu from '@/components/explore/ReferenceMenu.vue';
 import GlossaryTip from '@/components/GlossaryTip.vue';
@@ -50,6 +52,8 @@ const props = defineProps<{
   benchmark: ExploreBenchmark | null;
   /** the figure counts the periods above the reference, at the reference's grain */
   compared?: boolean;
+  /** the figure draws the reference as a red line: the label says so, with a key */
+  line?: boolean;
 }>();
 const emit = defineEmits<{ pick: [benchmark: ExploreBenchmark] }>();
 const { t } = useI18n();
@@ -80,9 +84,22 @@ const comparison = computed(() => {
   gap: 8px;
   min-width: 0;
   margin: 24px 0;
-  font-size: 0.75rem;
-  line-height: 20px;
+  font-size: 0.875rem;
+  line-height: 28px;
   color: $grey-7;
+}
+
+// the label leads the line: as dark as the menus of the card header
+.reference-source__label {
+  font-weight: 500;
+  color: $grey-10;
+}
+
+// the reference line of the charts: same color, same thickness
+.reference-source__key {
+  width: 16px;
+  height: 2px;
+  background: $figure-gap;
 }
 
 .reference-source__label,

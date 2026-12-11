@@ -47,6 +47,7 @@ from api.services.explore.filters import (
     criteria_of,
     parse_filter,
 )
+from api.services.explore.tables import SAMPLE_AVERAGINGS
 from api.services.s3 import s3_client
 from fastapi import HTTPException
 from sqlalchemy import func, or_, text
@@ -185,7 +186,8 @@ def datasets_statement(selection: DownloadSelection):
         or selection.to
         or any(k in criteria for k in ("building", "space", "instrument"))
     ):
-        day = Fact("day")
+        # every record the export holds: the samples too
+        day = Fact("day", samples=SAMPLE_AVERAGINGS)
         stmt = (
             select(*cols, func.sum(day.n).label("n_records"))
             .select_from(

@@ -58,7 +58,7 @@
     <FigureFrame v-else :height="height" :loading="loading" :error="error" :empty="emptyMessage">
       <e-charts autoresize :init-options="initOptions" :option="option" :update-options="updateOptions" />
     </FigureFrame>
-    <ReferenceSource v-if="!emptyMessage" :parameter="parameter" :benchmark="benchmark" @pick="pick" />
+    <ReferenceSource v-if="!emptyMessage" :parameter="parameter" :benchmark="benchmark" line @pick="pick" />
     <!-- its download sits in the card's export menu, its dialog here, so it opens once the menu closes -->
     <RelationshipDownload v-if="metric && parameter && !emptyMessage" :x="metric" :y="parameter" :count="observationCount" />
     <template #footer>

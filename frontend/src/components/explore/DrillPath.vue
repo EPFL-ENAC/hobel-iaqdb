@@ -7,7 +7,7 @@
       :aria-label="t('explore_figures.drill_back', { level: steps[currentIndex - 1]?.label })"
       @click.stop="emit('pop', currentIndex - 1)"
     >
-      <q-icon name="arrow_back" size="14px" />
+      <q-icon name="arrow_back" size="16px" />
       <q-tooltip>{{ t('explore_figures.drill_back', { level: steps[currentIndex - 1]?.label }) }}</q-tooltip>
     </button>
     <span class="drill-path__current">{{ steps[currentIndex]?.label }}</span>
@@ -80,12 +80,12 @@ const currentIndex = computed(() => Math.max(0, props.steps.findIndex((step) => 
 .drill-path__dots {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 5px;
 }
 
 .drill-path__dot {
-  width: 7px;
-  height: 7px;
+  width: 8px;
+  height: 8px;
   padding: 0;
   border: 1px solid $grey-6;
   border-radius: 50%;

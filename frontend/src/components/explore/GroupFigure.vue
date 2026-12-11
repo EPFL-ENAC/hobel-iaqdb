@@ -26,7 +26,7 @@
         @select="onSelect"
       />
     </FigureFrame>
-    <ReferenceSource v-if="!emptyMessage" :parameter="parameter" :benchmark="benchmark" @pick="onReference" />
+    <ReferenceSource v-if="!emptyMessage" :parameter="parameter" :benchmark="benchmark" line @pick="onReference" />
     <template #footer>
       <button v-if="hasMore" type="button" class="figure-link" @click="showAll = true">
         {{ t('ranked_bars.show_all', { count: rows.length }) }}
@@ -317,7 +317,6 @@ const note = computed(() => {
   const parts = [
     t('explore_figures.groups.reading', { level: name, means: t(`explore_figures.means_of.${shownGrain.value}`) }),
   ];
-  if (reference.value !== null) parts.push(t('explore_figures.reference_line'));
   if (!level.datasets) parts.push(t('explore_figures.caveat', { level: name }));
   if (hiddenText.value) parts.push(hiddenText.value);
   return parts.join(' ');

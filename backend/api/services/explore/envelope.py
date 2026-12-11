@@ -8,7 +8,7 @@ from api.models.explore import Bucket, ExploreQuery, ExploreResult, Meta
 from api.models.measurement import Parameter
 from api.services.explore.dimensions import DimensionSpec
 from api.services.explore.filters import apply_fact_filter
-from api.services.explore.tables import measurement_day
+from api.services.explore.tables import SAMPLE_AVERAGINGS, day_rows
 from fastapi import HTTPException
 from sqlmodel import select
 from sqlmodel.ext.asyncio.session import AsyncSession
@@ -75,9 +75,9 @@ async def available_parameters(
     session: AsyncSession, query: ExploreQuery, filter: dict
 ) -> list[str]:
     """Slugs that do have data under the same filter and time range: the
-    empty-state suggestion. Read from the daily aggregate so building and
-    space criteria apply to the rows themselves."""
-    day = measurement_day
+    empty-state suggestion. Read from the daily aggregate and every sample,
+    so building and space criteria apply to the rows themselves."""
+    day = day_rows(SAMPLE_AVERAGINGS)
     statement = select(day.c.parameter).distinct()
     if query.from_:
         statement = statement.where(day.c.day >= query.from_)

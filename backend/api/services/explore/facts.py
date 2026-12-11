@@ -14,7 +14,9 @@ from api.services.explore.filters import (
 )
 from api.services.explore.tables import (
     GRAIN_TABLES,
+    SAMPLE_AVERAGINGS,
     WITHOUT_ID_INDEXES,
+    day_rows,
     measurement_hour_bin,
 )
 from fastapi import HTTPException
@@ -36,22 +38,35 @@ JOINS = {
 
 
 class Fact:
-    """A grain's table with its time and value columns, possibly aliased."""
+    """A grain's table with its time and value columns, possibly aliased.
+
+    At grain=day, `samples` adds the samples of these averaging periods to
+    `measurement_day` (docs/236-non-continuous-samples.md): `("day",)` for
+    the daily values, `SAMPLE_AVERAGINGS` to count every record. Without
+    it, the day is the continuous readings only."""
 
     # the entities a row joins: each reading has its own instrument
     entities = ("study", "building", "space", "dataset", "instrument")
 
-    def __init__(self, grain: str, alias: str | None = None):
+    def __init__(
+        self, grain: str, alias: str | None = None, samples: tuple[str, ...] = ()
+    ):
         table, time, value, n = GRAIN_TABLES[grain]
+        # whether a filter goes in as a literal list of ids (filters.py)
+        self.indexed = table.name not in WITHOUT_ID_INDEXES
+        if samples:
+            if grain != "day":
+                raise ValueError(f"samples are by day, not by {grain}")
+            table = day_rows(samples, alias or "day_rows")
+        elif alias:
+            table = table.alias(alias)
         self.grain = grain
-        self.table = table.alias(alias) if alias else table
+        self.table = table
         self.time = self.table.c[time]
         self.value = self.table.c[value]
         # readings behind a row: 1 at raw, the bucket count otherwise
         self.n = self.table.c[n] if n else None
         self.c = self.table.c
-        # whether a filter goes in as a literal list of ids (filters.py)
-        self.indexed = table.name not in WITHOUT_ID_INDEXES
 
     def frame(self) -> Frame:
         t = self.table
@@ -102,15 +117,16 @@ class BinFact(Fact):
 
 class SpaceFact(Fact):
     """grain=space: one row per (dataset, space, parameter), the mean of its
-    readings over the query period, from `measurement_day`. Long-term
-    references (annual guidelines) compare with it. The period, the
-    parameters and the filter apply inside, so `where` adds nothing."""
+    readings over the query period, from `measurement_day` and every sample
+    longer than one hour. Long-term references (annual guidelines) compare
+    with it. A sample counts as one reading. The period, the parameters and
+    the filter apply inside, so `where` adds nothing."""
 
     # a space mean pools the instruments of the space: no instrument key
     entities = ("study", "building", "space", "dataset")
 
     def __init__(self, query: ExploreQuery, filter: dict):
-        day = Fact("day")
+        day = Fact("day", samples=SAMPLE_AVERAGINGS)
         keys = (
             day.c.dataset_id,
             day.c.study_id,

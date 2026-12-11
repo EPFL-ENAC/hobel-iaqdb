@@ -36,7 +36,7 @@ const selectedLabel = computed(() => props.options.find((opt) => opt.value === p
   // never wider than the card: a long choice is cut short instead
   max-width: 100%;
   min-width: 0;
-  font-size: 0.875rem;
+  font-size: 0.9375rem;
   color: $grey-10;
 }
 
@@ -73,6 +73,12 @@ const selectedLabel = computed(() => props.options.find((opt) => opt.value === p
   :deep(.q-field__native) {
     flex-wrap: nowrap;
     min-width: 0;
+  }
+
+  // the choice stands out from its label, to be seen at first glance (survey, #236)
+  :deep(.q-field__native) {
+    font-size: 0.9375rem;
+    font-weight: 500;
   }
 
   :deep(.q-field__native > span) {
