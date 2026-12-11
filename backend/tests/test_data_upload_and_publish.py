@@ -82,7 +82,126 @@ def test_data_upload_skips_csv_that_is_not_processed(tmp_path: Path):
     (folder / "META" / "home.csv").write_text("ID,Country\nH01,Ireland\n")
     study = data_upload.load_study(folder)
     assert [d.name for d, _ in study.dataset_files] == ["D1"]
-    assert study.warnings == ["META/home.csv skipped: no `source_outer_file` column"]
+    assert study.warnings == [
+        "META/home.csv skipped: no `source_outer_file` column,"
+        " and its name matches 0 dataset(s), expected 1"
+    ]
+
+
+TEMPLATE_COLUMNS = (
+    "parameter,value,real_unit,timestamp,building_id,space_id,instrument_id,"
+    "data_type,start_timestamp,end_timestamp"
+)
+
+
+def template_csv(path: Path, lines: list[str]) -> Path:
+    """A CSV in the upload template format: no `source_outer_file`, the
+    parameters as their labels."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("\n".join([TEMPLATE_COLUMNS, *lines]) + "\n", encoding="utf-8")
+    return path
+
+
+def template_folder(tmp_path: Path) -> Path:
+    """A study folder whose dataset file is in the template format, next to
+    the originals the contributor sent in source_packages."""
+    folder = upload_folder(tmp_path, [])
+    (folder / "time_series" / "d1_long.csv").unlink()
+    template_csv(
+        folder / "time_series" / "d1.csv",
+        [
+            "CO2,400,ppm,2024-01-01 10:00:00,B1,S1,I1,time_series,,",
+            "Carbon dioxide,410,ppm,2024-01-01 10:05:00,B1,S1,I1,time_series,,",
+            "Air temperature,21.5,°C,2024-01-01 10:00:00,B1,S1,I1,time_series,,",
+            "Occupancy,2,,2024-01-01 10:00:00,B1,S1,I1,time_series,,",
+        ],
+    )
+    sources = folder / "source_packages"
+    # the original of d1.csv: the same rows, read only through its copy
+    template_csv(
+        sources / "d1.csv", ["CO2,400,ppm,1/1/2024 10:00,B1,S1,I1,time_series,,"]
+    )
+    # an Excel file is a zip, not UTF-8: byte 14 is not text
+    (sources / "metadata.xlsm").write_bytes(b"PK\x03\x04" + b"\x00" * 10 + b"\xbc")
+    (sources / "raw").mkdir()
+    with zipfile.ZipFile(sources / "raw" / "sent.zip", "w") as archive:
+        archive.writestr("sent/data.zip", b"")
+        archive.writestr("sent/metadata.xlsx", b"")
+    return folder
+
+
+def test_data_upload_reads_template_files(tmp_path: Path):
+    """A study without processed files: the template CSV of the type folder
+    is matched by name, its labels read as slugs, the originals skipped."""
+    folder = template_folder(tmp_path)
+    study = data_upload.load_study(folder)
+    assert [
+        (d.name, [p.relative_to(folder).as_posix() for p in paths])
+        for d, paths in study.dataset_files
+    ] == [("D1", ["time_series/d1.csv"])]
+    assert study.warnings == [
+        "source_packages/d1.csv skipped: no `source_outer_file` column,"
+        " an original file",
+        "source_packages/raw/sent.zip skipped: no CSV file in the zip,"
+        " an original file",
+        "1 file(s) skipped, not CSV or zip: source_packages/metadata.xlsm",
+    ]
+    [line] = data_upload.check_measurements(study, read_parameters())
+    assert line.startswith("D1: loaded 3,"), line
+    assert "unknown parameter 1 (1 slugs)" in line
+
+
+def test_data_upload_matches_a_processed_file_by_its_name(tmp_path: Path):
+    """The dataset names the processed file, not the original it was built
+    from."""
+    from tests.fixtures import Fixture
+
+    fx = Fixture(study_id=0, buildings={}, spaces={}, datasets={}, files={})
+    folder = upload_folder(tmp_path, d1_rows(fx))
+    processed = folder / "time_series" / "d1_long.csv"
+    lines = processed.read_text().splitlines()
+    index = lines[0].split(",").index("source_outer_file")
+    renamed = [lines[0]]
+    for line in lines[1:]:
+        cells = line.split(",")
+        cells[index] = "original upload.csv"
+        renamed.append(",".join(cells))
+    (folder / "time_series" / "d1.csv").write_text("\n".join(renamed) + "\n")
+    processed.unlink()
+    study = data_upload.load_study(folder)
+    assert [[p.name for p in paths] for _, paths in study.dataset_files] == [["d1.csv"]]
+    assert study.warnings == []
+
+
+def test_data_upload_rounds_a_duration_up_to_months(tmp_path: Path):
+    """A campaign of a few days lasts one month: duration is whole months."""
+    folder = template_folder(tmp_path)
+    metadata = json.loads((folder / "metadata.json").read_text())
+    metadata["duration"] = 0.085
+    (folder / "metadata.json").write_text(json.dumps(metadata))
+    study = data_upload.load_study(folder)
+    assert study.draft.duration == 1
+    assert study.warnings[0] == "duration 0.085 months rounded up to 1"
+
+
+def test_data_upload_prefers_the_processed_file(tmp_path: Path):
+    """A dataset with a processed file takes no template file: both hold the
+    same rows."""
+    from tests.fixtures import Fixture
+
+    fx = Fixture(study_id=0, buildings={}, spaces={}, datasets={}, files={})
+    folder = upload_folder(tmp_path, d1_rows(fx))
+    template_csv(
+        folder / "time_series" / "d1.csv",
+        ["CO2,400,ppm,2024-01-01 10:00:00,B1,S1,I1,time_series,,"],
+    )
+    study = data_upload.load_study(folder)
+    assert [[p.name for p in paths] for _, paths in study.dataset_files] == [
+        ["d1_long.csv"]
+    ]
+    assert study.warnings == [
+        "time_series/d1.csv skipped: dataset 'D1' has a processed file"
+    ]
 
 
 def test_report_study_colors_only_on_a_terminal(tmp_path: Path, capsys, monkeypatch):
