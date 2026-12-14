@@ -526,7 +526,6 @@ export default {
       tip_middle: 'Middle half {low} – {high}',
       tip_range: '5th–95th percentile {low} – {high}',
       tip_count: '{count} {periods}',
-      legend_reference: 'Red: reference {value}',
       legend_median: 'dashed: database median {value}',
       line_reference: 'reference {value}',
       line_median: 'database median {value}',
@@ -691,7 +690,6 @@ export default {
     counted_by: '{entities} by {aspect}',
     counted_reading: 'One bar is one {level}: the number of {entities} in it.',
     counted_overlap: 'A {entity} that covers several {levels} counts in each of them.',
-    reference_line: 'The red line is the reference.',
     /** the groups below the minimum sample size (#232) */
     hidden_groups:
       'Not shown: 1 {level} with fewer than {min} spaces. | Not shown: {count} {level}, each with fewer than {min} spaces.',
@@ -764,6 +762,7 @@ export default {
     },
     reference_source: {
       label: 'Reference',
+      legend: 'Red line: reference',
       link: 'Source',
       compared: {
         hour: 'Compared with hourly means.',
