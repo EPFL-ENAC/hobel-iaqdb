@@ -11,6 +11,7 @@ from sqlmodel import select
 from tests.fixtures import (
     CSV_COLUMNS,
     D1_REPORT,
+    DAILY_SAMPLES,
     DAYS,
     START,
     Row,
@@ -193,11 +194,22 @@ async def test_continuous_aggregates_match_raw(session, clean_db, tmp_path):
                 ).bindparams(slug=slug, space=fx.spaces[space])
             )
         ).all()
-        expected_days = daily(points)
+        readings = [p for p in points if p not in DAILY_SAMPLES]
+        expected_days = daily(readings)
         assert [d.day for d in days] == sorted(expected_days)
         for d in days:
             assert d.n == len(expected_days[d.day])
             assert d.mean == pytest.approx(mean(expected_days[d.day]))
+    # the 24-h sample is a daily value of its own (#236)
+    samples = (
+        await session.exec(
+            text("SELECT day, averaging, n, mean FROM measurement_sample")
+        )
+    ).all()
+    assert [(s.day, s.averaging, s.n, s.mean) for s in samples] == [
+        (START + timedelta(days=DAYS), "day", 1, pytest.approx(value))
+        for _, value in DAILY_SAMPLES
+    ]
 
 
 async def test_statistical_rows_are_stored_apart(session, clean_db, tmp_path):
@@ -325,6 +337,82 @@ async def test_time_series_falls_back_to_start_timestamp(session, clean_db, tmp_
     path = write_csv(tmp_path / "start_only.csv", [row])
     report = await MeasurementService(clean_db).load(fx.datasets["D2"], [path])
     assert report.loaded == 1 and report.unparseable_timestamp == 0
+
+
+async def test_each_particle_size_is_a_parameter(session, clean_db, tmp_path):
+    """A particle count under one slug, with its size in `context_json`, loads
+    under the parameter of its size (docs/236-particle-number-size-bins.md).
+    A size with no parameter, a size the load cannot read, and a fluorescent
+    count, is an unknown parameter: no size is mixed with another."""
+    fx = await make_fixture(session, tmp_path)
+    slug = "particle_number_concentration"
+
+    def count(value, unit="#/cm³", parameter=slug, **context):
+        return Row(
+            "D2",
+            "B2",
+            "S3",
+            parameter,
+            value,
+            unit,
+            timestamp=START.isoformat(),
+            context=json.dumps(context) if context else "",
+        )
+
+    rows = [
+        count("100", particle_size_threshold_um="1", original_parameter="pn1"),
+        count("200", "#/L", particle_size_threshold_um="2.5"),
+        count("30", particle_size_bin="0.3-0.5 µm"),
+        count("41", particle_size_bin="0.5–1 µm"),
+        count("40", particle_size_bin_lower_um="0.5", particle_size_bin_upper_um="1.0"),
+        count("5000", particle_size_fraction="ultrafine particles"),
+        # no size: the count of every size the instrument sees
+        count("700"),
+        count("800", measurement_state="raw"),
+        # the size key of another parameter changes nothing
+        count("12", "µg/m³", "pm2_5", particle_size_threshold_um="1"),
+        # unknown parameters
+        count("50", particle_size_bin="0.3-1 µm"),
+        count("70", particle_size_bin="> 10 µm"),
+        count("80", particle_size_threshold_um="PM1"),
+        count("90", particle_size_bin_lower_um="0.3"),
+        count(
+            "60",
+            fluorescence_class="FL1",
+            particle_size_bin_lower_um="0.5",
+            particle_size_bin_upper_um="0.6",
+        ),
+    ]
+    path = write_csv(tmp_path / "sizes.csv", rows)
+    report = await MeasurementService(clean_db).load(fx.datasets["D2"], [path])
+    assert report.unknown_parameter == {
+        f"{slug} [0.3-1.0 µm]": 1,
+        f"{slug} [> 10 µm]": 1,
+        f"{slug} [PM1]": 1,
+        f"{slug} [0.3]": 1,
+        f"{slug} [FL1 0.5-0.6 µm]": 1,
+    }
+    loaded = (
+        await session.execute(
+            text(
+                "SELECT parameter, value FROM measurement"
+                " WHERE dataset_id = :id AND ts = :ts"
+            ).bindparams(id=fx.datasets["D2"], ts=START)
+        )
+    ).all()
+    assert sorted(loaded) == sorted(
+        [
+            ("pn1", 100.0),
+            ("pn25", 0.2),
+            ("pn_0_3_0_5", 30.0),
+            ("pn_0_5_1", 40.0),
+            ("pn_0_5_1", 41.0),
+            ("total_ufp", 5000.0),
+            (slug, 700.0),
+            (slug, 800.0),
+            ("pm2_5", 12.0),
+        ]
+    )
 
 
 def write_columns(path, columns, rows):

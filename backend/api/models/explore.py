@@ -90,7 +90,18 @@ class ExploreQuery(BaseModel):
     to: date | None = None
     parameters: list[str] = Field(default_factory=list, max_length=MAX_PARAMETERS)
     by: list[str] = Field(default_factory=list, max_length=MAX_DIMENSIONS)
-    grain: Grain | None = None
+    grain: Grain | None = Field(
+        default=None,
+        description=(
+            "The time step of the values, `day` by default. A sample with an end"
+            " time (a passive sampler, a 24-hour filter) is in a grain by its"
+            " length (docs/236-non-continuous-samples.md). At `hour`, a sample"
+            " longer than one hour is left out. At `day`, `count` counts every"
+            " sample on the day it starts, and `stats` and `exceedance` read the"
+            " samples of up to 25 hours. So the record counts of one filter can"
+            " differ between `hour` and `day`."
+        ),
+    )
     qualifier: list[str] = Field(default_factory=list)
     threshold: float | None = None
     entity: Entity | None = None

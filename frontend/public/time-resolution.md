@@ -32,4 +32,16 @@ The record counts, for example in "Records by pollutant", count each reading bef
 
 Explore leaves out summary statistics that a study reports, for example a monthly mean or a 95th percentile. The database keeps them, but the charts do not show them yet.
 
-Explore includes samples taken over several days, for example from passive samplers. Each sample counts as one reading in the first hour and on the first day of its period. The charts can thus compare a mean over several days with an hourly or daily reference. Such a comparison cannot tell whether the concentration went above a short-term reference. This applies most to formaldehyde, nitrogen dioxide and benzene.
+#### Samples taken over a period
+
+Some instruments give one value for a whole period, for example a passive sampler left in a room for 7 days, or a filter weighed after 24 hours. Explore gives each sample an averaging time from the length of its period:
+
+| Length of the sample | Averaging time | Charts that show it |
+| --- | --- | --- |
+| 1 hour or less | 1 hour | every chart, as a reading |
+| more than 1 hour, up to 25 hours | 1 day | the charts of daily means and of the mean of each space |
+| more than 25 hours | long term | the charts of the mean of each space |
+
+A daily sample counts as one daily mean on the day it starts. The limit is 25 hours and not 24, because a 24-hour sampler often stops some minutes late. A sample of several days or weeks does not show in the charts of hourly or daily means, because its mean is not an hourly or a daily mean. With a long-term reference, the chart compares the mean of each space with the reference, and the samples of the space count in that mean. A sample counts as one reading.
+
+The relationship charts leave out every sample longer than one hour. The record counts include every sample, on the day it starts.

@@ -18,6 +18,9 @@ from sqlmodel.ext.asyncio.session import AsyncSession
 
 START = datetime(2023, 3, 1, 0, 0)
 DAYS = 6
+# the 24-h PM2.5 sample of D2, as (start, value): a daily value, not an hourly
+# one (docs/236-non-continuous-samples.md), so `hourly` leaves it out
+DAILY_SAMPLES = {(START + timedelta(days=DAYS), 12.0)}
 CSV_COLUMNS = [
     "project_id",
     "project_name",
@@ -81,6 +84,7 @@ class Row:
     instrument: str = "I1"
     statistic: str = ""
     qualifier: str = ""
+    context: str = ""
 
     def as_csv(self) -> dict:
         return {
@@ -98,6 +102,7 @@ class Row:
             "real_unit": self.unit,
             "inferred_unit": self.inferred_unit,
             "value_qualifier": self.qualifier,
+            "context_json": self.context,
         }
 
 
@@ -234,6 +239,7 @@ def d2_rows(fx: Fixture) -> list[Row]:
         )
     )
     fx.series[("pm2_5", "S3")].append((start, 12.0))
+    assert (start, 12.0) in DAILY_SAMPLES
     return rows
 
 
@@ -333,6 +339,8 @@ async def make_fixture(session: AsyncSession, tmp_path: Path) -> Fixture:
 def hourly(points: list[tuple[datetime, float]]) -> dict[datetime, list[float]]:
     buckets: dict[datetime, list[float]] = {}
     for t, v in points:
+        if (t, v) in DAILY_SAMPLES:
+            continue
         buckets.setdefault(t.replace(minute=0, second=0, microsecond=0), []).append(v)
     return buckets
 

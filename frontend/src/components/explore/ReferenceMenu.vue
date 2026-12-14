@@ -7,7 +7,7 @@
   >
     <span class="reference-menu__mark" aria-hidden="true" />
     <span class="reference-menu__value">{{ selectedLabel }}</span>
-    <q-icon name="arrow_drop_down" size="16px" class="reference-menu__arrow" />
+    <q-icon name="arrow_drop_down" size="20px" class="reference-menu__arrow" />
     <q-menu anchor="bottom left" self="top left" @before-show="reset">
       <div class="reference-menu__panel">
         <q-input
@@ -172,13 +172,13 @@ const groups = computed(() =>
   gap: 5px;
   max-width: 100%;
   min-width: 0;
-  height: 20px;
-  padding: 0 2px 0 7px;
+  height: 28px;
+  padding: 0 4px 0 10px;
   border: 1px solid rgba($figure-gap, 0.45);
-  border-radius: 10px;
+  border-radius: 14px;
   background: rgba($figure-gap, 0.06);
   font: inherit;
-  font-size: 0.75rem;
+  font-size: 0.875rem;
   font-weight: 500;
   color: $grey-10;
   white-space: nowrap;
@@ -196,7 +196,7 @@ const groups = computed(() =>
 }
 
 .reference-menu--single {
-  padding-right: 7px;
+  padding-right: 10px;
   cursor: default;
 
   &:hover {

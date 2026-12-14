@@ -28,6 +28,7 @@ from api.services.explore.facts import Fact, check_raw_cap, whole_months
 from api.services.explore.filters import parse_filter, resolve_fact_filter
 from api.services.explore.load import heavy, sort_memory
 from api.services.explore.schema import METRICS
+from api.services.explore.tables import SAMPLE_AVERAGINGS
 from fastapi import HTTPException
 from sqlalchemy import and_, case, func, literal, tuple_, union_all
 from sqlmodel import col, select
@@ -247,7 +248,10 @@ class RelationshipService:
             n=0,
             version=version,
         )
-        return await finish(self.session, query, filter, meta, buckets, specs)
+        # `Fact(grain)`: the raw readings hold every sample, the day and
+        # the hour none
+        samples = SAMPLE_AVERAGINGS if grain == "raw" else ()
+        return await finish(self.session, query, filter, meta, buckets, specs, samples)
 
     async def _dispatch(self, agg, grain, query, filter, slugs, specs):
         """The buckets of the route and the grain its meta reports."""

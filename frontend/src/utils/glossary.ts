@@ -328,13 +328,18 @@ const CORE_ENTRIES: readonly GlossaryEntry[] = [
     term: 'Particle number concentration',
     category: 'pollutants',
     definition:
-      'Count of airborne particles per unit volume of air (typically in #/cm³), sensitive to ultrafine particles that carry little mass.',
+      'Count of airborne particles per unit volume of air (typically in #/cm³), sensitive to ultrafine particles that carry little mass. A size limit (≤1 µm) counts every particle up to that size. A size bin (0.3 to 0.5 µm) counts only the particles in that range.',
     aliases: [
       'particle number concentration',
       'particle_number',
       'pn1',
       'pn25',
       'pn10',
+      'pn_0_3_0_5',
+      'pn_0_5_1',
+      'pn_1_2_5',
+      'pn_2_5_5',
+      'pn_5_10',
     ],
   },
   {

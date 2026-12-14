@@ -1,5 +1,6 @@
-"""`GET /stats/measurements`: group-by over `measurement_day`,
-`measurement_hour`, the raw hypertable or the long-term mean of each space."""
+"""`GET /stats/measurements`: group-by over `measurement_day` with the
+samples of a day, `measurement_hour`, the raw hypertable or the long-term
+mean of each space."""
 
 import math
 
@@ -30,7 +31,7 @@ from api.services.explore.filters import (
     resolve_fact_filter,
 )
 from api.services.explore.load import heavy
-from api.services.explore.tables import instrument_links
+from api.services.explore.tables import SAMPLE_AVERAGINGS, instrument_links
 from fastapi import HTTPException
 from sqlalchemy import and_, func, literal_column
 from sqlmodel import col, select
@@ -46,6 +47,27 @@ MIN_GROUP_SPACES = 3
 SAMPLED = ("stats", "exceedance")
 # the sample of a group without rows: no dataset, building or space (`_sample`)
 NO_SAMPLE = (0, 0, 0)
+
+
+def query_samples(agg: str, grain: str) -> tuple[str, ...]:
+    """The averaging periods of the samples that a query reads. A sample
+    longer than one hour is a daily value up to 25 hours, a long-term one
+    above: the daily stats and exceedance read the daily samples. The daily
+    counts, the space means, the coverage and the raw readings hold every
+    sample, hour and month none (docs/236-non-continuous-samples.md)."""
+    if agg == "coverage" or grain in ("space", "raw"):
+        return SAMPLE_AVERAGINGS
+    if grain != "day":
+        return ()
+    return SAMPLE_AVERAGINGS if agg == "count" else ("day",)
+
+
+def day_fact(agg: str, grain: str) -> Fact:
+    """The fact of a grain other than space, with the samples of
+    `query_samples`."""
+    if grain != "day":
+        return Fact(grain)
+    return Fact("day", samples=query_samples(agg, grain))
 
 
 def _sample(fact: Fact) -> list:
@@ -104,13 +126,14 @@ class MeasurementQueryService:
             version=version,
             min_spaces=MIN_GROUP_SPACES if agg in SAMPLED else None,
         )
-        return await finish(self.session, query, filter, meta, buckets, specs)
+        samples = query_samples(agg, grain)
+        return await finish(self.session, query, filter, meta, buckets, specs, samples)
 
     async def _aggregate(self, agg, grain, query, filter, specs) -> list[Bucket]:
         width = bins.width_for(agg, grain, query, specs)
         if width is not None:
             return await self._binned(agg, width, query, filter, specs)
-        fact = SpaceFact(query, filter) if grain == "space" else Fact(grain)
+        fact = SpaceFact(query, filter) if grain == "space" else day_fact(agg, grain)
         frame = fact.frame()
         keys = [spec.column(frame) for spec in specs]
         measures = self._measures(agg, fact, query)
