@@ -1,15 +1,19 @@
 <template>
   <div class="figure-frame" :class="`figure-frame--${fit}`" :style="`min-height: ${height}px;`">
     <slot />
-    <div v-if="message" class="figure-frame__message text-caption" :class="error ? 'text-negative' : 'text-grey-7'">
+    <div
+      v-if="message"
+      class="figure-frame__message text-caption"
+      :class="error ? 'text-negative' : 'text-grey-7 figure-frame__message--settled'"
+    >
       {{ message }}
     </div>
-    <q-inner-loading :showing="loading && !message">
-      <div v-if="slowShown" class="figure-frame__slow">
-        <q-spinner size="24px" color="grey-7" />
+    <q-inner-loading :showing="loading" class="figure-frame__loading" transition-duration="200">
+      <q-spinner size="28px" color="grey-5" :thickness="3" />
+      <div v-if="slow" class="figure-frame__slow">
+        <q-spinner size="20px" color="grey-6" :thickness="3" />
         <span class="text-body2 text-grey-9">{{ slow }}</span>
       </div>
-      <q-spinner v-else size="42px" color="grey-7" />
     </q-inner-loading>
   </div>
 </template>
@@ -18,7 +22,10 @@
 /**
  * The plot area of a figure: at least a set height, whatever its state, and
  * as tall as the card allows; an empty or failed load is said over it, and
- * a load that runs long says so in a panel over it.
+ * a load that runs long says so in a panel over it. While a load runs, only
+ * a small spinner shows: never a message about data that is not in yet.
+ * The delays are CSS animations: the spinner and the message mount anew with
+ * each load, so each starts its delay again.
  */
 interface Props {
   height?: number | undefined;
@@ -31,7 +38,7 @@ interface Props {
    * a box with a definite size; `content`: the frame is as tall as its content
    */
   fit?: 'fill' | 'content';
-  /** said with the spinner once a load runs past `SLOW_AFTER` */
+  /** said with the spinner once a load runs past a second */
   slow?: string;
 }
 
@@ -45,23 +52,11 @@ const props = withDefaults(defineProps<Props>(), {
 });
 const { t } = useI18n();
 
-/** ms before a load is said to take a while: a quick one never flashes it */
-const SLOW_AFTER = 1000;
-const slowShown = ref(false);
-let slowTimer: ReturnType<typeof setTimeout> | undefined;
-
-watch(
-  () => props.loading,
-  (loading) => {
-    clearTimeout(slowTimer);
-    slowShown.value = false;
-    if (loading && props.slow) slowTimer = setTimeout(() => (slowShown.value = true), SLOW_AFTER);
-  },
-  { immediate: true },
-);
-onBeforeUnmount(() => clearTimeout(slowTimer));
-
-const message = computed(() => (props.error ? `${t('plots.error')}: ${props.error}` : props.empty));
+/** the message of a failed or empty load: none while a load runs */
+const message = computed(() => {
+  if (props.loading) return '';
+  return props.error ? `${t('plots.error')}: ${props.error}` : props.empty;
+});
 </script>
 
 <style scoped lang="scss">
@@ -78,8 +73,32 @@ const message = computed(() => (props.error ? `${t('plots.error')}: ${props.erro
   inset: 0;
 }
 
-// a panel of its own: said over the figure, it must not read through it
+// a light veil: the old figure stays faintly in view under the spinner
+.figure-frame__loading {
+  background: rgba(255, 255, 255, 0.7);
+}
+
+// shows after a while, as long as the element stays mounted
+@keyframes figure-frame-appear {
+  from {
+    opacity: 0;
+    visibility: hidden;
+  }
+  to {
+    opacity: 1;
+    visibility: visible;
+  }
+}
+
+// a panel of its own: said over the figure, it must not read through it;
+// it covers the small spinner once a load runs past a second, so a quick
+// load never flashes it
 .figure-frame__slow {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  animation: figure-frame-appear 150ms ease-out 1s both;
   display: flex;
   align-items: center;
   gap: 12px;
@@ -100,5 +119,11 @@ const message = computed(() => (props.error ? `${t('plots.error')}: ${props.erro
   padding: 16px;
   background: white;
   text-align: center;
+}
+
+// a figure settles its menus and then loads: an empty message waits a
+// moment, so that it does not flash in the gap between the two
+.figure-frame__message--settled {
+  animation: figure-frame-appear 150ms ease-out 250ms both;
 }
 </style>
