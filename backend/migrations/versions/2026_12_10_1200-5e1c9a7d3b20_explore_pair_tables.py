@@ -17,7 +17,7 @@ statement is a copy of `BUILD_SQL` in `api/services/explore/pair_moments.py`:
 a change there needs a migration that builds the table again.
 
 Revision ID: 5e1c9a7d3b20
-Revises: 84758ea77961
+Revises: e5a1c3f7d902
 Create Date: 2026-12-10 12:00:00
 
 """
@@ -29,7 +29,7 @@ from sqlalchemy.dialects import postgresql
 
 # revision identifiers, used by Alembic.
 revision: str = "5e1c9a7d3b20"
-down_revision: Union[str, None] = "84758ea77961"
+down_revision: Union[str, None] = "e5a1c3f7d902"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
