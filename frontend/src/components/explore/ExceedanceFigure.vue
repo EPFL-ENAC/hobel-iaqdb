@@ -64,6 +64,7 @@ import { exploreFilter, exploreRange } from '@/api/explore';
 import { useChartFormat } from '@/composables/useChartFormat';
 import { useParameterChoice } from '@/composables/useContextScope';
 import { useExploreRequest } from '@/composables/useExploreQuery';
+import { useGroupSamples } from '@/composables/useGroupSamples';
 import { inScheme } from '@/composables/useClimateDimensions';
 import { useFigureReference } from '@/composables/useFigureReference';
 import type { ExploreBenchmark, ExploreBucket, ExploreParams } from '@/models';
@@ -85,7 +86,6 @@ interface Props {
 const props = withDefaults(defineProps<Props>(), { height: 320 });
 const { t } = useI18n();
 const { formatShare, formatCount, describeReference, describeSample, withPollutants } = useChartFormat();
-const exploreStore = useExploreStore();
 const settingsStore = useSettingsStore();
 
 /** the dimension a segment asks for: climate_group or ashrae_group, after the scheme */
@@ -93,48 +93,30 @@ function dimensionOf(key: Segment): string {
   return inScheme(key, settingsStore.climateScheme);
 }
 
-/** each segment's groups for every pollutant: the spaces behind a group are the same at every grain */
-const sampleRequests = SEGMENTS.map((key) => ({ key, request: useExploreRequest('measurements') }));
+/**
+ * each segment's groups for every pollutant at each grain: the spaces behind
+ * a group depend on the grain, since only the daily ones count daily samples
+ */
+const samples = useGroupSamples(SEGMENTS);
+const { tooSmall, minSpaces } = samples;
 
-/** a known group of enough spaces, for the pollutant in `key[1]` */
-function shown(bucket: ExploreBucket): boolean {
-  return !!bucket.enough && !isUnknownKey(bucket.key[0]);
-}
-
-/** the pollutants with a group to show in one segment at least; null until known */
-const segmented = computed(() => {
-  const loaded = sampleRequests.map(({ request }) => request.result.value?.buckets);
-  if (loaded.some((buckets) => !buckets)) return null;
-  return new Set(loaded.flatMap((buckets) => (buckets ?? []).filter(shown).flatMap((bucket) => bucket.key[1] ?? [])));
-});
-
-/** pollutants with a reference were measured, but in no group with enough spaces */
-const tooSmall = computed(() =>
-  sampleRequests.some(({ request }) =>
-    request.result.value?.buckets.some((bucket) => !!exploreStore.defaultBenchmarkOf(bucket.key[1] ?? null)),
-  ),
-);
-
-/** the spaces a group needs, from the backend */
-const minSpaces = computed(() =>
-  sampleRequests.map(({ request }) => request.result.value?.meta.min_spaces).find((min) => min !== undefined),
-);
-
-const parameters = useParameterChoice({ withBenchmark: true, among: segmented });
+const parameters = useParameterChoice({ withBenchmark: true, among: samples.parameters });
 const { parameter, parameterOptions, noDataMessage } = parameters;
 const { benchmark, pick } = useFigureReference(parameter);
 /** the pollutant shown, said in the eyebrow: the menu is there only when there is a choice */
 const eyebrowText = computed(() => withPollutants(props.eyebrow, parameter.value ? [parameter.value] : []));
 
 const segment = ref<Segment>(SEGMENTS[0]);
-/** the segments with a group to show for the pollutant */
-const segmentOptions = computed(() =>
-  sampleRequests
-    .filter(({ request }) =>
-      request.result.value?.buckets.some((bucket) => bucket.key[1] === parameter.value && shown(bucket)),
-    )
-    .map(({ key }) => ({ value: key, label: t(`explore_figures.exceedance.segments.${dimensionOf(key)}`) })),
-);
+/** the segments with a group to show for the pollutant, at the reference's grain */
+const segmentOptions = computed(() => {
+  const slug = parameter.value;
+  const grain = benchmark.value?.grain;
+  if (!slug || !grain) return [];
+  return SEGMENTS.filter((key) => samples.drawsIn(slug, key, grain)).map((key) => ({
+    value: key,
+    label: t(`explore_figures.exceedance.segments.${dimensionOf(key)}`),
+  }));
+});
 
 /** Keep the segment while it has a group to show, else take the first that has. */
 function settleSegment(): void {
@@ -147,10 +129,12 @@ function settleSegment(): void {
 const overallRequest = useExploreRequest('measurements');
 /** the groups of the segment */
 const segmentRequest = useExploreRequest('measurements');
-const allRequests = [...sampleRequests.map(({ request }) => request), overallRequest, segmentRequest];
+const allRequests = [overallRequest, segmentRequest];
 
-const loading = computed(() => allRequests.some((request) => request.loading.value));
-const error = computed(() => allRequests.map((request) => request.error.value).find(Boolean) ?? null);
+const loading = computed(() => samples.loading.value || allRequests.some((request) => request.loading.value));
+const error = computed(
+  () => samples.error.value ?? allRequests.map((request) => request.error.value).find(Boolean) ?? null,
+);
 
 const emptyMessage = computed(() => {
   if (!parameter.value || !benchmark.value)
@@ -166,24 +150,12 @@ const beginRefresh = useLatestRun();
 /** The groups of each segment by pollutant, then the menus, then the chart: on mount and when the filters are applied. */
 async function refresh(): Promise<void> {
   const live = beginRefresh();
-  await Promise.all(sampleRequests.map(({ key, request }) => request.load(sampleQuery(key))));
+  await samples.refresh();
   if (!live()) return;
   await parameters.refresh();
   if (!live()) return;
   settleSegment();
   await reload();
-}
-
-/** The stats query carries the spaces of each group; the page's pollutants, if any, narrow it. */
-function sampleQuery(key: Segment): ExploreParams {
-  return {
-    agg: 'stats',
-    by: [dimensionOf(key), 'parameter'],
-    grain: 'day',
-    filter: exploreFilter(),
-    ...exploreRange(),
-    ...(exploreStore.parameters.length ? { parameters: [...exploreStore.parameters] } : {}),
-  };
 }
 
 function onParameter(value: string | null): void {
@@ -197,9 +169,10 @@ function onSegment(value: Segment): void {
   void segmentRequest.load(segmentQuery());
 }
 
-/** another reference: other shares, and other periods when its averaging differs */
+/** another reference: other shares, and other periods and segments when its averaging differs */
 function onReference(b: ExploreBenchmark): void {
   pick(b);
+  settleSegment();
   void reload();
 }
 

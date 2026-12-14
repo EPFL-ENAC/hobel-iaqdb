@@ -239,6 +239,7 @@ export type ExploreAgg =
   | 'coverage'
   | 'stats'
   | 'exceedance'
+  | 'sample'
   | 'pairs'
   | 'matrix'
   | 'partners'

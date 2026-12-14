@@ -37,14 +37,16 @@ from sqlalchemy import and_, func, literal_column
 from sqlmodel import col, select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
-AGGS = ("coverage", "count", "stats", "exceedance")
+AGGS = ("coverage", "count", "stats", "exceedance", "sample")
 SHARES = (0.05, 0.25, 0.5, 0.75, 0.95)
 PERCENTILES = literal_column(f"ARRAY{list(SHARES)}")
 # below this a group is a room or two (#232): its bucket keeps its numbers
 # but gets `enough` false, and the charts hide it
 MIN_GROUP_SPACES = 3
-# the aggregations whose buckets give the sample behind them (#232)
-SAMPLED = ("stats", "exceedance")
+# the aggregations whose buckets give the sample behind them (#232). `sample`
+# gives it alone, from the rows that `stats` reads: the menus offer a choice
+# only when a chart would show a group of it
+SAMPLED = ("stats", "exceedance", "sample")
 # the sample of a group without rows: no dataset, building or space (`_sample`)
 NO_SAMPLE = (0, 0, 0)
 
@@ -130,6 +132,8 @@ class MeasurementQueryService:
         return await finish(self.session, query, filter, meta, buckets, specs, samples)
 
     async def _aggregate(self, agg, grain, query, filter, specs) -> list[Bucket]:
+        if agg == "sample" and bins.month_sample_for(grain, query, specs):
+            return await self._month_buckets(query, filter, specs)
         width = bins.width_for(agg, grain, query, specs)
         if width is not None:
             return await self._binned(agg, width, query, filter, specs)
@@ -142,7 +146,7 @@ class MeasurementQueryService:
         statement = statement.select_from(frame.select_from).group_by(*keys)
         # hourly and raw rows are many: one heavy slot. More sort memory for
         # the percentiles gave no gain (0.89 s against 0.88 s, 2026-12-02).
-        scan = agg in ("stats", "exceedance") and grain in ("hour", "raw")
+        scan = agg in SAMPLED and grain in ("hour", "raw")
         async with heavy(self.session, scan):
             rows = (await self.session.exec(statement)).all()
         # without keys an empty scan still yields one row of count 0
@@ -211,6 +215,22 @@ class MeasurementQueryService:
         rows = (await self.session.exec(statement)).all()
         return {tuple(row[: len(keys)]): tuple(row[len(keys) :]) for row in rows}
 
+    async def _month_buckets(self, query, filter, specs) -> list[Bucket]:
+        """The buckets of `sample` at grain=hour, from `measurement_month`
+        as `_month_sample`: n counts its rows, a series and month each."""
+        fact = Fact("month")
+        frame = fact.frame()
+        keys = [spec.column(frame) for spec in specs]
+        statement = select(*keys, func.count(), fact.records(), *_sample(fact))
+        statement = fact.where(statement, query, filter, query.parameters)
+        statement = statement.select_from(frame.select_from).group_by(*keys)
+        rows = (await self.session.exec(statement)).all()
+        return [
+            self._bucket("sample", query, len(keys), row)
+            for row in rows
+            if row[len(keys)]
+        ]
+
     def _binned_stats(self, key: tuple, found: list, sample: tuple) -> tuple:
         """The row of a group in the layout of `_aggregate`, from its bins:
         (bin, hours, records, weighted, total, squares, low, high) each."""
@@ -231,6 +251,8 @@ class MeasurementQueryService:
         value = fact.value
         if agg == "count":
             return []
+        if agg == "sample":
+            return _sample(fact)
         if agg == "exceedance":
             if query.threshold is None:
                 raise HTTPException(
@@ -258,6 +280,8 @@ class MeasurementQueryService:
         key = [key_text(v) for v in row[:width]]
         n, n_records = int(row[width]), int(row[width + 1])
         bucket = Bucket(key=key, n=n, n_records=n_records)
+        if agg == "sample":
+            _with_sample(bucket, row[width + 2 : width + 5])
         if agg == "exceedance":
             n_above = int(row[width + 2])
             bucket.exceedance = Exceedance(
