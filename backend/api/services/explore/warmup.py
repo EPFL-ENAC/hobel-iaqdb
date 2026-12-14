@@ -6,7 +6,8 @@ same for SETTLE seconds (a data upload bumps it many times), the job computes
 the stale rows again: most read first, one at a time, for the budget at most.
 A row read fewer than MIN_HITS times (a one-off filter, a script) waits for
 its next request. Then it fills the stored cells of the correlation matrix
-(`fill_matrix_cells`) with the rest of the budget, and drops the stale pools
+(`fill_matrix_cells`) with the rest of the budget, then the Spearman cells
+of the Custom Pair splits (`fill_split_cells`), and drops the stale pools
 of the Custom Pair chart. A Postgres advisory lock lets one process run it at
 a time, whatever the number of pods. Rows that nobody read for UNREAD go. Each check
 also adds the reads that the memory of this process served to the table."""
@@ -25,15 +26,22 @@ from api.models.measurement import (
 )
 from api.services.catalog_version import CatalogVersionService
 from api.services.explore.cache import cache, key_of
+from api.services.explore.dimensions import resolve
 from api.services.explore.filters import resolve_fact_filter
 from api.services.explore.load import heavy
-from api.services.explore.matrix_cells import CellStore, cell_code, unfiltered_scope
+from api.services.explore.matrix_cells import (
+    CellStore,
+    cell_code,
+    split_scope,
+    unfiltered_scope,
+)
 from api.services.explore.pair_points import drop_stale_pools
 from api.services.explore.relationships import RelationshipService
 from api.services.explore.routes import ROUTES
 from fastapi import HTTPException
 from pydantic import ValidationError
-from sqlalchemy import delete, func, or_, text, tuple_
+from sqlalchemy import cast, delete, func, or_, text, tuple_
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.ext.asyncio import AsyncEngine
 from sqlmodel import col, select
 from sqlmodel.ext.asyncio.session import AsyncSession
@@ -83,6 +91,7 @@ async def warm(engine: AsyncEngine, budget: float) -> int:
             deadline = time.monotonic() + budget
             done = await _warm(engine, budget)
             await fill_matrix_cells(engine, deadline)
+            await fill_split_cells(engine, deadline)
             return done
         finally:
             await conn.execute(text("SELECT pg_advisory_unlock(:key)"), lock)
@@ -193,4 +202,81 @@ async def fill_matrix_cells(engine: AsyncEngine, deadline: float) -> int:
             done += 1
     if todo:
         logger.info("matrix cells: %d of %d pairs computed", done, len(todo))
+    return done
+
+
+# the splits of the Custom Pair chart (SPLIT_DIMENSIONS of
+# frontend/src/components/plots/charts.ts)
+SPLIT_DIMENSIONS = ("building_type", "ventilation", "ventilation_type")
+
+
+async def fill_split_cells(engine: AsyncEngine, deadline: float) -> int:
+    """Compute the unfiltered Spearman cells of each bucket of each split of
+    the Custom Pair chart that are not stored: one pair at a time, the pairs
+    measured in the most spaces first, until `deadline`. One scan of a pair
+    gives the cells of all its splits. A Spearman split ranks every hour of
+    the pair: on the largest pairs, longer than a request may wait. Returns
+    the pairs computed."""
+    query = ExploreQuery(method="spearman")
+    _, params = unfiltered_scope()
+    async with AsyncSession(engine) as session:
+        version = await CatalogVersionService(session).get()
+        code = cell_code()
+        table = ExploreMatrixCell
+        # the splits stored, per pair: unfiltered params with "by" and "key"
+        stored = (
+            select(table.a, table.b, table.params["by"])
+            .where(
+                col(table.method) == "spearman",
+                col(table.catalog_version) == version,
+                col(table.code_version) == code,
+                table.params.op("?")("by"),
+                table.params.op("-")(text("'{by,key}'::text[]")) == cast(params, JSONB),
+            )
+            .distinct()
+        )
+        done = {(a, b, tuple(by)) for a, b, by in (await session.exec(stored)).all()}
+        pairs = explore_pair_month
+        ordered = (
+            select(pairs.c.a, pairs.c.b)
+            .group_by(pairs.c.a, pairs.c.b)
+            .order_by(
+                func.count(pairs.c.space_id.distinct()).desc(), pairs.c.a, pairs.c.b
+            )
+        )
+        todo = []
+        for a, b in (await session.exec(ordered)).all():
+            missing = [d for d in SPLIT_DIMENSIONS if (a, b, (d,)) not in done]
+            if missing:
+                todo.append((a, b, missing))
+        await session.commit()
+    done = 0
+    for a, b, dimensions in todo:
+        if time.monotonic() > deadline:
+            break
+        async with AsyncSession(engine, expire_on_commit=False) as session:
+            if await CatalogVersionService(session).get() != version:
+                # a newer change: the next check starts over
+                break
+            service = RelationshipService(session)
+            filter = await resolve_fact_filter(session, {})
+            splits = [resolve([d], "hour") for d in dimensions]
+            try:
+                async with heavy(session):
+                    computed = await service.split_cells(
+                        "hour", query, filter, (a, b), splits
+                    )
+                entries = [
+                    (*split_scope(query, "hour", [d], key), (a, b), cell)
+                    for d, cells in zip(dimensions, computed)
+                    for key, cell in cells.items()
+                ]
+                await CellStore(session).write_many("spearman", entries, version, code)
+                await session.commit()
+            except Exception:
+                logger.exception("split cells of %s and %s failed", a, b)
+                continue
+            done += 1
+    if todo:
+        logger.info("split cells: %d of %d pairs computed", done, len(todo))
     return done

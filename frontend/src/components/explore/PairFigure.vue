@@ -104,6 +104,7 @@
  * group (#229). A correlation matrix cell opens its pair here.
  */
 import ECharts from 'vue-echarts';
+import { debounce } from 'quasar';
 import { use } from 'echarts/core';
 import { LineChart, ScatterChart } from 'echarts/charts';
 import { SVGRenderer } from 'echarts/renderers';
@@ -222,7 +223,10 @@ const facts = computed(() => {
   const fit = b.fit;
   const points = b.points?.length ?? 0;
   return [
-    { label: t('explore_figures.pair.pairs'), value: t('explore_figures.pair.hours', { count: b.n.toLocaleString(locale.value) }) },
+    {
+      label: t('explore_figures.pair.pairs'),
+      value: t('explore_figures.pair.hours', { count: b.n.toLocaleString(locale.value) }),
+    },
     ...(b.n_studies !== undefined
       ? [{ label: t('explore_figures.pair.studies'), value: b.n_studies.toLocaleString(locale.value), studies: true }]
       : []),
@@ -317,11 +321,18 @@ async function narrowX(live: () => boolean = () => true): Promise<void> {
   if (found && live()) partnersOfY.value = found;
 }
 
-function reload(): void {
+/**
+ * Load the chart of the settings, RELOAD_WAIT ms after the last change: a
+ * few quick clicks through the menus start one request, not one each. A
+ * Spearman split of a large pair can take seconds to compute.
+ */
+const RELOAD_WAIT = 300;
+const reload = debounce((): void => {
   const pair = x.value && y.value ? { x: x.value, y: y.value } : null;
   const by = split.value ? { by: [split.value] } : {};
   void pairsRequest.load(pair ? { agg: 'pairs', ...pair, method: method.value, ...by, ...scope() } : null);
-}
+}, RELOAD_WAIT);
+onBeforeUnmount(() => reload.cancel());
 
 /** a newer refresh stops the rounds of the one under way */
 const beginRefresh = useLatestRun();
