@@ -17,6 +17,8 @@ import { createMapSearch } from '@/utils/map-search';
 import type { Map } from 'maplibre-gl';
 
 const mapStore = useMapStore();
+// the buildings download while the map loads its style and its tiles
+mapStore.prefetchLayers();
 const filtersStore = useFiltersStore();
 const exploreStore = useExploreStore();
 const buildingsRequest = useExploreRequest('metadata');

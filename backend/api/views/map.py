@@ -1,19 +1,16 @@
 from api.db import AsyncSession, get_session
 from api.models.geo import (
-    BuildingFeature,
     BuildingFeatures,
-    BuildingProperties,
     ClimateZone,
     Elevation,
-    Geometry,
     Location,
     LocationQuery,
     TimeZone,
 )
-from api.services.building import BuildingService
+from api.services.catalog_version import CatalogVersionService
+from api.services.explore.cache import respond
 from api.services.geo import GeoService, ashrae_zones_geojson
-from api.services.study import StudyService
-from fastapi import APIRouter, Body, Depends, Query, Response
+from fastapi import APIRouter, Body, Depends, Query, Request, Response
 from fastapi.concurrency import run_in_threadpool
 from timezonefinder import TimezoneFinder
 
@@ -21,53 +18,16 @@ router = APIRouter()
 tf = TimezoneFinder()
 
 
-@router.get("/buildings")
+@router.get("/buildings", response_model=BuildingFeatures)
 async def getBuildings(
+    request: Request,
     session: AsyncSession = Depends(get_session),
-) -> BuildingFeatures:
-    studyResults = await StudyService(session).find({}, [], [])
-    buildingsResult = await BuildingService(session).find({}, [], [])
-
-    studies = {study.id: study for study in studyResults.data}
-
-    features = []
-    for building in buildingsResult.data:
-        mechanical_ventilation_types = "|".join(
-            set(
-                [
-                    space.mechanical_ventilation_type
-                    for space in building.spaces
-                    if space.mechanical_ventilation_type is not None
-                ]
-            )
-        )
-        if building.long is None or building.lat is None:
-            continue
-        geometry = Geometry(coordinates=[building.long, building.lat], type="Point")
-        properties = BuildingProperties(
-            id=str(building.id),
-            identifier=str(building.identifier),
-            country=building.country,
-            city=building.city,
-            climate_zone=building.climate_zone,
-            ashrae_zone=building.ashrae_zone,
-            altitude=building.altitude,
-            age_group=building.age_group,
-            socioeconomic_status=building.socioeconomic_status,
-            building_type=building.type,
-            construction_year=building.construction_year,
-            outdoor_env=building.outdoor_env,
-            mechanical_ventilation=building.mechanical_ventilation,
-            mechanical_ventilation_types=mechanical_ventilation_types,
-            spaces_count=len(building.spaces),
-            study_id=studies[building.study_id].identifier,
-            study_name=studies[building.study_id].name,
-        )
-        feature = BuildingFeature(
-            geometry=geometry, properties=properties, type="Feature"
-        )
-        features.append(feature)
-    return BuildingFeatures(features=features, type="FeatureCollection")
+) -> Response:
+    """The buildings of the data hub map, as GeoJSON points. They change only
+    with the catalog: they are cached under the catalog version, gzip
+    compressed, and a browser that has them gets a 304."""
+    version = await CatalogVersionService(session).get()
+    return await respond(request, session, "map-buildings", {}, version)
 
 
 @router.get("/climate-zone")
