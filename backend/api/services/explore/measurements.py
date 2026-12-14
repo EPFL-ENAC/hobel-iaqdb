@@ -49,14 +49,25 @@ SAMPLED = ("stats", "exceedance")
 NO_SAMPLE = (0, 0, 0)
 
 
+def query_samples(agg: str, grain: str) -> tuple[str, ...]:
+    """The averaging periods of the samples that a query reads. A sample
+    longer than one hour is a daily value up to 25 hours, a long-term one
+    above: the daily stats and exceedance read the daily samples. The daily
+    counts, the space means, the coverage and the raw readings hold every
+    sample, hour and month none (docs/236-non-continuous-samples.md)."""
+    if agg == "coverage" or grain in ("space", "raw"):
+        return SAMPLE_AVERAGINGS
+    if grain != "day":
+        return ()
+    return SAMPLE_AVERAGINGS if agg == "count" else ("day",)
+
+
 def day_fact(agg: str, grain: str) -> Fact:
-    """The fact of a grain other than space. A sample longer than one hour
-    is a daily value up to 25 hours, a long-term one above: the daily stats
-    and exceedance read the daily samples, the daily counts read every
-    sample (docs/236-non-continuous-samples.md)."""
+    """The fact of a grain other than space, with the samples of
+    `query_samples`."""
     if grain != "day":
         return Fact(grain)
-    return Fact("day", samples=SAMPLE_AVERAGINGS if agg == "count" else ("day",))
+    return Fact("day", samples=query_samples(agg, grain))
 
 
 def _sample(fact: Fact) -> list:
@@ -115,7 +126,8 @@ class MeasurementQueryService:
             version=version,
             min_spaces=MIN_GROUP_SPACES if agg in SAMPLED else None,
         )
-        return await finish(self.session, query, filter, meta, buckets, specs)
+        samples = query_samples(agg, grain)
+        return await finish(self.session, query, filter, meta, buckets, specs, samples)
 
     async def _aggregate(self, agg, grain, query, filter, specs) -> list[Bucket]:
         width = bins.width_for(agg, grain, query, specs)

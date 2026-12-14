@@ -6,6 +6,7 @@ period (docs/236-non-continuous-samples.md). D3 holds formaldehyde samples:
 - S1: 5 days at 30 (a long-term value, the only formaldehyde of S1).
 """
 
+import json
 from datetime import timedelta
 
 import pytest
@@ -32,12 +33,12 @@ def sample(building: str, space: str, value: float, start, length) -> Row:
     )
 
 
-async def load_samples(session, engine, tmp_path):
+async def load_samples(session, engine, tmp_path, rows: list[Row] | None = None):
     fx = await loaded_fixture(session, engine, tmp_path)
     dataset = Dataset(name="D3", description="passive samplers", study_id=fx.study_id)
     session.add(dataset)
     await session.commit()
-    rows = [
+    rows = rows or [
         sample("B2", "S3", 50, START + timedelta(hours=1), timedelta(minutes=30)),
         sample("B2", "S3", 40, START + timedelta(days=2), timedelta(days=1)),
         sample("B2", "S3", 20, START, timedelta(days=5)),
@@ -111,3 +112,49 @@ async def test_counts_hold_every_sample(client, session, clean_db, tmp_path):
     )
     counts = {key: b["n"] for key, b in buckets_of(response.json()).items()}
     assert counts == {("CH",): 1, ("DE",): 1}
+
+
+async def test_empty_state_names_what_the_chart_can_show(
+    client, session, clean_db, tmp_path
+):
+    """S1 in B1 (CH) has no pm2_5, and formaldehyde from a long-term sample
+    only: the empty state suggests formaldehyde where the query reads that
+    sample, not elsewhere."""
+    await load_samples(session, clean_db, tmp_path)
+    swiss = json.dumps({"$building": {"country": ["CH"]}})
+
+    async def suggested(agg: str, grain: str) -> list[str]:
+        response = await client.get(
+            "/stats/measurements",
+            params={
+                "agg": agg,
+                "by": "parameter",
+                "parameters": "pm2_5",
+                "grain": grain,
+                "filter": swiss,
+                **({"threshold": 10} if agg == "exceedance" else {}),
+            },
+        )
+        body = response.json()
+        assert body["buckets"] == [], (agg, grain)
+        return body["meta"]["available_parameters"]
+
+    for agg, grain in (("count", "day"), ("stats", "space"), ("stats", "raw")):
+        assert SLUG in await suggested(agg, grain), (agg, grain)
+    for agg, grain in (("stats", "day"), ("exceedance", "day"), ("stats", "hour")):
+        assert SLUG not in await suggested(agg, grain), (agg, grain)
+
+
+async def test_length_counts_from_the_start(client, session, clean_db, tmp_path):
+    """A 24-h `time_series` row with its timestamp at the end: `ts` is the
+    end, so `end_ts - ts` is 0, but the row is a daily value."""
+    start, end = START + timedelta(days=10), START + timedelta(days=11)
+    row = sample("B2", "S3", 60, start, end - start)
+    row.data_type = "time_series"
+    row.timestamp = end.isoformat()
+    await load_samples(session, clean_db, tmp_path, [row])
+
+    assert (SLUG,) not in await stats(client, "hour")
+    day = (await stats(client, "day"))[(SLUG,)]
+    assert (day["n"], day["n_records"]) == (1, 1)
+    assert day["stats"]["mean"] == pytest.approx(60)

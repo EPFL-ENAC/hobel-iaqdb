@@ -1,7 +1,7 @@
 ---
 status: accepted
 issue: 236
-last_updated: 2026-12-10
+last_updated: 2026-12-14
 summary: A sample with a start and an end time (a passive sampler, a 24-h filter) gets an averaging period from its length. It shows in the charts of that period only. The hourly view drops the samples longer than one hour, and a new view `measurement_sample` keeps them.
 ---
 
@@ -34,7 +34,7 @@ There is no sample between 1 and 23 hours. Formaldehyde has 908 daily samples, 6
 
 ### The averaging period of a row
 
-The length of a row is `end_ts - ts`. A row gets one averaging period, the shortest one that holds its length:
+The length of a row is `end_ts - coalesce(start_ts, ts)`, the same span as `SPAN_SQL` in `services/measurement.py`. The start time counts and not `ts`, because the data upload sets `ts` to the timestamp of a row that is not `time_integrated`. If that timestamp is at the end of the period, `end_ts - ts` is 0. A row gets one averaging period, the shortest one that holds its length:
 
 | averaging period | length of the row | the row in the charts |
 | --- | --- | --- |
@@ -59,7 +59,7 @@ The reference levels have the same three averaging periods (`benchmark.averaging
 | `month` (relationships) | yes | no | no |
 | `raw` | yes | yes | yes |
 
-The counts at `day` (the coverage and the years of the filter dialog) count every sample, as before: a sample is one record. The questions "which datasets, buildings, spaces and parameters have data" also see every sample: the own readings of `metadata.py`, the empty-state suggestion of `envelope.py`, the instrument links and the datasets of a download.
+The counts at `day` (the coverage and the years of the filter dialog) count every sample, as before: a sample is one record. The questions "which datasets, buildings, spaces and parameters have data" also see every sample: the own readings of `metadata.py`, the instrument links and the datasets of a download. The empty-state suggestion of `envelope.py` sees the samples that the query reads, as in the table above. Thus it does not suggest a parameter that the chart cannot show, for example a parameter with only long-term samples in an hourly or a daily chart of stats.
 
 A long-term mean of a space weights each row by its readings. A sample is one reading. A space with both a logger and a sampler of the same parameter is rare. The data has none for formaldehyde.
 
@@ -67,9 +67,9 @@ A long-term mean of a space weights each row by its readings. A sample is one re
 
 `measurement` does not change. The data upload does not change.
 
-The migration creates `measurement_hour` again, with `end_ts IS NULL OR end_ts <= ts + 1 hour` in its WHERE clause. `measurement_day`, `measurement_month` and `measurement_hour_bin` read it, so the migration drops them with it and creates them again, unchanged.
+The migration creates `measurement_hour` again, with `end_ts IS NULL OR end_ts <= coalesce(start_ts, ts) + 1 hour` in its WHERE clause. `measurement_day`, `measurement_month` and `measurement_hour_bin` read it, so the migration drops them with it and creates them again, unchanged.
 
-A new continuous aggregate `measurement_sample` keeps the samples longer than one hour. It has the shape of `measurement_day`, and a column `averaging` (`day` or `long_term`). It groups by day of `ts`. It has an index on `(parameter, day)` and no index per id column, as `measurement_month`. It is small: about 280,000 rows on the dev data.
+A new continuous aggregate `measurement_sample` keeps the samples longer than one hour. It has the shape of `measurement_day`, and a column `averaging` (`day` or `long_term`). It groups by day of `ts`, because a continuous aggregate buckets on the time column of its hypertable. Thus a sample with its timestamp at the end of its period goes on the day it ends. It has an index on `(parameter, day)` and no index per id column, as `measurement_month`. It is small: about 280,000 rows on the dev data.
 
 `tables.day_rows(averagings)` gives `measurement_day` with the rows of `measurement_sample` of the given periods, in one UNION ALL. `Fact("day", samples=...)` reads it: `measurements.day_fact` gives the `day` samples to the stats and the exceedance, and every sample to the counts. `SpaceFact` and the download read it with every sample. `Fact("day")` without `samples` stays `measurement_day`.
 

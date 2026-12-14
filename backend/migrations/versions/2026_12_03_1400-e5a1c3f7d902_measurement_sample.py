@@ -28,6 +28,10 @@ BIN_WIDTHS = {"co2": 10, "tvoc": 1}
 # a row longer than this is a sample: `day` up to SAMPLE_DAY, else `long_term`
 SAMPLE_HOUR = "INTERVAL '1 hour'"
 SAMPLE_DAY = "INTERVAL '25 hours'"
+# the start of a row, from which its length counts: `ts` is the end time of
+# a row that is not `time_integrated` and gives a timestamp at its end, so
+# the length is `end_ts - start_ts`, as `SPAN_SQL` in services/measurement.py
+START = "coalesce(start_ts, ts)"
 # the views in the order of their refresh: a view after the view it reads
 VIEWS = (
     "measurement_hour",
@@ -138,9 +142,11 @@ def upgrade() -> None:
     _drop_chain()
     _create_chain(
         f"data_type <> 'statistical'"
-        f" AND (end_ts IS NULL OR end_ts <= ts + {SAMPLE_HOUR})"
+        f" AND (end_ts IS NULL OR end_ts <= {START} + {SAMPLE_HOUR})"
     )
-    averaging = f"CASE WHEN end_ts <= ts + {SAMPLE_DAY} THEN 'day' ELSE 'long_term' END"
+    averaging = (
+        f"CASE WHEN end_ts <= {START} + {SAMPLE_DAY} THEN 'day' ELSE 'long_term' END"
+    )
     op.execute(
         f"""
         CREATE MATERIALIZED VIEW measurement_sample
@@ -152,7 +158,7 @@ def upgrade() -> None:
                count(*) AS n, avg(value) AS mean,
                min(value) AS min, max(value) AS max
         FROM measurement
-        WHERE data_type <> 'statistical' AND end_ts > ts + {SAMPLE_HOUR}
+        WHERE data_type <> 'statistical' AND end_ts > {START} + {SAMPLE_HOUR}
         GROUP BY {AGGREGATE_KEYS}, day, {averaging}
         WITH NO DATA
         """

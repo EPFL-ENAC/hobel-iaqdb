@@ -233,7 +233,9 @@ class MetadataService:
             n=0,
             version=version,
         )
-        return await finish(self.session, query, filter, meta, buckets, specs)
+        return await finish(
+            self.session, query, filter, meta, buckets, specs, SAMPLE_AVERAGINGS
+        )
 
     async def _count(self, query: ExploreQuery, filter: dict):
         specs = resolve(query.by, None)
