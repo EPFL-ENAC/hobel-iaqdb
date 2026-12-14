@@ -82,6 +82,11 @@ export const useMapStore = defineStore('map', () => {
     });
   }
 
+  /** Start to download the layers' data before the map loads: `initLayers` uses it. */
+  function prefetchLayers() {
+    buildingsLayer.prefetch();
+  }
+
   /**
    * Register the current map and initialize the layers for that map.
    * @param mapInstance the map instance
@@ -126,6 +131,7 @@ export const useMapStore = defineStore('map', () => {
     applyFilters,
     applyLayerVisibility,
     initLayers,
+    prefetchLayers,
     getLayerManager,
     highlightClimateZone,
     findLayer,

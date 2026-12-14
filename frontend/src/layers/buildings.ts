@@ -36,10 +36,18 @@ const POPUP_ROWS: [string, OptionItem[] | null][] = [
   ['spaces_count', null],
 ];
 
+/** The buildings as GeoJSON points. The server answers 304 when the browser has them. */
+async function fetchBuildings(): Promise<FeatureCollection> {
+  const response = await fetch(GEOJSON_URL);
+  return (await response.json()) as FeatureCollection;
+}
+
 export class BuildingsLayerManager extends LayerManager {
   buildingsData: FeatureCollection | null = null;
   filteredData: FeatureCollection | null = null;
   spiderfy: Spiderfy | null = null;
+  /** The download that `prefetch` starts, for the next `append` to use. */
+  private pending: Promise<FeatureCollection> | null = null;
 
   /**
    * @param studyHref the address of a study's page, from the study identifier
@@ -60,14 +68,20 @@ export class BuildingsLayerManager extends LayerManager {
     return true;
   }
 
+  /**
+   * Start to download the buildings before the map loads: the map waits for its style and its tiles, and the
+   * download runs during that time. The next `append` uses it.
+   */
+  prefetch(): void {
+    this.pending ??= fetchBuildings();
+  }
+
   async append(map: Map): Promise<void> {
-    const response = await fetch(GEOJSON_URL);
-    const geoJson = (await response.json()) as FeatureCollection;
+    const download = this.pending ?? fetchBuildings();
+    this.pending = null;
+    const [geoJson, { data: image }] = await Promise.all([download, map.loadImage('/circle.png')]);
     this.buildingsData = geoJson;
 
-    const { data: image } = await map.loadImage(
-      '/circle.png',
-    );
     map.addImage('marker-icon', image,  { sdf: true });
 
     map.addSource('buildings', {

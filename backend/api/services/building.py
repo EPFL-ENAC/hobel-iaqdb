@@ -1,10 +1,17 @@
 from api.db import AsyncSession
 from api.models.catalog import Building, BuildingsResult, Space, Study
+from api.models.geo import (
+    BuildingFeature,
+    BuildingFeatures,
+    BuildingProperties,
+    Geometry,
+)
 from enacit4r_sql.utils.query import QueryBuilder
 from fastapi import HTTPException
+from sqlalchemy import distinct, func, literal
 from sqlalchemy.orm import selectinload
 from sqlalchemy.sql import text
-from sqlmodel import select
+from sqlmodel import col, select
 
 
 class BuildingQueryBuilder(QueryBuilder):
@@ -42,6 +49,72 @@ class BuildingService:
             await self.session.exec(text("select count(id) from building"))
         ).scalar()
         return count
+
+    async def map_features(self) -> BuildingFeatures:
+        """The buildings of the data hub map, one point each: the buildings
+        with coordinates, their study and a summary of their spaces. One
+        query, with the spaces grouped in the database: no study, dataset or
+        space row is loaded."""
+        spaces = (
+            select(
+                col(Space.building_id).label("building_id"),
+                func.count().label("spaces_count"),
+                # the distinct ventilation types, joined by "|": NULL types are left out
+                func.string_agg(
+                    distinct(Space.mechanical_ventilation_type), literal("|")
+                ).label("ventilation_types"),
+            )
+            .group_by(col(Space.building_id))
+            .subquery()
+        )
+        rows = await self.session.exec(
+            select(
+                Building,
+                Study.identifier,
+                Study.name,
+                spaces.c.spaces_count,
+                spaces.c.ventilation_types,
+            )
+            .join(Study, col(Study.id) == col(Building.study_id))
+            .outerjoin(spaces, spaces.c.building_id == col(Building.id))
+            .where(col(Building.long).is_not(None), col(Building.lat).is_not(None))
+            .order_by(col(Building.id))
+        )
+        features = [
+            BuildingFeature(
+                geometry=Geometry(
+                    coordinates=[building.long, building.lat], type="Point"
+                ),
+                properties=BuildingProperties(
+                    id=str(building.id),
+                    identifier=str(building.identifier),
+                    country=building.country,
+                    city=building.city,
+                    climate_zone=building.climate_zone,
+                    ashrae_zone=building.ashrae_zone,
+                    altitude=building.altitude,
+                    age_group=building.age_group,
+                    socioeconomic_status=building.socioeconomic_status,
+                    building_type=building.type,
+                    construction_year=building.construction_year,
+                    outdoor_env=building.outdoor_env,
+                    mechanical_ventilation=building.mechanical_ventilation,
+                    mechanical_ventilation_types=ventilation_types or "",
+                    spaces_count=spaces_count or 0,
+                    study_id=study_identifier,
+                    study_name=study_name,
+                ),
+                type="Feature",
+            )
+            for (
+                building,
+                study_identifier,
+                study_name,
+                spaces_count,
+                ventilation_types,
+            ) in rows.all()
+        ]
+        return BuildingFeatures(features=features, type="FeatureCollection")
 
     async def get(self, building_id: int) -> Building:
         """Get a building by id"""
