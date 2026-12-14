@@ -122,6 +122,8 @@ import { useStudyItemsTable } from '@/composables/useStudyItemsTable';
 const catalogStore = useCatalogStore();
 const settingsStore = useSettingsStore();
 const mapStore = useMapStore();
+// the buildings download while the map loads its style and its tiles
+mapStore.prefetchLayers();
 const { t } = useI18n();
 
 const { tableRef, rows, loading, pagination, onRequest } = useStudyItemsTable<Building>('buildings');

@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from typing import Awaitable, Callable
 
 from api.models.explore import ExploreQuery
+from api.services.building import BuildingService
 from api.services.explore.filters import canonical_filter
 from api.services.explore.measurements import MeasurementQueryService
 from api.services.explore.metadata import MetadataService
@@ -69,6 +70,10 @@ async def _study_summaries(session: AsyncSession, params: dict, version: int):
     )
 
 
+async def _map_buildings(session: AsyncSession, params: dict, version: int):
+    return await BuildingService(session).map_features()
+
+
 ROUTES: dict[str, Route] = {
     "schema": Route(_schema),
     "metadata": Route(_explore(MetadataService), form=_explore_form),
@@ -76,5 +81,8 @@ ROUTES: dict[str, Route] = {
     "relationships": Route(_explore(RelationshipService), form=_explore_form),
     "study-summaries": Route(
         _study_summaries, exclude_none=False, cache_control="no-cache"
+    ),
+    "map-buildings": Route(
+        _map_buildings, exclude_none=False, cache_control="no-cache"
     ),
 }
