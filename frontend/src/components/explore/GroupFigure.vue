@@ -1,5 +1,5 @@
 <template>
-  <ChartCard :eyebrow="eyebrowText" :title="title" :note="note" :image="image" time-note>
+  <ChartCard :eyebrow="eyebrowText" :title="title" :note="note" :image="image" time-note note-tip>
     <template #controls>
       <FigureMenu
         v-if="parameterOptions.length > 1"
@@ -8,11 +8,11 @@
         :options="parameterOptions"
         @update:model-value="onParameter"
       />
-      <!-- a line of its own: a short level name must not move it up beside the menu -->
-      <div class="group-figure__path">
-        <DrillPath :steps="steps" @pop="popTo" />
-      </div>
     </template>
+    <!-- the header of the rows, as the drill path of the bar charts: out of the frame, so it stays when a level is empty -->
+    <div class="group-figure__path">
+      <DrillPath :steps="steps" @pop="popTo" />
+    </div>
     <FigureFrame :height="0" fit="content" :loading="loading" :error="error" :empty="emptyMessage">
       <RangeList
         :rows="visible"
@@ -36,7 +36,7 @@
       </span>
     </template>
     <FigureDialog v-model="showAll" :eyebrow="eyebrowText" :title="title" :note="note" :loading="loading">
-      <div class="group-figure__dialog-path">
+      <div class="group-figure__path">
         <DrillPath :steps="steps" @pop="popTo" />
       </div>
       <RangeList
@@ -394,10 +394,6 @@ const scale = computed(() => ({ min: ticks.value[0] ?? 0, max: ticks.value[ticks
 </script>
 
 <style scoped lang="scss">
-.group-figure__path {
-  flex-basis: 100%;
-}
-
 .group-figure__hint {
   min-width: 0;
   margin-left: auto;
@@ -407,7 +403,7 @@ const scale = computed(() => ({ min: ticks.value[0] ?? 0, max: ticks.value[ticks
   color: $grey-9;
 }
 
-.group-figure__dialog-path {
+.group-figure__path {
   margin-bottom: 16px;
   font-size: 0.6875rem;
   letter-spacing: 0.04em;
