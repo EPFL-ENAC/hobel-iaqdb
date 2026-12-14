@@ -28,14 +28,16 @@ from sqlmodel import col, select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 
-def source_version() -> str:
+def source_version(files: tuple[str, ...] | None = None) -> str:
     """sha1 of the backend code: new code can answer the same query
     differently (a new dimension in the schema), so its entries are new. A
     deploy that changes no Python file keeps them. The server does not import
-    `api/scripts`, so a change there keeps them too."""
+    `api/scripts`, so a change there keeps them too. `files`, paths under
+    `api/`, hashes those only."""
     root = Path(__file__).resolve().parents[2]
     digest = hashlib.sha1()
-    for path in sorted(root.rglob("*.py")):
+    paths = [root / f for f in files] if files else root.rglob("*.py")
+    for path in sorted(paths):
         if path.relative_to(root).parts[0] == "scripts":
             continue
         digest.update(path.relative_to(root).as_posix().encode())

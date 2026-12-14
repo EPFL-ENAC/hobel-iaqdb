@@ -2,12 +2,11 @@
 job compute a response from the same stored parameters, so a row of
 `explore_cache` can be computed again without its request."""
 
-import json
 from dataclasses import dataclass
 from typing import Awaitable, Callable
 
 from api.models.explore import ExploreQuery
-from api.services.explore.filters import parse_filter
+from api.services.explore.filters import canonical_filter
 from api.services.explore.measurements import MeasurementQueryService
 from api.services.explore.metadata import MetadataService
 from api.services.explore.relationships import RelationshipService
@@ -40,13 +39,9 @@ def explore_params(query: ExploreQuery) -> dict:
     script can leave it out, and both give the same dict."""
     params = query.model_dump(mode="json", by_alias=True, exclude_none=True)
     params.pop("filter", None)
-    filter = {
-        name: value
-        for name, value in parse_filter(query.filter).items()
-        if not (name.startswith("$") and value == {})
-    }
+    filter = canonical_filter(query.filter)
     if filter:
-        params["filter"] = json.dumps(filter, sort_keys=True, separators=(",", ":"))
+        params["filter"] = filter
     return params
 
 
