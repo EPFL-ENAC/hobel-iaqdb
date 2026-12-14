@@ -110,15 +110,20 @@ const { formatValue, describeSample, describeHidden } = useChartFormat();
 const router = useRouter();
 const exploreStore = useExploreStore();
 
-/** the pollutants measured in at least one known group, under the filters; null until known */
+/**
+ * the pollutants with a group to show under the filters: a known group with levels and enough spaces.
+ * The menu offers no pollutant that leaves the chart empty. Null until known
+ */
 const groupedRequest = useExploreRequest('measurements');
 const grouped = computed(() => {
   const buckets = groupedRequest.result.value?.buckets;
   if (!buckets) return null;
-  return new Set(buckets.flatMap((b) => (b.key[0] && !isUnknownKey(b.key[0]) && b.key[1] ? [b.key[1]] : [])));
+  return new Set(
+    buckets.flatMap((b) => (b.stats && b.enough && b.key[0] && !isUnknownKey(b.key[0]) && b.key[1] ? [b.key[1]] : [])),
+  );
 });
 
-// the pollutant is one of the page's selection with a known group: the default, else the first
+// the pollutant is one of the page's selection with a group to show: the default, else the first
 const parameters = useParameterChoice({ among: grouped });
 const { parameter, parameterOptions, parameterLabel, noDataMessage } = parameters;
 const showAll = ref(false);
@@ -195,7 +200,7 @@ async function refresh(): Promise<void> {
   await groupedRequest.load(
     exploreStore.dimension(first.value)
       ? {
-          agg: 'count',
+          agg: 'stats',
           by: [first.value, 'parameter'],
           grain: 'day',
           filter: exploreFilter(),
