@@ -1,0 +1,268 @@
+"""The Custom Pair chart from the stored sums and pools
+(docs/266-correlation-matrix-pair-cells.md)."""
+
+import json
+import math
+
+import pytest
+from api.models.catalog import Dataset, Study
+from api.models.explore import ExploreQuery
+from api.models.measurement import explore_pair_point, explore_pair_pool
+from api.services.catalog_version import CatalogVersionService
+from api.services.explore import pair_moments, pair_points, relationships
+from api.services.explore.cache import cache
+from api.services.explore.relationships import RelationshipService
+from sqlalchemy import func
+from sqlmodel import select
+from tests.test_matrix_cells import matrix
+from tests.test_stats_metadata import buckets_of
+from tests.test_stats_relationships import with_study_b
+
+PAIR = ("air_temperature", "co2")
+
+
+@pytest.fixture(autouse=True)
+def no_minimum(monkeypatch):
+    monkeypatch.setattr(relationships, "MIN_SPACES", 1)
+    monkeypatch.setattr(relationships, "MIN_PAIRS", 1)
+
+
+@pytest.fixture
+def calls(monkeypatch):
+    """The calls of the slow paths, by name: the cells computed, the pools
+    built and the dots read from the measurements."""
+    made: dict[str, list] = {"cells": [], "pools": [], "dots": []}
+    compute_cells = RelationshipService.compute_cells
+    dots = RelationshipService._dots
+    build_pool = relationships.build_pool
+
+    async def spy_cells(self, grain, query, filter, pairs):
+        made["cells"].append(list(pairs))
+        return await compute_cells(self, grain, query, filter, pairs)
+
+    async def spy_dots(self, buckets, *args):
+        made["dots"].append(len(buckets))
+        made.setdefault("datasets", []).append(args[-1])
+        return await dots(self, buckets, *args)
+
+    async def spy_pool(session, pair, *args):
+        made["pools"].append(pair)
+        return await build_pool(session, pair, *args)
+
+    monkeypatch.setattr(RelationshipService, "compute_cells", spy_cells)
+    monkeypatch.setattr(RelationshipService, "_dots", spy_dots)
+    monkeypatch.setattr(relationships, "build_pool", spy_pool)
+    return made
+
+
+def assert_close(stored, live, path=""):
+    """Equal, floats to a relative 1e-9: the sums add in another order."""
+    if isinstance(live, float):
+        assert stored == pytest.approx(live, rel=1e-9, abs=1e-12), path
+    elif isinstance(live, dict):
+        assert stored.keys() == live.keys(), path
+        for key in live:
+            assert_close(stored[key], live[key], f"{path}.{key}")
+    elif isinstance(live, (list, tuple)):
+        assert len(stored) == len(live), path
+        for i, (mine, theirs) in enumerate(zip(stored, live)):
+            assert_close(mine, theirs, f"{path}[{i}]")
+    else:
+        assert stored == live, path
+
+
+async def pairs(client, **params):
+    params = {"agg": "pairs", "x": "co2", "y": "air_temperature", **params}
+    if isinstance(params.get("filter"), dict):
+        params["filter"] = json.dumps(params["filter"])
+    response = await client.get("/stats/relationships", params=params)
+    assert response.status_code == 200, response.text
+    return response.json()["buckets"]
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [
+        {"agg": "pairs", "x": "co2", "y": "air_temperature"},
+        {"agg": "pairs", "x": "air_temperature", "y": "co2"},
+        {"agg": "pairs", "x": "co2", "y": "air_temperature", "by": ["space_type"]},
+        {"agg": "pairs", "x": "co2", "y": "air_temperature", "by": ["country"]},
+        {
+            "agg": "pairs",
+            "x": "co2",
+            "y": "air_temperature",
+            "filter": {"$building": {"country": ["CH"]}},
+        },
+        {
+            "agg": "pairs",
+            "x": "co2",
+            "y": "air_temperature",
+            "from": "2023-03-01",
+            "to": "2023-04-01",
+        },
+        {"agg": "partners", "x": "co2"},
+        {
+            "agg": "partners",
+            "x": "air_temperature",
+            "filter": {"identifier": "study-b"},
+        },
+    ],
+)
+async def test_sums_give_the_live_result(
+    session, clean_db, tmp_path, monkeypatch, calls, fields
+):
+    """Over whole months, the fit and the partners come from the sums and
+    equal the result of the measurements."""
+    await with_study_b(session, clean_db, tmp_path)
+    if "filter" in fields:
+        fields = {**fields, "filter": json.dumps(fields["filter"])}
+    query = ExploreQuery(**fields)
+
+    async def run():
+        cache.clear()
+        return (await RelationshipService(session).query(query, 1)).model_dump()
+
+    live_calls = []
+    for name in ("_fit", "_partner_rows"):
+        original = getattr(RelationshipService, name)
+
+        async def spy(self, *args, original=original, name=name):
+            live_calls.append(name)
+            return await original(self, *args)
+
+        monkeypatch.setattr(RelationshipService, name, spy)
+    stored = await run()
+    assert stored["buckets"]
+    assert calls["cells"] == [] and live_calls == []
+    monkeypatch.setattr(relationships, "whole_months", lambda query: False)
+    monkeypatch.setattr(pair_moments, "whole_months", lambda query: False)
+    assert_close(stored, await run())
+    assert len(live_calls) == 1
+
+
+async def test_spearman_pairs_read_the_matrix_cell(
+    client, session, clean_db, tmp_path, monkeypatch, calls
+):
+    await with_study_b(session, clean_db, tmp_path)
+    bucket = (await pairs(client, method="spearman"))[0]
+    assert calls["cells"] == [[PAIR]]
+    # the matrix reads the cell the pairs stored
+    cell = (await matrix(client, "spearman", parameters="co2,air_temperature"))[PAIR]
+    assert calls["cells"] == [[PAIR]]
+    assert bucket["n"] == cell["n"]
+    assert bucket["fit"]["r"] == pytest.approx(cell["fit"]["r"])
+    assert bucket["within"] == cell["within"]
+    # and they equal the ranks of the measurements
+    monkeypatch.setattr(relationships, "whole_months", lambda query: False)
+    live = (await pairs(client, method="spearman", to="2024-01-02"))[0]
+    assert live["n"] == bucket["n"]
+    assert live["fit"]["r"] == pytest.approx(bucket["fit"]["r"])
+    # a split ranks inside each bucket: computed from the measurements
+    split = await pairs(client, method="spearman", by="space_type")
+    assert len(split) > 1
+    assert len(calls["cells"]) == 1
+
+
+async def test_the_pool_is_built_once(client, session, clean_db, tmp_path, calls):
+    await with_study_b(session, clean_db, tmp_path)
+    bucket = (await pairs(client))[0]
+    assert calls["pools"] == [PAIR]
+    # few rows: the pool holds every one, and the dots are all of them
+    assert bucket["sampled"] is False
+    assert len(bucket["points"]) == bucket["n"]
+    rows = select(func.count()).select_from(explore_pair_point)
+    assert (await session.exec(rows)).one() == bucket["n"]
+    step = select(explore_pair_pool.c.step)
+    assert (await session.exec(step)).one() == 1
+    # splits, filters and the other way round read the same pool
+    await pairs(client, by="space_type")
+    await pairs(client, filter={"$building": {"country": ["CH"]}})
+    await pairs(client, x="air_temperature", y="co2")
+    assert calls["pools"] == [PAIR]
+    assert calls["dots"] == []
+    # a data change: the pool is built again
+    await CatalogVersionService(session).bump()
+    await session.commit()
+    again = (await pairs(client))[0]
+    assert calls["pools"] == [PAIR, PAIR]
+    assert again["points"] == bucket["points"]
+
+
+async def test_a_sampled_pool_gives_the_dots(
+    client, session, clean_db, tmp_path, monkeypatch, calls
+):
+    await with_study_b(session, clean_db, tmp_path)
+    n = (await pairs(client))[0]["n"]
+    await session.exec(explore_pair_pool.delete())
+    await session.commit()
+    cache.clear()
+    calls["pools"].clear()
+    # a pool of about a quarter of the rows, 20 dots at most
+    monkeypatch.setattr(pair_points, "POOL", math.ceil(n / 4))
+    monkeypatch.setattr(relationships, "POOL_MIN", 5)
+    monkeypatch.setattr(relationships, "SAMPLE", 20)
+    first = (await pairs(client))[0]
+    assert calls["pools"] == [PAIR]
+    assert calls["dots"] == []
+    assert first["n"] == n
+    assert first["sampled"] is True
+    assert 5 <= len(first["points"]) <= 20
+    cache.clear()
+    second = (await pairs(client))[0]
+    assert second["points"] == first["points"]
+
+
+async def test_a_thin_pool_falls_back_to_the_measurements(
+    client, session, clean_db, tmp_path, monkeypatch, calls
+):
+    await with_study_b(session, clean_db, tmp_path)
+    # a pool of about 3 rows: below the 500 dots a bucket needs
+    monkeypatch.setattr(pair_points, "POOL", 3)
+    bucket = (await pairs(client))[0]
+    assert calls["pools"] == [PAIR]
+    assert calls["dots"] == [1]
+    assert bucket["sampled"] is False
+    assert len(bucket["points"]) == bucket["n"]
+
+
+async def test_only_the_thin_buckets_read_the_measurements(
+    client, session, clean_db, tmp_path, calls
+):
+    await with_study_b(session, clean_db, tmp_path)
+    full = buckets_of({"buckets": await pairs(client, by="study")})
+    assert len(full) == 2 and calls["dots"] == []
+    # the pool loses the rows of study B: its bucket is thin
+    study = (
+        await session.exec(select(Study).where(Study.identifier == "study-b"))
+    ).one()
+    dataset = (await session.exec(select(Dataset).where(Dataset.name == "D3"))).one()
+    points = explore_pair_point
+    await session.exec(points.delete().where(points.c.study_id == study.id))
+    await session.commit()
+    # the other way round: the same pool, not the cached response. Clearing
+    # the cache would change the code version and build the pool again
+    mixed = await pairs(client, x="air_temperature", y="co2", by="study")
+    mixed = buckets_of({"buckets": mixed})
+    assert calls["pools"] == [PAIR]
+    assert calls["dots"] == [1]
+    assert calls["datasets"] == [[dataset.id]]
+    assert list(mixed) == list(full)
+    for key, bucket in full.items():
+        assert mixed[key]["n"] == bucket["n"]
+        assert sorted((y, x) for x, y in mixed[key]["points"]) == sorted(
+            map(tuple, bucket["points"])
+        )
+
+
+async def test_live_paths_and_refusals(client, session, clean_db, tmp_path, calls):
+    await with_study_b(session, clean_db, tmp_path)
+    # a filter on instruments: the sums pool them, so the measurements answer
+    bucket = (await pairs(client, filter={"$instrument": {"identifier": ["I1"]}}))[0]
+    assert bucket["n"] > 0
+    assert calls["pools"] == []
+    assert calls["dots"] == [1]
+    # an instrument split: the rows have no instrument any more
+    params = {"agg": "pairs", "x": "co2", "y": "air_temperature"}
+    params["by"] = "instrument_grade"
+    response = await client.get("/stats/relationships", params=params)
+    assert response.status_code == 422, response.text

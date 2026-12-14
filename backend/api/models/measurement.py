@@ -24,6 +24,7 @@ from sqlalchemy import (
     Index,
     Integer,
     LargeBinary,
+    Numeric,
     String,
     Table,
 )
@@ -125,6 +126,35 @@ class ExploreCacheEntry(SQLModel, table=True):
         sa_column=Column(TIMESTAMP(timezone=True), nullable=False)
     )
     updated_at: datetime = Field(
+        sa_column=Column(TIMESTAMP(timezone=True), nullable=False)
+    )
+
+
+class ExploreMatrixCell(SQLModel, table=True):
+    """One cell of the correlation matrix: the pair (a, b), a < b, by one
+    method over one scope, the canonical filter and period of the request
+    (docs/266-correlation-matrix-pair-cells.md). A matrix reads the cells it
+    has and computes only the others, so a new pollutant costs its own
+    pairs. The versions tell a stale cell, as in `explore_cache`."""
+
+    __tablename__ = "explore_matrix_cell"
+
+    # sha1 of the scope (matrix_cells.scope_of)
+    scope: str = Field(primary_key=True)
+    method: str = Field(primary_key=True)
+    a: str = Field(primary_key=True)
+    b: str = Field(primary_key=True)
+    params: Dict = Field(sa_column=Column(JSONB, nullable=False))
+    catalog_version: int
+    code_version: str
+    # co-timed hours, and the spaces behind them
+    n: int = Field(sa_column=Column(BigInteger, nullable=False))
+    n_spaces: int
+    # stored below the minimum sample size too: `enough` is decided on read
+    r: Optional[float] = Field(default=None, sa_column=Column(Float))
+    # [study_id, n, n_spaces, r] of each study with co-timed hours
+    studies: list = Field(sa_column=Column(JSONB, nullable=False))
+    computed_at: datetime = Field(
         sa_column=Column(TIMESTAMP(timezone=True), nullable=False)
     )
 
@@ -246,6 +276,103 @@ MEASUREMENT_BULK_INDEXES = {
     "ix_measurement_parameter_ts": "parameter, ts",
     "ix_measurement_statistic_parameter_start": "parameter, start_ts",
 }
+
+
+# The sums of each pair of parameters measured together, by dataset, space
+# and month: the Pearson r of a matrix cell for any filter of these keys and
+# any period of whole months, without a scan of the hourly means
+# (docs/266-correlation-matrix-pair-cells.md). One row holds the co-timed
+# hours of the pair: per (dataset, building, space, hour) the highest hourly
+# mean over the instruments, as the matrix pivots them. Exact sums (NUMERIC):
+# a constant variable gives no r, as corr() does.
+explore_pair_month = Table(
+    "explore_pair_month",
+    SQLModel.metadata,
+    Column(
+        "dataset_id",
+        Integer,
+        ForeignKey("dataset.id", ondelete="CASCADE"),
+        nullable=False,
+    ),
+    Column(
+        "study_id", Integer, ForeignKey("study.id", ondelete="CASCADE"), nullable=False
+    ),
+    Column("building_id", Integer, ForeignKey("building.id", ondelete="CASCADE")),
+    Column("space_id", Integer, ForeignKey("space.id", ondelete="CASCADE")),
+    # the pair, a < b
+    Column("a", String, nullable=False),
+    Column("b", String, nullable=False),
+    Column("month", TIMESTAMP, nullable=False),
+    Column("n", BigInteger, nullable=False),
+    Column("sx", Numeric, nullable=False),
+    Column("sy", Numeric, nullable=False),
+    Column("sxx", Numeric, nullable=False),
+    Column("syy", Numeric, nullable=False),
+    Column("sxy", Numeric, nullable=False),
+    Index("ix_explore_pair_month_a_b", "a", "b"),
+    # every cascading FK has an index on its column, as on `measurement`
+    Index("ix_explore_pair_month_dataset_id", "dataset_id"),
+    Index("ix_explore_pair_month_study_id", "study_id"),
+    Index("ix_explore_pair_month_building_id", "building_id"),
+    Index("ix_explore_pair_month_space_id", "space_id"),
+)
+
+# The datasets `explore_pair_month` holds, at the load they were built from:
+# a dataset is built again when its `load_finished_at` differs.
+explore_pair_build = Table(
+    "explore_pair_build",
+    SQLModel.metadata,
+    Column(
+        "dataset_id",
+        Integer,
+        ForeignKey("dataset.id", ondelete="CASCADE"),
+        primary_key=True,
+    ),
+    Column("loaded_at", TIMESTAMP(timezone=True)),
+)
+
+# The dots of the Custom Pair chart (docs/266-correlation-matrix-pair
+# -cells.md): per pair a < b, a sample of its hourly rows under the matrix
+# rule, about POOL rows, x the value of a and y the value of b. A pairs chart
+# picks its dots from them, whatever its filter or split. Built the first
+# time a chart shows the pair, and again at a new catalog or code version.
+explore_pair_pool = Table(
+    "explore_pair_pool",
+    SQLModel.metadata,
+    Column("a", String, primary_key=True),
+    Column("b", String, primary_key=True),
+    Column("catalog_version", Integer, nullable=False),
+    Column("code_version", String, nullable=False),
+    # the pool keeps one row in `step`: 1 when it holds every row
+    Column("step", BigInteger, nullable=False),
+    Column("built_at", TIMESTAMP(timezone=True), nullable=False),
+)
+
+explore_pair_point = Table(
+    "explore_pair_point",
+    SQLModel.metadata,
+    Column(
+        "dataset_id",
+        Integer,
+        ForeignKey("dataset.id", ondelete="CASCADE"),
+        nullable=False,
+    ),
+    Column(
+        "study_id", Integer, ForeignKey("study.id", ondelete="CASCADE"), nullable=False
+    ),
+    Column("building_id", Integer, ForeignKey("building.id", ondelete="CASCADE")),
+    Column("space_id", Integer, ForeignKey("space.id", ondelete="CASCADE")),
+    Column("a", String, nullable=False),
+    Column("b", String, nullable=False),
+    Column("hour", TIMESTAMP, nullable=False),
+    Column("x", Float, nullable=False),
+    Column("y", Float, nullable=False),
+    Index("ix_explore_pair_point_a_b", "a", "b"),
+    Index("ix_explore_pair_point_dataset_id", "dataset_id"),
+    Index("ix_explore_pair_point_study_id", "study_id"),
+    Index("ix_explore_pair_point_building_id", "building_id"),
+    Index("ix_explore_pair_point_space_id", "space_id"),
+)
 
 
 class LoadReport(BaseModel):

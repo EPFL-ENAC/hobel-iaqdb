@@ -1,7 +1,7 @@
 ---
 status: accepted
 issue: 199
-last_updated: 2026-12-03
+last_updated: 2026-12-10
 summary: After a filter change, the Explore page sent 77 requests and some waited 5 to 21 s. Phases 0 to 4 shipped on 2026-12-03. The page reloads the chapter in view only, the server stops aborted work, and the hour-grain statistics and the metric pairs read two small views. Chapters 1 to 3 now compute each request in about 300 ms or less, with five sample requests as the exception. Chapter 4 waits for phase 5 and the instrument rule.
 ---
 
@@ -12,7 +12,7 @@ Issue #199, second part. The plan `199-explore-load-performance.md` made the def
 ## Status on 2026-12-03
 
 - Phases 0 to 4 shipped. Each phase section tells under "Delivered" where the code differs from the plan.
-- Phase 5 did not start. It waits for open decision 3, the instrument rule.
+- Phase 5 is done by plan 266 (`266-correlation-matrix-pair-cells.md`), with stored sums, cells and pools in place of the rank bins. Open decision 3 is closed: the pair chart keeps the highest value of the instruments, as the matrix does.
 - Phase 6 did not start. HTTP/2 is a change of the ingress, in the configuration repository of the cluster, not in this repository.
 - The section "Measured results" gives the times after phase 4, and the section "Open items" lists the requests that still miss the target.
 
@@ -220,6 +220,8 @@ Expected result, an estimate: 50 to 300 ms for the 10 pairs of the Spearman matr
 
 Not started on 2026-12-03. It waits for open decision 3.
 
+On 2026-12-10, plan `266-correlation-matrix-pair-cells.md` took the matrix part of this phase. It stores `explore_pair_month` for Pearson and exact Spearman cells by scope, in place of the rank bins. The same plan then took the pair chart and the partners: they use the rows of the matrix, read the fit and the partners from the sums, and pick their dots from a stored pool of each pair. Open decision 3 is closed: the pair chart keeps the highest value of the instruments.
+
 ### Phase 6, connections and guards
 
 - HTTP/2 at the ingress of the cluster. The browser then sends all requests on one connection. In development, the frontend calls uvicorn directly, and uvicorn has no HTTP/2. So the local benchmark stays on HTTP/1.1.
@@ -296,7 +298,7 @@ Delivered on 2026-12-03, with 236 backend tests that pass:
 
 1. The bin width of each parameter. A width that is too wide gives a visible error in the percentiles. A width that is too narrow makes the table large. The proposal is the display precision of each parameter. Phase 3 shipped 10 ppm for CO2 and 1 for TVOC. The other parameters keep the live query.
 2. A custom threshold off the bin edges. The proposal is the live query, which is exact but slow. The other choice is the nearest edge, which is fast but approximate. Phase 3 shipped the live query.
-3. The instrument rule of plan 199, open decision 3. It must be taken before phase 5.
+3. The instrument rule of plan 199, open decision 3. Closed on 2026-12-10: the matrix and the pair chart keep the highest value of the instruments (plan 266).
 4. A note on approximate values. Percentiles are within one bin width, and Spearman r is within 0.01. The proposal is no note, because the errors are below what the charts show. The team must make sure that this is true for each parameter.
 5. The limit of the `statement_timeout` guard of phase 6.
 
