@@ -68,6 +68,14 @@ def width_for(agg: str, grain: str, query: ExploreQuery, specs) -> int | None:
     return width
 
 
+def month_sample_for(grain: str, query: ExploreQuery, specs) -> bool:
+    """Whether `measurement_month` gives the sample of the hourly groups, as
+    for the bin path: whole months and no time dimension finer than one."""
+    return (
+        grain == "hour" and all(month_exact(s) for s in specs) and whole_months(query)
+    )
+
+
 def month_exact(spec: DimensionSpec) -> bool:
     return spec.entity != "time" or spec.key in MONTH_DIMENSIONS
 

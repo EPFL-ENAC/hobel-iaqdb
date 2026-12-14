@@ -86,11 +86,12 @@ import FigureFrame from '@/components/explore/FigureFrame.vue';
 import FigureMenu from '@/components/explore/FigureMenu.vue';
 import ReferenceSource from '@/components/explore/ReferenceSource.vue';
 import GlossaryTip from '@/components/GlossaryTip.vue';
-import { isUnknownKey, keyLabel, niceTicks, withUnitName } from '@/components/plots/charts';
+import { STATS_CONTEXTS, isUnknownKey, keyLabel, niceTicks, withUnitName } from '@/components/plots/charts';
 import { exploreFilter, exploreRange } from '@/api/explore';
 import { useChartFormat } from '@/composables/useChartFormat';
 import { useContextChoice, useParameterChoice } from '@/composables/useContextScope';
 import { useExploreRequest } from '@/composables/useExploreQuery';
+import { useGroupSamples } from '@/composables/useGroupSamples';
 import { useFigureReference } from '@/composables/useFigureReference';
 import type { ExploreBenchmark, ExploreParams } from '@/models';
 import { onFiltersApplied, useLatestRun } from '@/composables/useFilterUpdates';
@@ -108,9 +109,17 @@ const { t } = i18n;
 const { formatValue, formatShare, describeReference, withPollutants, describeSample, describeHidden } =
   useChartFormat();
 
-const parameters = useParameterChoice({ withBenchmark: true });
+/**
+ * the groups of every context for every pollutant: the menus offer only the
+ * pollutants and the contexts with a group to show at the reference's grain
+ */
+const samples = useGroupSamples(STATS_CONTEXTS);
+const parameters = useParameterChoice({ withBenchmark: true, among: samples.parameters });
 const { parameter, parameterOptions, noDataMessage } = parameters;
-const contexts = useContextChoice(parameter);
+const { benchmark, pick } = useFigureReference(parameter);
+const contexts = useContextChoice(parameter, {
+  offered: (slot) => !!parameter.value && samples.drawsIn(parameter.value, slot, benchmark.value?.grain),
+});
 const { context, contextOptions, contextDimension } = contexts;
 /** the pollutant shown, said in the eyebrow: the menu is there only when there is a choice */
 const eyebrowText = computed(() => withPollutants(props.eyebrow, parameter.value ? [parameter.value] : []));
@@ -125,13 +134,15 @@ const exceedanceRequest = useExploreRequest('measurements');
 /** the median of the whole database, filters aside */
 const databaseRequest = useExploreRequest('measurements');
 
-const { benchmark, pick } = useFigureReference(parameter);
-
 const loading = computed(
-  () => statsRequest.loading.value || exceedanceRequest.loading.value || databaseRequest.loading.value,
+  () =>
+    samples.loading.value ||
+    statsRequest.loading.value ||
+    exceedanceRequest.loading.value ||
+    databaseRequest.loading.value,
 );
-/** the figure stands on the levels; the other requests only add to it */
-const error = computed(() => statsRequest.error.value);
+/** the figure stands on the menus and the levels; the other requests only add to it */
+const error = computed(() => samples.error.value ?? statsRequest.error.value);
 
 const emptyMessage = computed(() => {
   if (!parameter.value || !benchmark.value) return noDataMessage.value;
@@ -146,6 +157,8 @@ const emptyMessage = computed(() => {
 /** Settle the menus, then load: on mount and when the filters are applied. */
 async function refresh(): Promise<void> {
   const live = beginRefresh();
+  await samples.refresh();
+  if (!live()) return;
   await parameters.refresh();
   if (!live()) return;
   await contexts.refresh();
@@ -172,10 +185,11 @@ watch(
   () => void refresh(),
 );
 
-/** another reference: other levels and shares when its averaging differs */
-function onReference(b: ExploreBenchmark): void {
+/** another reference: other levels and shares when its averaging differs, and the contexts with groups at it */
+async function onReference(b: ExploreBenchmark): Promise<void> {
   pick(b);
-  void reload();
+  await contexts.refresh();
+  await reload();
 }
 
 /** The three requests of the context and pollutant; none when either is missing. */

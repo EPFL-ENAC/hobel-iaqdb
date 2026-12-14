@@ -158,3 +158,42 @@ async def test_length_counts_from_the_start(client, session, clean_db, tmp_path)
     day = (await stats(client, "day"))[(SLUG,)]
     assert (day["n"], day["n_records"]) == (1, 1)
     assert day["stats"]["mean"] == pytest.approx(60)
+
+
+async def test_the_sample_of_each_group_is_that_of_its_stats(
+    client, session, clean_db, tmp_path
+):
+    """`sample` gives the spaces behind each group as `stats` does, at each
+    grain, without the values: the menus offer only groups a chart shows.
+    At hour it reads `measurement_month`, as the bin path does."""
+    await load_samples(session, clean_db, tmp_path)
+    names = ("n", "n_datasets", "n_buildings", "n_spaces", "enough")
+    for grain in ("hour", "day", "space"):
+        params = {"by": "country,parameter", "grain": grain}
+        found = {}
+        for agg in ("stats", "sample"):
+            response = await client.get(
+                "/stats/measurements", params={"agg": agg, **params}
+            )
+            assert response.status_code == 200, response.text
+            body = response.json()
+            assert body["meta"]["min_spaces"] == 3
+            found[agg] = buckets_of(body)
+        assert found["sample"].keys() == found["stats"].keys(), grain
+        for key, bucket in found["sample"].items():
+            assert "stats" not in bucket or bucket["stats"] is None
+            for name in names[1:]:
+                assert bucket[name] == found["stats"][key][name], (grain, key, name)
+
+    # S1 has a long-term sample only: its group is there at the space grain
+    keys = {grain: (await sample_keys(client, grain)) for grain in ("hour", "space")}
+    assert ("CH", SLUG) in keys["space"]
+    assert ("CH", SLUG) not in keys["hour"]
+
+
+async def sample_keys(client, grain: str) -> set:
+    response = await client.get(
+        "/stats/measurements",
+        params={"agg": "sample", "by": "country,parameter", "grain": grain},
+    )
+    return set(buckets_of(response.json()))

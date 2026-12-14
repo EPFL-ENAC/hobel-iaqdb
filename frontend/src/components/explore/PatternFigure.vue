@@ -169,16 +169,19 @@ const { formatValue, formatShare, describeReference, describeSample, describeHid
 const exploreStore = useExploreStore();
 const settingsStore = useSettingsStore();
 
-/** the spaces of each pollutant: one with fewer than the minimum has no point to show (#232) */
+/**
+ * the spaces of each pollutant by month of the year, the points of the first view: a pollutant
+ * without a month of enough spaces has no point to show (#232)
+ */
 const sampleRequest = useExploreRequest('measurements');
-/** the pollutants measured in enough spaces; null until known */
+/** the pollutants measured in enough spaces in one month at least; null until known */
 const sampled = computed(() => {
   const buckets = sampleRequest.result.value?.buckets;
-  return buckets ? new Set(buckets.flatMap((b) => (b.enough && b.key[0] ? [b.key[0]] : []))) : null;
+  return buckets ? new Set(buckets.flatMap((b) => (b.enough && b.key[1] ? [b.key[1]] : []))) : null;
 });
 /** pollutants with a reference were measured, but each in too few spaces */
 const tooSmall = computed(
-  () => !!sampleRequest.result.value?.buckets.some((b) => !!exploreStore.defaultBenchmarkOf(b.key[0] ?? null)),
+  () => !!sampleRequest.result.value?.buckets.some((b) => !!exploreStore.defaultBenchmarkOf(b.key[1] ?? null)),
 );
 
 const parameters = useParameterChoice({ withBenchmark: true, among: sampled });
@@ -193,6 +196,11 @@ const split = ref<PatternSplit>('none');
 const view = ref<View>(EMPTY);
 
 const yearsRequest = useExploreRequest('measurements');
+/** the points of the level shown, split each way: the menu offers a split only with a point to show */
+const splitRequests = {
+  climate: useExploreRequest('measurements'),
+  hemisphere: useExploreRequest('measurements'),
+};
 const statsRequest = useExploreRequest('measurements');
 const exceedanceRequest = useExploreRequest('measurements');
 const mixRequest = useExploreRequest('measurements');
@@ -211,6 +219,8 @@ const loading = computed(
   () =>
     sampleRequest.loading.value ||
     yearsRequest.loading.value ||
+    splitRequests.climate.loading.value ||
+    splitRequests.hemisphere.loading.value ||
     statsRequest.loading.value ||
     exceedanceRequest.loading.value ||
     mixRequest.loading.value,
@@ -237,11 +247,12 @@ const hint = computed(() =>
 );
 
 /**
- * the years with enough spaces for the pollutant: a year with fewer has no point to show.
- * Calendar years by month, season years (1 December to 30 November) by season
+ * the years with a point of enough spaces for the pollutant: calendar years by month, season
+ * years (1 December to 30 November) by season
  */
 function yearsOf(result: ExploreResult | null): number[] {
-  return (result?.buckets || []).flatMap((b) => (b.enough && b.key[0] ? [Number(b.key[0].slice(0, 4))] : []));
+  const years = (result?.buckets || []).flatMap((b) => (b.enough && b.key[0] ? [Number(b.key[0].slice(0, 4))] : []));
+  return [...new Set(years)];
 }
 
 const yearOptions = computed(() => [
@@ -255,8 +266,18 @@ const groupingOptions = computed(() =>
 );
 /** the climate split of the reader's scheme */
 const climateSplit = computed(() => inScheme('climate_group', settingsStore.climateScheme) as PatternSplit);
+/** the request of a split's points */
+function splitRequest(value: PatternSplit) {
+  return value === 'hemisphere' ? splitRequests.hemisphere : splitRequests.climate;
+}
+/** whether a split leaves a point to show at the level shown; true until known */
+function splitDrawn(value: PatternSplit): boolean {
+  if (value === 'none') return true;
+  const buckets = splitRequest(value).result.value?.buckets;
+  return !buckets || buckets.some((b) => !!b.enough);
+}
 const splitOptions = computed(() =>
-  (['none', climateSplit.value, 'hemisphere'] as const).map((value) => ({
+  (['none', climateSplit.value, 'hemisphere'] as const).filter(splitDrawn).map((value) => ({
     value,
     label: t(`explore_figures.pattern.splits.${value}`),
   })),
@@ -271,8 +292,8 @@ async function refresh(): Promise<void> {
   await sampleRequest.load({
     filter: exploreFilter(),
     ...exploreRange(),
-    agg: 'stats',
-    by: ['parameter'],
+    agg: 'sample',
+    by: ['month_of_year', 'parameter'],
     grain: 'day',
     ...(exploreStore.parameters.length ? { parameters: [...exploreStore.parameters] } : {}),
   });
@@ -325,11 +346,12 @@ async function reloadYears(): Promise<void> {
     year.value = null;
     return restart();
   }
+  // a year is offered with a point to show: one month, or one season, of enough spaces
   const value = await yearsRequest.load({
     filter: exploreFilter(),
     ...exploreRange(),
-    agg: 'stats',
-    by: [grouping.value === 'season' ? 'season_year' : 'year'],
+    agg: 'sample',
+    by: grouping.value === 'season' ? ['season_year', 'season'] : ['year', 'month'],
     parameters: [parameter.value],
     grain: 'day',
   });
@@ -362,13 +384,25 @@ function levelOf(by: PatternBy, from: string | null, to: string | null): Level |
   };
 }
 
-/** Rebuild the first level, all years or the year, and load it. */
-function restart(): Promise<void> {
+/** Rebuild the first level, all years or the year, and load it: unsplit if its split has no point to show. */
+async function restart(): Promise<void> {
   const y = year.value;
   if (y === null) return show([]);
   const season = grouping.value === 'season';
-  const level = y === 'all' ? levelOf(season ? 'season' : 'month_of_year', null, null) : yearLevel(y, season);
+  const first = () => (y === 'all' ? levelOf(season ? 'season' : 'month_of_year', null, null) : yearLevel(y, season));
+  await probeSplits(first());
+  if (!splitDrawn(split.value)) split.value = 'none';
+  const level = first();
   return show(level ? [level] : []);
+}
+
+/** Load the points of a level split each way, for the split menu. */
+async function probeSplits(level: Level | null): Promise<void> {
+  await Promise.all(
+    ([climateSplit.value, 'hemisphere'] as const).map((value) =>
+      splitRequest(value).load(level && { ...level.stats, agg: 'sample', by: [level.by, value] }),
+    ),
+  );
 }
 
 /**
@@ -391,7 +425,9 @@ function rebuild(): Promise<void> {
 }
 
 async function loadLevel(level: Level | null): Promise<Loaded | null> {
-  const [stats, exceedance, mix] = await Promise.all([
+  // the split menu follows the level shown, a drilled month included
+  const [, stats, exceedance, mix] = await Promise.all([
+    probeSplits(level),
     statsRequest.load(level?.stats ?? null),
     exceedanceRequest.load(level?.exceedance ?? null),
     mixRequest.load(level?.mix ?? null),

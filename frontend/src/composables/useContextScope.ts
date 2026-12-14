@@ -1,7 +1,8 @@
 /**
  * The pollutant and context menus of the statistics charts. Both offer only
  * what has data under the global filters: pollutants with records, contexts
- * with at least one known value for the chosen pollutant.
+ * with at least one known value for the chosen pollutant, or, for a chart
+ * that says which it can draw (`offered`), the contexts with a group to show.
  *
  * Event based: the chart calls `refresh()` when it mounts and when the
  * filters are applied; it resolves once the menus settled, so the chart
@@ -156,6 +157,12 @@ export interface ContextChoiceOptions {
    * where some data has a known key of it, e.g. a ventilation type
    */
   requireKnown?: string;
+  /**
+   * whether the chart draws a group of a context slot (a key of
+   * STATS_CONTEXTS) for the pollutant: the menu then offers only these, and
+   * asks the backend nothing itself
+   */
+  offered?: (slot: string) => boolean;
 }
 
 /** Group-by of a menu query: the menu's dimension, then the one it needs known. */
@@ -185,6 +192,7 @@ export function useContextChoice(
     initial = 'country',
     exclude = [],
     requireKnown,
+    offered,
   }: ContextChoiceOptions = {},
 ) {
   const { t } = useI18n();
@@ -197,14 +205,18 @@ export function useContextChoice(
   );
   const probes = computed(() =>
     slots.map(
-      ([slot, probe]) => [inScheme(slot, settingsStore.climateScheme), probe] as const,
+      ([slot, probe]) => [inScheme(slot, settingsStore.climateScheme), probe, slot] as const,
     ),
   );
 
-  /** context keys with a known value; null until every probe answered */
+  /** context keys with a known value, or offered; null until every probe answered */
   const available = computed(() => {
     const keys = new Set<string>();
-    for (const [key, probe] of probes.value) {
+    for (const [key, probe, slot] of probes.value) {
+      if (offered) {
+        if (offered(slot)) keys.add(key);
+        continue;
+      }
       const buckets = probe.result.value?.buckets;
       if (!buckets) return null;
       if (buckets.some((b) => counts(b, requireKnown))) keys.add(key);
@@ -242,20 +254,17 @@ export function useContextChoice(
     if (context.value)
       context.value = inScheme(context.value, settingsStore.climateScheme);
     await Promise.all(
-      probes.value.map(([key, probe]) =>
-        probe.load(
-          slug && exploreStore.dimension(key)
-            ? {
-                ...(requireKnown
-                  ? { agg: 'count', by: menuBy(key, requireKnown) }
-                  : { agg: 'coverage', by: [key] }),
-                parameters: [slug],
-                filter: exploreFilter(),
-                ...exploreRange(),
-              }
-            : null,
-        ),
-      ),
+      probes.value.map(([key, request]) => {
+        if (offered || !slug || !exploreStore.dimension(key)) return request.load(null);
+        return request.load({
+          ...(requireKnown
+            ? { agg: 'count', by: menuBy(key, requireKnown) }
+            : { agg: 'coverage', by: [key] }),
+          parameters: [slug],
+          filter: exploreFilter(),
+          ...exploreRange(),
+        });
+      }),
     );
     const options = contextOptions.value;
     if (!options.some((opt) => opt.value === context.value))

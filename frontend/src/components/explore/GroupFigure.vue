@@ -79,6 +79,7 @@ import { useParameterChoice } from '@/composables/useContextScope';
 import { useDrillStack } from '@/composables/useDrillStack';
 import { useExploreRequest } from '@/composables/useExploreQuery';
 import { useFigureReference } from '@/composables/useFigureReference';
+import { useGroupSamples } from '@/composables/useGroupSamples';
 import type { ExploreBenchmark, ExploreParams, ExploreResult } from '@/models';
 import { onFiltersApplied, useLatestRun } from '@/composables/useFilterUpdates';
 
@@ -111,20 +112,13 @@ const router = useRouter();
 const exploreStore = useExploreStore();
 
 /**
- * the pollutants with a group to show under the filters: a known group with levels and enough spaces.
- * The menu offers no pollutant that leaves the chart empty. Null until known
+ * the pollutants with a group to show under the filters: a known group of enough spaces at the
+ * grain of the pollutant's reference. The menu offers no pollutant that leaves the chart empty
  */
-const groupedRequest = useExploreRequest('measurements');
-const grouped = computed(() => {
-  const buckets = groupedRequest.result.value?.buckets;
-  if (!buckets) return null;
-  return new Set(
-    buckets.flatMap((b) => (b.stats && b.enough && b.key[0] && !isUnknownKey(b.key[0]) && b.key[1] ? [b.key[1]] : [])),
-  );
-});
+const samples = useGroupSamples(['first'], () => first.value);
 
 // the pollutant is one of the page's selection with a group to show: the default, else the first
-const parameters = useParameterChoice({ among: grouped });
+const parameters = useParameterChoice({ among: samples.parameters });
 const { parameter, parameterOptions, parameterLabel, noDataMessage } = parameters;
 const showAll = ref(false);
 /** a newer refresh stops the rounds of the one under way */
@@ -146,8 +140,8 @@ const { stack, current, show, popTo } = useDrillStack<Level, ExploreResult>({
   clear: () => (shown.value = null),
 });
 
-const loading = computed(() => statsRequest.loading.value);
-const error = computed(() => statsRequest.error.value);
+const loading = computed(() => samples.loading.value || statsRequest.loading.value);
+const error = computed(() => samples.error.value ?? statsRequest.error.value);
 const emptyMessage = computed(() => {
   if (!parameter.value || statsRequest.empty.value) return noDataMessage.value;
   if (!shown.value || rows.value.length) return '';
@@ -197,18 +191,7 @@ const hint = computed(() => {
 /** Settle the pollutant, then restart from the groups: on mount and when the filters are applied. */
 async function refresh(): Promise<void> {
   const live = beginRefresh();
-  await groupedRequest.load(
-    exploreStore.dimension(first.value)
-      ? {
-          agg: 'stats',
-          by: [first.value, 'parameter'],
-          grain: 'day',
-          filter: exploreFilter(),
-          ...exploreRange(),
-          ...(exploreStore.parameters.length ? { parameters: [...exploreStore.parameters] } : {}),
-        }
-      : null,
-  );
+  await samples.refresh();
   if (!live()) return;
   await parameters.refresh();
   if (!live()) return;
