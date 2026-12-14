@@ -3,13 +3,14 @@
 
 import json
 import math
+import time
 
 import pytest
 from api.models.catalog import Dataset, Study
 from api.models.explore import ExploreQuery
 from api.models.measurement import explore_pair_point, explore_pair_pool
 from api.services.catalog_version import CatalogVersionService
-from api.services.explore import pair_moments, pair_points, relationships
+from api.services.explore import pair_moments, pair_points, relationships, warmup
 from api.services.explore.cache import cache
 from api.services.explore.relationships import RelationshipService
 from sqlalchemy import func
@@ -266,3 +267,82 @@ async def test_live_paths_and_refusals(client, session, clean_db, tmp_path, call
     params["by"] = "instrument_grade"
     response = await client.get("/stats/relationships", params=params)
     assert response.status_code == 422, response.text
+
+
+@pytest.mark.parametrize("by", [None, "space_type", "building_type"])
+@pytest.mark.parametrize(
+    "x, y", [("co2", "air_temperature"), ("air_temperature", "co2")]
+)
+async def test_spearman_ranked_in_the_backend_equals_sql(
+    client, session, clean_db, tmp_path, monkeypatch, by, x, y
+):
+    """The ranks of pandas (ranks.py) give the fit of the SQL window sorts."""
+    await with_study_b(session, clean_db, tmp_path)
+    monkeypatch.setattr(relationships, "whole_months", lambda query: False)
+    params = {"method": "spearman", "x": x, "y": y, **({"by": by} if by else {})}
+    ranked = await pairs(client, **params)
+    cache.clear()
+    monkeypatch.setattr(relationships, "RANKED_GRAINS", ())
+    live = await pairs(client, **params)
+    assert len(ranked) > (1 if by == "space_type" else 0)
+    assert_close(ranked, live)
+
+
+@pytest.fixture
+def splits(monkeypatch):
+    """The splits ranked from the measurements: one per call."""
+    made = []
+    split_cells = RelationshipService.split_cells
+
+    async def spy(self, grain, query, filter, pair, specs):
+        made.append([[spec.key for spec in split] for split in specs])
+        return await split_cells(self, grain, query, filter, pair, specs)
+
+    monkeypatch.setattr(RelationshipService, "split_cells", spy)
+    return made
+
+
+async def test_spearman_splits_store_their_cells(
+    client, session, clean_db, tmp_path, monkeypatch, splits
+):
+    await with_study_b(session, clean_db, tmp_path)
+    stored = await pairs(client, method="spearman", by="space_type")
+    assert splits == [[["space_type"]]]
+    # the other way round: a response of its own, the cells of the pair
+    other = await pairs(
+        client, method="spearman", by="space_type", x="air_temperature", y="co2"
+    )
+    assert splits == [[["space_type"]]]
+    assert [b["fit"]["r"] for b in other] == [b["fit"]["r"] for b in stored]
+    assert [b["within"] for b in other] == [b["within"] for b in stored]
+    # a filter has cells of its own
+    filtered = {"$building": {"country": ["CH"]}}
+    await pairs(client, method="spearman", by="space_type", filter=filtered)
+    assert len(splits) == 2
+    # the r of each bucket and of its studies are those of the measurements
+    monkeypatch.setattr(relationships, "whole_months", lambda query: False)
+    cache.clear()
+    live = await pairs(client, method="spearman", by="space_type")
+    assert len(splits) == 2
+    assert_close(stored, live)
+
+
+async def test_the_fill_job_stores_the_split_cells(
+    client, session, clean_db, tmp_path, splits
+):
+    await with_study_b(session, clean_db, tmp_path)
+    assert await warmup.fill_split_cells(clean_db, time.monotonic() + 600) == 1
+    # one scan for every split of the pair
+    assert splits == [[[d] for d in warmup.SPLIT_DIMENSIONS]]
+    assert await warmup.fill_split_cells(clean_db, time.monotonic() + 600) == 0
+    for dimension in warmup.SPLIT_DIMENSIONS:
+        assert await pairs(client, method="spearman", by=dimension)
+    assert len(splits) == 1
+    # a data change: the cells are stale, the job computes them again
+    await CatalogVersionService(session).bump()
+    await session.commit()
+    assert await warmup.fill_split_cells(clean_db, time.monotonic() + 600) == 1
+    # no time left: nothing computed
+    await CatalogVersionService(session).bump()
+    await session.commit()
+    assert await warmup.fill_split_cells(clean_db, time.monotonic() - 1) == 0

@@ -6,7 +6,13 @@ canonical filter, period, qualifier and grain of the request. The parameters
 of the request are not part of the scope, so a matrix with one more pollutant
 reads the cells it shares with the last one and computes only its new pairs.
 A cell is valid at one catalog version and one code version, as an entry of
-`explore_cache`: a data change or new code makes it stale."""
+`explore_cache`: a data change or new code makes it stale.
+
+A split cell is the cell of one bucket of a Custom Pair split: its scope is
+the scope of the request, narrowed to the bucket (`split_scope`). The sums of
+a pair give the n and the fit of each bucket at once, but not a Spearman r:
+that needs the ranks of every row. The fill job stores the split cells of
+the unfiltered scope (`warmup.fill_split_cells`)."""
 
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
@@ -29,6 +35,7 @@ CELL_FILES = (
     "services/explore/matrix_cells.py",
     "services/explore/pair_moments.py",
     "services/explore/pair_points.py",
+    "services/explore/ranks.py",
     "services/explore/facts.py",
     "services/explore/filters.py",
     "services/explore/tables.py",
@@ -92,6 +99,18 @@ def scope_of(query: ExploreQuery, grain: str) -> tuple[str, dict]:
     return key_of("matrix-cell", params), params
 
 
+def split_scope(
+    query: ExploreQuery, grain: str, by: list[str], key: tuple
+) -> tuple[str, dict]:
+    """The scope of one bucket of a split: the scope of the query, the
+    dimensions of the split and the key of the bucket."""
+    _, params = scope_of(query, grain)
+    params = {**params, "by": list(by), "key": list(key)}
+    from api.services.explore.cache import key_of
+
+    return key_of("matrix-cell", params), params
+
+
 def unfiltered_scope() -> tuple[str, dict]:
     """The scope the fill job computes: no filter, no period, hourly means."""
     return scope_of(ExploreQuery(), "hour")
@@ -135,6 +154,30 @@ class CellStore:
             for a, b, n, n_spaces, r, studies in rows
         }
 
+    async def read_scopes(
+        self, scopes: list[str], method: str, pair: Pair, version: int, code: str
+    ) -> dict[str, Cell]:
+        """The valid cells of `pair` among `scopes`, by scope: the split
+        cells of the buckets of a split."""
+        if not scopes:
+            return {}
+        table = ExploreMatrixCell
+        statement = select(
+            table.scope, table.n, table.n_spaces, table.r, table.studies
+        ).where(
+            col(table.scope).in_(scopes),
+            col(table.method) == method,
+            col(table.a) == pair[0],
+            col(table.b) == pair[1],
+            col(table.catalog_version) == version,
+            col(table.code_version) == code,
+        )
+        rows = (await self.session.exec(statement)).all()
+        return {
+            scope: Cell(n, n_spaces, r, [tuple(s) for s in studies])
+            for scope, n, n_spaces, r, studies in rows
+        }
+
     async def write(
         self,
         scope: str,
@@ -146,7 +189,19 @@ class CellStore:
     ) -> None:
         """Store the cells. The caller commits: the response cache commits
         after the computation, the fill job after each pair."""
-        if not cells:
+        entries = [(scope, params, pair, cell) for pair, cell in cells.items()]
+        await self.write_many(method, entries, version, code)
+
+    async def write_many(
+        self,
+        method: str,
+        entries: list[tuple[str, dict, Pair, Cell]],
+        version: int,
+        code: str,
+    ) -> None:
+        """Store (scope, params, pair, cell) entries: the cells of several
+        scopes, as the buckets of a split. The caller commits."""
+        if not entries:
             return
         table = ExploreMatrixCell.__table__
         now = datetime.now(timezone.utc)
@@ -167,7 +222,9 @@ class CellStore:
                     "computed_at": now,
                 }
                 # in the order of the key: concurrent writes lock in one order
-                for (a, b), cell in sorted(cells.items())
+                for scope, params, (a, b), cell in sorted(
+                    entries, key=lambda entry: (entry[0], entry[2])
+                )
             ]
         )
         new = statement.excluded

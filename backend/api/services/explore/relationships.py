@@ -36,6 +36,7 @@ from api.services.explore.matrix_cells import (
     cell_code,
     scope_of,
     single_study,
+    split_scope,
     unfiltered_scope,
 )
 from api.services.explore.pair_moments import (
@@ -55,6 +56,8 @@ from api.services.explore.pair_points import (
     splits_by_ids,
     thin_datasets,
 )
+from api.services.explore.ranks import COLUMNS, bucket_keys, copy_frame
+from api.services.explore.ranks import fit_rows as ranked_fit_rows
 from api.services.explore.schema import METRICS
 from api.services.explore.tables import SAMPLE_AVERAGINGS
 from fastapi import HTTPException
@@ -63,6 +66,9 @@ from sqlmodel import col, select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 AGGS = ("pairs", "matrix", "partners", "partnered")
+# the grains whose Spearman fit ranks in the backend (ranks.py): raw rows
+# can reach RAW_CAP, too many to hold in memory
+RANKED_GRAINS = ("hour", "day")
 # the grains whose co-timed rows are co-timed hours too: a pair with no sums
 # (`explore_pair_month`) has none. At day, two readings of one day can pair
 # without sharing an hour
@@ -314,13 +320,9 @@ class RelationshipService:
         pair: Pair = (x, y) if x < y else (y, x)
         flip = x > y
         by_ids = grain == "hour" and x != y and "instrument" not in criteria_of(filter)
-        sums = (
-            by_ids
-            and whole_months(query)
-            and splits_by_ids(specs, time=False)
-            # a Spearman r ranks inside each bucket: one bucket is a cell
-            and (query.method == "pearson" or not specs)
-        )
+        # a Spearman r ranks inside each bucket: the sums give the rest, the
+        # r comes from the cell of the pair, or of each bucket of a split
+        sums = by_ids and whole_months(query) and splits_by_ids(specs, time=False)
         if sums:
             frame = id_frame(explore_pair_month)
             keys = [spec.column(frame) for spec in specs]
@@ -329,7 +331,11 @@ class RelationshipService:
             )
             rows = fit_rows((await self.session.exec(statement)).all(), len(keys))
             buckets, studies = fit_buckets(rows, len(keys), enough)
-            if query.method == "spearman" and buckets:
+            if query.method == "spearman" and buckets and specs:
+                await self._split_r(
+                    grain, query, filter, pair, specs, version, buckets, studies
+                )
+            elif query.method == "spearman" and buckets:
                 await self._cell_r(
                     grain, query, filter, pair, version, buckets, studies
                 )
@@ -364,6 +370,75 @@ class RelationshipService:
         bucket.fit.r = number(cell.r) if bucket.enough else None
         studies[()] = list(cell.studies)
 
+    async def _split_r(
+        self, grain, query, filter, pair, specs, version, buckets, studies
+    ):
+        """The Spearman r of each bucket of a split and of its studies: those
+        of its split cell, stored or computed and stored. All the cells of a
+        split are computed and stored together: one missing bucket computes
+        the split again."""
+        store, code = CellStore(self.session), cell_code()
+        by = [spec.key for spec in specs]
+        scopes = {key: split_scope(query, grain, by, key) for key in buckets}
+        stored = await store.read_scopes(
+            [scope for scope, _ in scopes.values()], "spearman", pair, version, code
+        )
+        cells = {key: stored.get(scope) for key, (scope, _) in scopes.items()}
+        if any(cell is None for cell in cells.values()):
+            async with heavy(self.session):
+                (computed,) = await self.split_cells(
+                    grain, query, filter, pair, [specs]
+                )
+            entries = [
+                (*split_scope(query, grain, by, key), pair, cell)
+                for key, cell in computed.items()
+            ]
+            await store.write_many("spearman", entries, version, code)
+            await self.session.commit()
+            cells = {key: computed.get(key, EMPTY_CELL()) for key in buckets}
+        for key, bucket in buckets.items():
+            cell = cells[key]
+            bucket.fit.r = number(cell.r) if bucket.enough else None
+            studies[key] = list(cell.studies)
+
+    async def split_cells(
+        self, grain, query, filter, pair: Pair, splits: list[list]
+    ) -> list[dict[tuple, Cell]]:
+        """The Spearman cells of each bucket of each split of `splits` (lists
+        of dimension specs over catalog entities), by bucket key, from one
+        scan of the rows of `pair`. The cells are of the pair as stored, a
+        before b: an r and its n are the same either way."""
+        frame = await self._pair_frame(grain, query, filter, pair)
+        result = []
+        for (codes, keys), specs in zip(
+            await bucket_keys(self.session, frame, splits), splits
+        ):
+            width = len(specs)
+            cells: dict[tuple, Cell] = {}
+            for row in ranked_fit_rows(frame, codes, keys):
+                key = tuple(row[:width])
+                n, r, n_spaces = row[width], row[width + 4], row[width + 5]
+                cell = cells.setdefault(key, EMPTY_CELL())
+                if row[width + 7]:
+                    cell.n, cell.n_spaces, cell.r = n, n_spaces, r
+                else:
+                    cell.studies.append((row[width + 6], n, n_spaces, r))
+            for cell in cells.values():
+                cell.studies.sort()
+            result.append(cells)
+        return result
+
+    async def _pair_frame(self, grain, query, filter, pair: Pair):
+        """The paired rows of `pair` as a DataFrame (ranks.COLUMNS): the ids
+        of each row, x the first parameter of the pair, y the second."""
+        pivot = (await self._pivot(grain, query, filter, list(pair))).subquery("pivot")
+        a, b = pivot.c.p0, pivot.c.p1
+        ids = [pivot.c[name] for name in COLUMNS[:4]]
+        statement = select(*ids, a.label("x"), b.label("y")).where(
+            a.isnot(None), b.isnot(None)
+        )
+        return await copy_frame(self.session, statement)
+
     async def _pivot_pair(self, grain, query, filter, datasets=None):
         """The matrix pivot of x and y, as a subquery, with its x and y
         columns: the rows where both are measured pair."""
@@ -375,7 +450,15 @@ class RelationshipService:
         return pivot, x, y
 
     async def _fit(self, grain, query, filter, specs) -> tuple[dict, dict]:
-        """The buckets of a pairs fit from the measurements."""
+        """The buckets of a pairs fit from the measurements. A Spearman fit
+        over catalog dimensions ranks in the backend (ranks.py)."""
+        if (
+            query.method == "spearman"
+            and grain in RANKED_GRAINS
+            and query.x != query.y
+            and splits_by_ids(specs, time=False)
+        ):
+            return await self._ranked_fit(grain, query, filter, specs)
         pivot, x, y = await self._pivot_pair(grain, query, filter)
         frame = id_frame(pivot, pivot.c.time)
         keys = [spec.column(frame) for spec in specs]
@@ -385,6 +468,17 @@ class RelationshipService:
         width = len(keys)
         fit = fit_statement(rows, width, query.method)
         return fit_buckets(await self._rows(fit, query.method), width, enough)
+
+    async def _ranked_fit(self, grain, query, filter, specs) -> tuple[dict, dict]:
+        """`_fit` for Spearman, ranked in pandas over the rows of one scan."""
+        x, y = query.x, query.y
+        pair: Pair = (x, y) if x < y else (y, x)
+        frame = await self._pair_frame(grain, query, filter, pair)
+        if x > y:
+            frame = frame.rename(columns={"x": "y", "y": "x"})
+        ((codes, keys),) = await bucket_keys(self.session, frame, [specs])
+        rows = ranked_fit_rows(frame, codes, keys)
+        return fit_buckets(rows, len(specs), enough)
 
     async def _pool_dots(
         self, buckets, quota, pair, flip, specs, query, filter, version
