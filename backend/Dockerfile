@@ -22,6 +22,10 @@ FROM ubuntu:24.04
 ENV PYTHONPATH=/app \
   PATH="/opt/venv/bin:$PATH"
 
+# The deploy builds from a registry cache, which keeps the upgrade layer below
+# with old packages. If the scan reports a package with a fixed version, change
+# this date to build the layer again.
+ARG APT_UPGRADE_DATE=2026-12-14
 # libexpat1: needed by the rasterio wheel
 RUN apt-get update && apt-get upgrade -y && apt-get install -y --no-install-recommends \
   ca-certificates libexpat1 libpq5 python3 tzdata && \
