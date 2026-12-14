@@ -8,13 +8,30 @@
       </router-link>
       <header class="study-page__header">
         <h1 class="study-page__title">{{ catalogStore.study?.name }}</h1>
-        <div v-if="authStore.isAuthenticated && authStore.isAdmin" class="study-page__actions">
-          <q-btn flat dense round color="grey-8" icon="edit" :title="t('edit')" @click="onShowDraft" />
-          <q-btn flat dense round color="negative" icon="delete" :title="t('delete')" @click="onShowDelete" />
+        <div class="study-page__actions">
+          <q-btn
+            unelevated
+            no-caps
+            color="grey-10"
+            icon="download"
+            :label="t('explore_download.button')"
+            :disable="!downloadSelection"
+            @click="showDownload = true"
+          />
+          <template v-if="authStore.isAuthenticated && authStore.isAdmin">
+            <q-btn flat dense round color="grey-8" icon="edit" :title="t('edit')" @click="onShowDraft" />
+            <q-btn flat dense round color="negative" icon="delete" :title="t('delete')" @click="onShowDelete" />
+          </template>
         </div>
       </header>
       <study-view />
     </div>
+    <download-dialog
+      v-model="showDownload"
+      :custom-selection="downloadSelection"
+      :default-title="catalogStore.study?.name"
+      :intro="t('explore_download.study_intro')"
+    />
     <confirm-dialog v-model="showDelete" :text="t('confirm_study_delete', { identifier: catalogStore.study?.name })" @confirm="onDelete"/>
     <confirm-dialog v-model="showDraft" :text="t('confirm_study_draft', { identifier: catalogStore.study?.name })" @confirm="onDraft"/>
   </q-page>
@@ -23,6 +40,8 @@
 <script setup lang="ts">
 import StudyView from '@/components/study/StudyView.vue';
 import ConfirmDialog from '@/components/ConfirmDialog.vue';
+import DownloadDialog from '@/components/DownloadDialog.vue';
+import type { DownloadSelection } from '@/models';
 
 const { t } = useI18n();
 const authStore = useAuthStore();
@@ -33,8 +52,15 @@ const router = useRouter();
 
 const showDelete = ref(false);
 const showDraft = ref(false);
+const showDownload = ref(false);
 
 const studyId = computed(() => route.query.id as string);
+
+// all the measurements of this study: the Explore filter on its identifier, every parameter, every year
+const downloadSelection = computed<DownloadSelection | undefined>(() => {
+  const identifier = catalogStore.study?.identifier;
+  return identifier ? { filter: JSON.stringify({ identifier: [identifier] }), parameters: [] } : undefined;
+});
 
 watch(
   () => route.query.id,
@@ -117,6 +143,7 @@ function onDraft() {
 .study-page__actions {
   display: flex;
   flex: none;
+  align-items: center;
   gap: 4px;
   margin-top: 4px;
 }
