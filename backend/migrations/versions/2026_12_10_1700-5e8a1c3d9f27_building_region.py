@@ -6,8 +6,8 @@ empty: a data upload fills it for the buildings it loads, and
 `make fill-locations` fills it for the buildings loaded before.
 
 Revision ID: 5e8a1c3d9f27
-Revises: 84758ea77961
-Create Date: 2026-12-10 12:00:00
+Revises: b1b61b1a7b08
+Create Date: 2026-12-10 17:00:00
 
 """
 from typing import Sequence, Union
@@ -18,7 +18,7 @@ from alembic import op
 
 # revision identifiers, used by Alembic.
 revision: str = "5e8a1c3d9f27"
-down_revision: Union[str, None] = "84758ea77961"
+down_revision: Union[str, None] = "b1b61b1a7b08"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
