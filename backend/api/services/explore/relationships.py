@@ -1,6 +1,7 @@
 """`GET /stats/relationships`: pairwise queries over co-located, co-timed
 measurements (same dataset, space and time bucket)."""
 
+import asyncio
 import math
 import statistics
 from collections import defaultdict
@@ -69,6 +70,11 @@ AGGS = ("pairs", "matrix", "partners", "partnered")
 # the grains whose Spearman fit ranks in the backend (ranks.py): raw rows
 # can reach RAW_CAP, too many to hold in memory
 RANKED_GRAINS = ("hour", "day")
+# paired rows pandas ranks at most; Postgres ranks larger pairs. The largest
+# pair (1.9 million hourly rows) peaked at 835 MB of memory, over the
+# 512 MiB of a pod, which v1.8.2 lost to the OOM killer. About 360 bytes a
+# row at the peak: two heavy queries at this bound stay near 220 MB
+MAX_RANKED_ROWS = 300_000
 # the grains whose co-timed rows are co-timed hours too: a pair with no sums
 # (`explore_pair_month`) has none. At day, two readings of one day can pair
 # without sharing an hour
@@ -407,22 +413,35 @@ class RelationshipService:
         """The Spearman cells of each bucket of each split of `splits` (lists
         of dimension specs over catalog entities), by bucket key, from one
         scan of the rows of `pair`. The cells are of the pair as stored, a
-        before b: an r and its n are the same either way."""
+        before b: an r and its n are the same either way. A pair over
+        MAX_RANKED_ROWS ranks in Postgres, one statement per split."""
         frame = await self._pair_frame(grain, query, filter, pair)
+        if frame is None:
+            sql = query.model_copy(update={"x": pair[0], "y": pair[1]})
+            per_split = [
+                await self._fit_rows(grain, sql, filter, specs) for specs in splits
+            ]
+        else:
+            per_split = [
+                await asyncio.to_thread(ranked_fit_rows, frame, codes, keys)
+                for codes, keys in await bucket_keys(self.session, frame, splits)
+            ]
         result = []
-        for (codes, keys), specs in zip(
-            await bucket_keys(self.session, frame, splits), splits
-        ):
+        for rows, specs in zip(per_split, splits):
             width = len(specs)
             cells: dict[tuple, Cell] = {}
-            for row in ranked_fit_rows(frame, codes, keys):
-                key = tuple(row[:width])
-                n, r, n_spaces = row[width], row[width + 4], row[width + 5]
+            for row in rows:
+                n, r = int(row[width]), number(row[width + 4])
+                n_spaces = int(row[width + 5])
+                # no group by: the pooled row of an empty scan counts 0
+                if not n:
+                    continue
+                key = tuple(key_text(v) for v in row[:width])
                 cell = cells.setdefault(key, EMPTY_CELL())
                 if row[width + 7]:
                     cell.n, cell.n_spaces, cell.r = n, n_spaces, r
                 else:
-                    cell.studies.append((row[width + 6], n, n_spaces, r))
+                    cell.studies.append((int(row[width + 6]), n, n_spaces, r))
             for cell in cells.values():
                 cell.studies.sort()
             result.append(cells)
@@ -430,14 +449,23 @@ class RelationshipService:
 
     async def _pair_frame(self, grain, query, filter, pair: Pair):
         """The paired rows of `pair` as a DataFrame (ranks.COLUMNS): the ids
-        of each row, x the first parameter of the pair, y the second."""
+        of each row, x the first parameter of the pair, y the second. None
+        over MAX_RANKED_ROWS: the hourly rows of the pair
+        (`explore_pair_month`) tell first, without a scan. A day row can
+        pair two readings of different hours, so the COPY bounds the rest."""
+        t = explore_pair_month
+        hourly = select(func.coalesce(func.sum(t.c.n), 0)).where(
+            t.c.a == pair[0], t.c.b == pair[1]
+        )
+        if (await self.session.exec(hourly)).one() > MAX_RANKED_ROWS:
+            return None
         pivot = (await self._pivot(grain, query, filter, list(pair))).subquery("pivot")
         a, b = pivot.c.p0, pivot.c.p1
         ids = [pivot.c[name] for name in COLUMNS[:4]]
         statement = select(*ids, a.label("x"), b.label("y")).where(
             a.isnot(None), b.isnot(None)
         )
-        return await copy_frame(self.session, statement)
+        return await copy_frame(self.session, statement, MAX_RANKED_ROWS)
 
     async def _pivot_pair(self, grain, query, filter, datasets=None):
         """The matrix pivot of x and y, as a subquery, with its x and y
@@ -458,26 +486,37 @@ class RelationshipService:
             and query.x != query.y
             and splits_by_ids(specs, time=False)
         ):
-            return await self._ranked_fit(grain, query, filter, specs)
+            ranked = await self._ranked_fit(grain, query, filter, specs)
+            if ranked is not None:
+                return ranked
+        rows = await self._fit_rows(grain, query, filter, specs)
+        return fit_buckets(rows, len(specs), enough)
+
+    async def _fit_rows(self, grain, query, filter, specs) -> list:
+        """The rows of the SQL fit of x and y (`fit_statement`)."""
         pivot, x, y = await self._pivot_pair(grain, query, filter)
         frame = id_frame(pivot, pivot.c.time)
         keys = [spec.column(frame) for spec in specs]
         rows = paired_rows(keys, x, y, pivot.c.space_id, pivot.c.study_id, query.method)
         rows = rows.select_from(frame.select_from).where(x.isnot(None), y.isnot(None))
         rows = rows.subquery("paired")
-        width = len(keys)
-        fit = fit_statement(rows, width, query.method)
-        return fit_buckets(await self._rows(fit, query.method), width, enough)
+        fit = fit_statement(rows, len(keys), query.method)
+        return await self._rows(fit, query.method)
 
-    async def _ranked_fit(self, grain, query, filter, specs) -> tuple[dict, dict]:
-        """`_fit` for Spearman, ranked in pandas over the rows of one scan."""
+    async def _ranked_fit(
+        self, grain, query, filter, specs
+    ) -> tuple[dict, dict] | None:
+        """`_fit` for Spearman, ranked in pandas over the rows of one scan.
+        None over MAX_RANKED_ROWS: Postgres ranks them."""
         x, y = query.x, query.y
         pair: Pair = (x, y) if x < y else (y, x)
         frame = await self._pair_frame(grain, query, filter, pair)
+        if frame is None:
+            return None
         if x > y:
             frame = frame.rename(columns={"x": "y", "y": "x"})
         ((codes, keys),) = await bucket_keys(self.session, frame, [specs])
-        rows = ranked_fit_rows(frame, codes, keys)
+        rows = await asyncio.to_thread(ranked_fit_rows, frame, codes, keys)
         return fit_buckets(rows, len(specs), enough)
 
     async def _pool_dots(

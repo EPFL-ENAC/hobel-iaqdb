@@ -10,10 +10,16 @@ from api.models.catalog import Dataset, Study
 from api.models.explore import ExploreQuery
 from api.models.measurement import explore_pair_point, explore_pair_pool
 from api.services.catalog_version import CatalogVersionService
-from api.services.explore import pair_moments, pair_points, relationships, warmup
+from api.services.explore import (
+    pair_moments,
+    pair_points,
+    ranks,
+    relationships,
+    warmup,
+)
 from api.services.explore.cache import cache
 from api.services.explore.relationships import RelationshipService
-from sqlalchemy import func
+from sqlalchemy import func, literal
 from sqlmodel import select
 from tests.test_matrix_cells import matrix
 from tests.test_stats_metadata import buckets_of
@@ -286,6 +292,65 @@ async def test_spearman_ranked_in_the_backend_equals_sql(
     live = await pairs(client, **params)
     assert len(ranked) > (1 if by == "space_type" else 0)
     assert_close(ranked, live)
+
+
+@pytest.fixture
+def no_pandas(monkeypatch):
+    """Every pair over MAX_RANKED_ROWS: Postgres ranks, pandas never."""
+    monkeypatch.setattr(relationships, "MAX_RANKED_ROWS", 0)
+
+    def refuse(*args):
+        raise AssertionError("pandas ranked a pair over MAX_RANKED_ROWS")
+
+    monkeypatch.setattr(relationships, "ranked_fit_rows", refuse)
+
+
+@pytest.mark.parametrize("by", ["space_type", "building_type"])
+async def test_spearman_over_the_row_bound_ranks_in_postgres(
+    client, session, clean_db, tmp_path, monkeypatch, by
+):
+    """A pair over MAX_RANKED_ROWS gives the r of pandas from Postgres: the
+    stored split cells and the live fit alike (v1.8.2 OOM)."""
+    await with_study_b(session, clean_db, tmp_path)
+    stored = await pairs(client, method="spearman", by=by)
+    monkeypatch.setattr(relationships, "whole_months", lambda query: False)
+    cache.clear()
+    live = await pairs(client, method="spearman", by=by)
+    monkeypatch.setattr(relationships, "whole_months", lambda query: True)
+    cache.clear()
+    monkeypatch.setattr(relationships, "MAX_RANKED_ROWS", 0)
+    monkeypatch.setattr(relationships, "ranked_fit_rows", None)
+    assert_close(await pairs(client, method="spearman", by=by), stored)
+    monkeypatch.setattr(relationships, "whole_months", lambda query: False)
+    cache.clear()
+    assert_close(await pairs(client, method="spearman", by=by), live)
+
+
+async def test_the_fill_job_ranks_large_pairs_in_postgres(
+    client, session, clean_db, tmp_path, no_pandas
+):
+    await with_study_b(session, clean_db, tmp_path)
+    assert await warmup.fill_split_cells(clean_db, time.monotonic() + 600) == 1
+    for dimension in warmup.SPLIT_DIMENSIONS:
+        assert await pairs(client, method="spearman", by=dimension)
+
+
+async def test_the_copy_stops_at_its_bound(session, clean_db, tmp_path):
+    """A day row can pair readings of different hours: the COPY bounds the
+    rows the hourly sums let through."""
+    await with_study_b(session, clean_db, tmp_path)
+    service = RelationshipService(session)
+    everything = await relationships.resolve_fact_filter(session, {})
+    query = ExploreQuery(method="spearman")
+    frame = await service._pair_frame("day", query, everything, PAIR)
+    assert frame is not None and len(frame) > 1
+    statement = select(
+        *[literal(1).label(c) for c in ranks.IDS],
+        literal(1.0).label("x"),
+        literal(2.0).label("y"),
+    )
+    assert await ranks.copy_frame(session, statement, max_rows=0) is None
+    assert len(await ranks.copy_frame(session, statement, max_rows=1)) == 1
 
 
 @pytest.fixture

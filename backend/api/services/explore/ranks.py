@@ -15,6 +15,7 @@ splits (the fill job of `warmup.py`).
 `fit_rows` gives the rows of `relationships.fit_statement`, so the callers
 read them as they read the SQL fit."""
 
+import asyncio
 import tempfile
 
 import numpy as np
@@ -38,12 +39,16 @@ DTYPES = {
 }
 
 
-async def copy_frame(session: AsyncSession, statement) -> pd.DataFrame:
+async def copy_frame(
+    session: AsyncSession, statement, max_rows: int | None = None
+) -> pd.DataFrame | None:
     """The rows of `statement`, a select of COLUMNS, as a DataFrame. COPY in
     CSV keeps 1.6 million rows to about 90 MB of text in a temporary file,
     and pandas parses it in C: SQLAlchemy rows of the same took 1.1 GB and
     3 s more. The values of the statement stay bound parameters. It runs in
-    the session's transaction."""
+    the session's transaction. With `max_rows`, None when the statement has
+    more rows: the file stops growing there and pandas never parses it. The
+    parse runs in a thread, so the event loop keeps answering."""
     conn = await session.connection()
     compiled = statement.compile(
         dialect=conn.dialect, compile_kwargs={"render_postcompile": True}
@@ -51,17 +56,27 @@ async def copy_frame(session: AsyncSession, statement) -> pd.DataFrame:
     args = [compiled.params[name] for name in compiled.positiontup or ()]
     raw = (await conn.get_raw_connection()).driver_connection
     with tempfile.TemporaryFile() as file:
+        rows = 0
 
         async def write(chunk: bytes) -> None:
+            nonlocal rows
+            if max_rows is not None and rows > max_rows:
+                return
+            # one line per row: the values are numbers, never quoted text
+            rows += chunk.count(b"\n")
             file.write(chunk)
 
         await raw.copy_from_query(compiled.string, *args, output=write, format="csv")
+        if max_rows is not None and rows > max_rows:
+            return None
         if file.tell() == 0:
             return pd.DataFrame(
                 {name: pd.Series(dtype=t) for name, t in DTYPES.items()}
             )
         file.seek(0)
-        return pd.read_csv(file, names=COLUMNS, dtype=DTYPES)
+        return await asyncio.to_thread(
+            pd.read_csv, file, names=COLUMNS, dtype=DTYPES
+        )
 
 
 async def bucket_keys(
