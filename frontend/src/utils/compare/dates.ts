@@ -81,11 +81,13 @@ export function parseDateTime(text: string, order: DateOrder): number | null {
     const [year, month, day] = [1, 2, 3].map((i) => Number(match![i])) as [number, number, number];
     return timeOf({ year, month, day, hour: clock[0], minute: clock[1], second: clock[2] });
   }
-  match = DOTTED.exec(cell) ?? SLASHED.exec(cell);
+  const dotted = DOTTED.exec(cell);
+  match = dotted ?? SLASHED.exec(cell);
   if (match) {
     const clock = clockOf(match, 4);
     if (!clock) return null;
-    const dayFirst = cell.includes('.') || order === 'dmy';
+    // the separator of the date decides, not a dot in the fraction of a second
+    const dayFirst = !!dotted || order === 'dmy';
     const [a, b] = [Number(match[1]), Number(match[2])];
     return timeOf({
       year: fullYear(match[3]!),

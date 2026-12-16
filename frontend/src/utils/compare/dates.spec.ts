@@ -15,6 +15,8 @@ describe('parseDateTime', () => {
     ['04/03/2024 08:00', 'mdy', '2024-04-03T08:00:00'],
     ['3/4/2024 8:00 PM', 'mdy', '2024-03-04T20:00:00'],
     ['12/4/2024 12:00 AM', 'mdy', '2024-12-04T00:00:00'],
+    ['03/04/2024 10:15:30.250', 'mdy', '2024-03-04T10:15:30'],
+    ['03/04/2024 10:15:30,250', 'dmy', '2024-04-03T10:15:30'],
   ] as const)('reads %s (%s)', (cell, order, iso) => {
     expect(parseDateTime(cell, order)).toBe(at(iso));
   });
@@ -67,6 +69,7 @@ describe('dateOrderOf', () => {
   it('takes the order that reads every cell', () => {
     expect(dateOrderOf(['04/03/2024', '25/03/2024'])).toEqual({ order: 'dmy', ambiguous: false });
     expect(dateOrderOf(['03/04/2024', '03/25/2024'])).toEqual({ order: 'mdy', ambiguous: false });
+    expect(dateOrderOf(['03/04/2024 08:00:00.5', '03/25/2024 08:00:00.5'])).toEqual({ order: 'mdy', ambiguous: false });
   });
 
   it('does not ask for dates that read one way', () => {
