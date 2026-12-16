@@ -11,6 +11,7 @@ import { cityName, useFiltersStore } from '@/stores/filters';
 import { applyExploreParams } from '@/api/explore';
 import {
   ageGroupOptions,
+  buildingCategoryOptions,
   buildingTypeOptions,
   ashraeGroupOptions,
   ashraeOptions,
@@ -209,6 +210,7 @@ const KEY_OPTIONS: Record<string, OptionItem[]> = {
   climate_zone: climateOptions,
   ashrae_group: ashraeGroupOptions,
   ashrae_zone: ashraeOptions,
+  building_category: buildingCategoryOptions,
   building_type: buildingTypeOptions,
   ventilation: yesNoOptions,
   ventilation_type: [

@@ -399,6 +399,33 @@ async def test_exceedance_and_coverage(client, session, clean_db, tmp_path):
     assert body[("pm2_5", "CH")]["coverage"]["n_datasets"] == 1
 
 
+async def test_exceedance_by_building_category(client, session, clean_db, tmp_path):
+    """The chart of #289: the categories, then the types of one."""
+    await loaded_fixture(session, clean_db, tmp_path)
+
+    async def exceedance(by: str, building: dict | None = None) -> dict:
+        params = {
+            "agg": "exceedance",
+            "parameters": "co2",
+            "threshold": 600,
+            "grain": "day",
+            "by": by,
+        }
+        if building is not None:
+            params["filter"] = json.dumps({"$building": building})
+        response = await client.get("/stats/measurements", params=params)
+        assert response.status_code == 200, response.text
+        return {b["key"][0]: b["exceedance"] for b in response.json()["buckets"]}
+
+    # B1 is an office, B2 a school: each its own category
+    by_type = await exceedance("building_type")
+    assert await exceedance("building_category") == by_type
+    assert await exceedance("building_type", {"building_category": "office"}) == {
+        "office": by_type["office"]
+    }
+    assert await exceedance("building_type", {"building_category": "hotel"}) == {}
+
+
 async def test_space_grain_compares_long_term_means(
     client, session, clean_db, tmp_path
 ):

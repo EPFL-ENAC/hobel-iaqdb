@@ -18,12 +18,26 @@
     </template>
     <FigureFrame :height="height" :loading="loading" :error="error" :empty="emptyMessage">
       <div ref="plot">
-        <e-charts autoresize :init-options="initOptions" :option="option" :update-options="updateOptions" />
+        <e-charts
+          autoresize
+          :init-options="initOptions"
+          :option="option"
+          :update-options="updateOptions"
+          @click="onClick"
+        />
       </div>
     </FigureFrame>
     <ReferenceSource v-if="!emptyMessage" :parameter="parameter" :benchmark="benchmark" compared @pick="onReference" />
-    <template v-if="unknownText && !emptyMessage" #footer>
-      <span class="exceedance-figure__hint">{{ unknownText }}</span>
+    <template v-if="category !== null || footerHints" #footer>
+      <button v-if="category !== null" type="button" class="figure-link" @click="onBack">
+        <q-icon name="arrow_back" size="14px" class="q-mr-xs" />{{ t('explore_figures.exceedance.back') }}
+      </button>
+      <span v-if="footerHints" class="exceedance-figure__hints">
+        <span v-if="drillable">
+          <q-icon name="ads_click" size="16px" class="q-mr-xs" />{{ t('explore_figures.hint_drill') }}
+        </span>
+        <span v-if="unknownText && !emptyMessage">{{ unknownText }}</span>
+      </span>
     </template>
   </ChartCard>
 </template>
@@ -35,7 +49,9 @@
  * worst first, with the buildings behind it under its label. The periods are
  * the reference's averaging period, and the query is the distribution's. The
  * first column is all the data under the filters. The menus offer only the
- * pollutants and the segments with a group to show.
+ * pollutants and the segments with a group to show. The building type
+ * segment shows the categories of building types first, and a click on one
+ * its types (#289).
  */
 import ECharts from 'vue-echarts';
 import type { EChartsOption } from 'echarts';
@@ -88,16 +104,24 @@ const { t } = useI18n();
 const { formatShare, formatCount, describeReference, describeSample, withPollutants } = useChartFormat();
 const settingsStore = useSettingsStore();
 
-/** the dimension a segment asks for: climate_group or ashrae_group, after the scheme */
+/** the category of building types drilled into, null at the top: its column's key */
+const category = ref<string | null>(null);
+
+/** the dimension a segment's top asks for: the building categories, or the climate group of the scheme */
+function topDimensionOf(key: string): string {
+  return key === 'building_type' ? 'building_category' : inScheme(key, settingsStore.climateScheme);
+}
+
+/** the dimension a segment shows: its top, or the types of the category drilled into */
 function dimensionOf(key: Segment): string {
-  return inScheme(key, settingsStore.climateScheme);
+  return key === 'building_type' && category.value !== null ? 'building_type' : topDimensionOf(key);
 }
 
 /**
  * each segment's groups for every pollutant at each grain: the spaces behind
  * a group depend on the grain, since only the daily ones count daily samples
  */
-const samples = useGroupSamples(SEGMENTS);
+const samples = useGroupSamples(SEGMENTS, topDimensionOf);
 const { tooSmall, minSpaces } = samples;
 
 const parameters = useParameterChoice({ withBenchmark: true, among: samples.parameters });
@@ -114,7 +138,7 @@ const segmentOptions = computed(() => {
   if (!slug || !grain) return [];
   return SEGMENTS.filter((key) => samples.drawsIn(slug, key, grain)).map((key) => ({
     value: key,
-    label: t(`explore_figures.exceedance.segments.${dimensionOf(key)}`),
+    label: t(`explore_figures.exceedance.segments.${inScheme(key, settingsStore.climateScheme)}`),
   }));
 });
 
@@ -150,6 +174,7 @@ const beginRefresh = useLatestRun();
 /** The groups of each segment by pollutant, then the menus, then the chart: on mount and when the filters are applied. */
 async function refresh(): Promise<void> {
   const live = beginRefresh();
+  category.value = null;
   await samples.refresh();
   if (!live()) return;
   await parameters.refresh();
@@ -166,7 +191,35 @@ function onParameter(value: string | null): void {
 
 function onSegment(value: Segment): void {
   segment.value = value;
-  void segmentRequest.load(segmentQuery());
+  if (category.value === null) {
+    void segmentRequest.load(segmentQuery());
+    return;
+  }
+  // the column of all the data covered the category: it covers all again
+  category.value = null;
+  void reload();
+}
+
+/** the top of the building type segment: a click on a category shows its types */
+const drillable = computed(
+  () => segment.value === 'building_type' && category.value === null && !emptyMessage.value && !loading.value,
+);
+
+/** A click on a category's column, not the first one of all the data, shows its building types. */
+function onClick(event: { componentType?: string; dataIndex?: number }): void {
+  if (!drillable.value || event.componentType !== 'series' || !event.dataIndex) return;
+  const key = columns.value[event.dataIndex]?.key;
+  if (!key) return;
+  category.value = key;
+  void reload();
+}
+
+/** the footer's hints: how to drill, and the share of the data in no group */
+const footerHints = computed(() => drillable.value || (!!unknownText.value && !emptyMessage.value));
+
+function onBack(): void {
+  category.value = null;
+  void reload();
 }
 
 /** another reference: other shares, and other periods and segments when its averaging differs */
@@ -188,10 +241,15 @@ function exceedanceQuery(): ExploreParams | null {
   const b = benchmark.value;
   const slug = parameter.value;
   if (!slug || !b) return null;
+  const filter = exploreFilter();
   return {
     parameters: [slug],
     grain: b.grain,
-    filter: exploreFilter(),
+    // drilled into a category, all the data is that of the category
+    filter:
+      category.value === null
+        ? filter
+        : { ...filter, $building: { ...filter.$building, building_category: category.value } },
     ...exploreRange(),
     agg: 'exceedance',
     threshold: b.value,
@@ -231,6 +289,8 @@ function describeAbove(bucket: ExploreBucket): string {
 
 /** one column of the chart */
 interface Column {
+  /** its bucket key; null for the column of all the data */
+  key: string | null;
   label: string;
   share: number;
   buildings: number;
@@ -255,6 +315,7 @@ function columnOf(bucket: ExploreBucket): Column {
       ? t('explore_figures.exceedance.decade', { year: value })
       : keyLabel(dimensionOf(segment.value), value);
   return {
+    key: value,
     label,
     share: bucket.exceedance?.share ?? 0,
     buildings: bucket.n_buildings ?? 0,
@@ -274,21 +335,26 @@ const groups = computed(() =>
     .sort((a, b) => b.share - a.share),
 );
 
-/** all the data under the filters, the unknown groups included, then the groups */
+/** all the data under the filters, the unknown groups included, or the category drilled into, then the groups */
 const columns = computed<Column[]>(() => {
   const bucket = overallRequest.result.value?.buckets[0];
   if (!bucket?.exceedance) return [];
-  const label = t('explore_figures.exceedance.all');
-  const hint = `<span style="color:${MUTED}">${t('explore_figures.exceedance.all_hint')}</span>`;
+  const drilled = category.value;
+  const label = drilled === null ? t('explore_figures.exceedance.all') : keyLabel('building_category', drilled);
+  const hintText = t(`explore_figures.exceedance.${drilled === null ? 'all_hint' : 'category_hint'}`);
+  const hint = `<span style="color:${MUTED}">${hintText}</span>`;
+  // a category of one building type: its bar would repeat the category's
+  const single = drilled !== null && known.value.length === 1 && groups.value.length === 1;
   return [
     {
+      key: null,
       label,
       share: bucket.exceedance.share,
       buildings: bucket.n_buildings ?? 0,
       color: FIGURE_CHECK,
       tip: `${tipOf(label, bucket)}<br/>${hint}`,
     },
-    ...groups.value,
+    ...(single ? [] : groups.value),
   ];
 });
 
@@ -377,7 +443,7 @@ function optionAt(width: number): EChartsOption {
         type: 'bar',
         data: list.map((column) => ({ value: column.share, itemStyle: { color: column.color } })),
         barMaxWidth: 56,
-        cursor: 'default',
+        cursor: drillable.value ? 'pointer' : 'default',
         emphasis: { disabled: true },
         label: {
           show: true,
@@ -435,7 +501,10 @@ const image = computed<FigureImage>(() => ({
 </script>
 
 <style scoped lang="scss">
-.exceedance-figure__hint {
+.exceedance-figure__hints {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
   margin-left: auto;
   color: $grey-9;
 }

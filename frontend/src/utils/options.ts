@@ -107,6 +107,17 @@ export const buildingTypeOptions = [
   { value: 'other', label: 'Other' },
 ];
 
+/** the groups of building types (#289): backend/api/services/explore/dimensions.py, BUILDING_CATEGORIES */
+export const buildingCategoryOptions = [
+  { value: 'residential', label: 'Residential' },
+  { value: 'school', label: 'School' },
+  { value: 'daycare', label: 'Daycare' },
+  { value: 'office', label: 'Office' },
+  { value: 'hotel', label: 'Hotel' },
+  { value: 'outdoor', label: 'Outdoor' },
+  { value: 'other', label: 'Other' },
+];
+
 export const outdoorEnvOptions = [
   { value: 'rural', label: 'Rural' },
   { value: 'urban', label: 'Urban' },

@@ -51,6 +51,47 @@ def ashrae_group_of(ashrae_zone: Any) -> Any:
     return case(ASHRAE_ZONE_GROUPS, value=ashrae_zone)
 
 
+# The building types of each category, as the data and the contribution form
+# spell them, in lower case (#289). A type of no category, known, is "other";
+# no type, or "unknown", is in no category. A new spelling lands in "other"
+# until it is added here.
+BUILDING_CATEGORIES: dict[str, tuple[str, ...]] = {
+    "residential": (
+        "dwelling",
+        "single-family residential",
+        "singlefamily residential",
+        "multi-family residential",
+        "multifamily residential",
+        "residential unspecified",
+        "multistory apartment building",
+        "detached house",
+        "row-house",
+        "student residence",
+    ),
+    "school": ("school",),
+    "daycare": ("daycare",),
+    "office": ("office",),
+    "hotel": ("hotel",),
+    "outdoor": ("outdoor/non-building",),
+}
+OTHER_CATEGORY = "other"
+TYPE_CATEGORIES = {
+    kind: category for category, kinds in BUILDING_CATEGORIES.items() for kind in kinds
+}
+
+
+def building_category_of(building_type: Any) -> Any:
+    """The category of a building type; null without a type."""
+    kind = func.lower(building_type)
+    return case(
+        TYPE_CATEGORIES,
+        value=kind,
+        else_=case(
+            (or_(kind.is_(None), kind == "unknown"), None), else_=OTHER_CATEGORY
+        ),
+    )
+
+
 @dataclass(frozen=True)
 class Bands:
     """Ordered bands of a number, each up to and with its bound: bounds
@@ -273,6 +314,17 @@ DIMENSIONS: dict[str, DimensionSpec] = {
             "ashrae_zone",
             "$building.ashrae_zone",
             "country",
+        ),
+        # residential, school, office...: a group of building types (#289)
+        DimensionSpec(
+            "building_category",
+            "Building category",
+            "building",
+            # no column of the building: see filters.DERIVED_FIELDS
+            "$building.building_category",
+            "building_type",
+            "category",
+            lambda f: building_category_of(f.use("building").type),
         ),
         _category(
             "building_type",

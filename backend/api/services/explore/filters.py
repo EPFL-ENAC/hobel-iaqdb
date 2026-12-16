@@ -19,7 +19,9 @@ from api.models.measurement import DatasetParameter
 from api.services.explore.dimensions import (
     ASHRAE_GROUPS,
     ASHRAE_ZONE_GROUPS,
+    BUILDING_CATEGORIES,
     KOPPEN_GROUPS,
+    OTHER_CATEGORY,
     STUDY_DURATION,
     TIME_RESOLUTION,
     ZONE_GROUPS,
@@ -27,7 +29,7 @@ from api.services.explore.dimensions import (
 )
 from enacit4r_sql.utils.query import QueryBuilder, paramAsDict
 from fastapi import HTTPException
-from sqlalchemy import bindparam, or_, tuple_
+from sqlalchemy import bindparam, func, or_, tuple_
 from sqlmodel import select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
@@ -77,9 +79,41 @@ def ashrae_group_clause(model, groups: list[str | None]):
     return _group_clause(model.ashrae_zone, groups, ASHRAE_GROUPS, ASHRAE_ZONE_GROUPS)
 
 
+def building_category_clause(model, categories: list[str | None]):
+    """Buildings with a type of one of the categories, as
+    dimensions.building_category_of groups them; None, with no type or
+    "unknown"."""
+    known = [*BUILDING_CATEGORIES, OTHER_CATEGORY]
+    unknown = [
+        c
+        for c in categories
+        if c is not None and (not isinstance(c, str) or c not in known)
+    ]
+    if unknown:
+        raise HTTPException(
+            status_code=422,
+            detail=f"unknown building category {unknown}, expected one of {known}",
+        )
+    kind = func.lower(model.type)
+    mapped = [k for kinds in BUILDING_CATEGORIES.values() for k in kinds]
+    kinds = [
+        k
+        for c in categories
+        if c in BUILDING_CATEGORIES
+        for k in BUILDING_CATEGORIES[c]
+    ]
+    clauses = [kind.in_(kinds)] if kinds else []
+    if OTHER_CATEGORY in categories:
+        clauses.append(kind.not_in([*mapped, "unknown"]))
+    if None in categories:
+        clauses.append(or_(kind.is_(None), kind == "unknown"))
+    return or_(*clauses)
+
+
 # filter fields that are no column of the model: a clause per list of values
 DERIVED_FIELDS = {
     Building: {
+        "building_category": building_category_clause,
         "climate_group": climate_group_clause,
         "ashrae_group": ashrae_group_clause,
     },

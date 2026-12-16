@@ -567,6 +567,61 @@ async def test_ashrae_group_drills_into_its_zones(client, session, clean_db):
         assert response.status_code == 422, group
 
 
+async def test_building_category_drills_into_its_types(client, session, clean_db):
+    cache.clear()
+    fx = await make_catalog(session)
+    b1 = await session.get(Building, fx.buildings["B1"])
+    b2 = await session.get(Building, fx.buildings["B2"])
+    b1.type, b2.type = "dwelling", "row-house"
+    session.add_all(
+        [
+            b1,
+            b2,
+            Building(identifier="B3", type="School", study_id=fx.study_id),
+            Building(identifier="B4", type="ice arena", study_id=fx.study_id),
+            Building(identifier="B5", type="unknown", study_id=fx.study_id),
+            Building(identifier="B6", study_id=fx.study_id),
+        ]
+    )
+    await session.commit()
+
+    async def counts(by: str, filter: dict | None = None) -> dict:
+        params = {"entity": "buildings", "by": by}
+        if filter is not None:
+            params["filter"] = json.dumps({"$building": filter})
+        response = await client.get("/stats/metadata", params=params)
+        assert response.status_code == 200, response.text
+        return {b["key"][0]: b["n"] for b in response.json()["buckets"]}
+
+    # a type of no category is "other"; no type and "unknown" are in none
+    assert await counts("building_category") == {
+        "residential": 2,
+        "school": 1,
+        "other": 1,
+        None: 2,
+    }
+    # a click on a category keeps its types, as the drill refines the filter
+    assert await counts("building_type", {"building_category": "residential"}) == {
+        "dwelling": 1,
+        "row-house": 1,
+    }
+    assert await counts("building_type", {"building_category": ["other", None]}) == {
+        "ice arena": 1,
+        "unknown": 1,
+        None: 1,
+    }
+    for category in ["villa", [["school"]], 3]:
+        response = await client.get(
+            "/stats/metadata",
+            params={
+                "entity": "buildings",
+                "by": "building_type",
+                "filter": json.dumps({"$building": {"building_category": category}}),
+            },
+        )
+        assert response.status_code == 422, category
+
+
 async def test_unknown_climate_group_is_refused(client, clean_db):
     # a list or an object is unhashable: refused, not a 500
     for group in ["X", [["C"]], {"a": 1}, ["C", {"a": 1}], 3]:
