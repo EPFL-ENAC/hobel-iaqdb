@@ -150,7 +150,7 @@ const DEFAULT_Y = 'pm2_5';
 const root = ref<HTMLElement | null>(null);
 const x = ref<string | null>(null);
 const y = ref<string | null>(null);
-const method = ref<Method>('pearson');
+const method = ref<Method>('spearman');
 const { split, splitOptions } = useSplitChoice();
 /** variables measured together with x, enough for a correlation */
 const partners = ref<Set<string>>(new Set());
@@ -182,8 +182,8 @@ const xOptions = computed(() =>
 const yOptions = computed(() => coverage.options.value.filter((opt) => partners.value.has(opt.value)));
 
 const methodOptions = computed<{ value: Method; label: string }[]>(() => [
-  { value: 'pearson', label: t('plots.pearson') },
   { value: 'spearman', label: t('plots.spearman') },
+  { value: 'pearson', label: t('plots.pearson') },
 ]);
 /** the split of the result on show, which the menu runs ahead of while it loads */
 const splitShown = computed(() => pairsRequest.result.value?.meta.dimensions[0] ?? null);

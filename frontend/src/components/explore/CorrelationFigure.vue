@@ -129,14 +129,14 @@ const DEFAULT_SET = ['co2', 'pm2_5', 'air_temperature', 'relative_humidity', 'no
 const base = ref<string[]>([...DEFAULT_SET]);
 /** the pollutants of the matrix */
 const selected = ref<string[]>([]);
-const method = ref<Method>('pearson');
+const method = ref<Method>('spearman');
 
 const coverage = useParametersWithRecords();
 const { result, loading, error, empty, load } = useExploreRequest('relationships');
 
 const methodOptions = computed<{ value: Method; label: string }[]>(() => [
-  { value: 'pearson', label: t('plots.pearson') },
   { value: 'spearman', label: t('plots.spearman') },
+  { value: 'pearson', label: t('plots.pearson') },
 ]);
 
 /** what one cell is and what its colour says */
