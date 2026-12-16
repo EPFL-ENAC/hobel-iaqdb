@@ -1,6 +1,6 @@
 {
   "name": "iaqdb",
-  "version": "1.8.3",
+  "version": "1.8.4",
   "description": "EPFL HOBEL indoor Air Quality Database",
   "productName": "IAQ DB",
   "author": "ENAC IT4R <enacit4research@epfl.ch>",
