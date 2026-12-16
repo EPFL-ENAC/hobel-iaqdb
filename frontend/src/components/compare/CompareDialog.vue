@@ -228,12 +228,21 @@ async function onFile(picked: File): Promise<void> {
   file.value = picked;
   preview.value = first;
   const guess = guessMapping(first.header, first.rows, parameters.value, picked.name);
-  // a new file with the header of the last one: the last choices are the guess
+  // a new file with the header of the last one: the last column roles are the
+  // guess. The room comes from the new file name, and the day order from the
+  // new dates: the last order only preselects the answer when they are ambiguous.
   const last = compareStore.lastMapping;
   const same = last && last.header.join('\u0000') === first.header.join('\u0000');
-  mapping.value = same ? { ...last.mapping } : guess.mapping;
+  const lastOrder = same && last.mapping.dates !== 'iso' ? last.mapping.dates : null;
+  mapping.value = same
+    ? {
+        ...guess.mapping,
+        roles: last.mapping.roles.map((role) => ({ ...role })),
+        dates: guess.ambiguousDates && lastOrder ? lastOrder : guess.mapping.dates,
+      }
+    : guess.mapping;
   ambiguousDates.value = guess.ambiguousDates;
-  if (guess.template || (same && !mappingGap(last.mapping))) read();
+  if (guess.template || (same && !guess.ambiguousDates && !mappingGap(mapping.value))) read();
   else step.value = 'match';
 }
 
