@@ -9,7 +9,7 @@
   "scripts": {
     "lint": "eslint --ext .js,.ts,.vue ./",
     "format": "prettier --write \"**/*.{js,ts,vue,scss,html,md,json}\" --ignore-path .gitignore",
-    "test": "echo \"No test specified\" && exit 0",
+    "test": "vitest run",
     "dev": "quasar dev",
     "build": "quasar build",
     "typecheck": "vue-tsc --noEmit",
@@ -54,6 +54,7 @@
     "typescript": "~6.0.3",
     "unplugin-auto-import": "^21.1.0",
     "vite-plugin-checker": "^1.0.0",
+    "vitest": "^5.1.2",
     "vue-tsc": "^3.3.14"
   },
   "engines": {

@@ -60,7 +60,12 @@
     </FigureFrame>
     <ReferenceSource v-if="!emptyMessage" :parameter="parameter" :benchmark="benchmark" line @pick="pick" />
     <!-- its download sits in the card's export menu, its dialog here, so it opens once the menu closes -->
-    <RelationshipDownload v-if="metric && parameter && !emptyMessage" :x="metric" :y="parameter" :count="observationCount" />
+    <RelationshipDownload
+      v-if="metric && parameter && !emptyMessage"
+      :x="metric"
+      :y="parameter"
+      :count="observationCount"
+    />
     <template #footer>
       <!-- split: the reference line of the small charts, which have no room for its label -->
       <span v-if="splitBuckets" class="relationship-figure__summary">{{ referenceLabel }}</span>
@@ -231,9 +236,7 @@ const bucket = computed(() => result.value?.buckets[0]);
 
 /** the pairs behind the chart, all of them or the split's, as the menu says */
 const observationCount = computed(() =>
-  splitBuckets.value
-    ? splitBuckets.value.buckets.reduce((sum, b) => sum + b.n, 0)
-    : bucket.value?.n,
+  splitBuckets.value ? splitBuckets.value.buckets.reduce((sum, b) => sum + b.n, 0) : bucket.value?.n,
 );
 
 /** the studies behind the dots, a link to their list, before the summary */

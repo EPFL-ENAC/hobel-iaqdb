@@ -102,11 +102,12 @@ const slots = useSlots();
 const showAll = defineModel<boolean>('showAll', { default: false });
 
 /** the hint in full, for when the footer cuts it short */
-const hintText = computed(() =>
-  (slots.hint?.() || [])
-    .map((node) => (typeof node.children === 'string' ? node.children : ''))
-    .join('')
-    .trim() || undefined,
+const hintText = computed(
+  () =>
+    (slots.hint?.() || [])
+      .map((node) => (typeof node.children === 'string' ? node.children : ''))
+      .join('')
+      .trim() || undefined,
 );
 
 /** the most lines the list shows: `limit` rows and "Other" */
@@ -149,7 +150,6 @@ const tableProps = computed(() => ({
 .ranked-bars--loading {
   opacity: 0.5;
 }
-
 
 .ranked-bars__body {
   position: relative;

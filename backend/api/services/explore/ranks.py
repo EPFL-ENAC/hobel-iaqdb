@@ -74,9 +74,7 @@ async def copy_frame(
                 {name: pd.Series(dtype=t) for name, t in DTYPES.items()}
             )
         file.seek(0)
-        return await asyncio.to_thread(
-            pd.read_csv, file, names=COLUMNS, dtype=DTYPES
-        )
+        return await asyncio.to_thread(pd.read_csv, file, names=COLUMNS, dtype=DTYPES)
 
 
 async def bucket_keys(

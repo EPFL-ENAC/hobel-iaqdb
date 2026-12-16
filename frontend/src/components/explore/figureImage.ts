@@ -76,6 +76,8 @@ export const ACCENT_TINT = '#d4ebe8';
 export const MUTED_FILL = '#e3e3e3';
 export const TRACK = '#f0f0f0';
 export const GAP = '#e5392b';
+export const MINE = '#6b4bb8';
+export const MINE_TINT = '#e4dcf3';
 
 const FONT = 'Helvetica, Arial, sans-serif';
 

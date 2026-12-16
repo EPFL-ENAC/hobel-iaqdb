@@ -64,11 +64,20 @@ class Benchmark(BaseModel):
     note: str | None = None
 
 
+class Conversion(BaseModel):
+    """A unit to the canonical unit: value * factor + offset."""
+
+    factor: float
+    offset: float = 0.0
+
+
 class Parameter(BaseModel):
     slug: str
     label: str
     reference: str
     unit: str
+    # unit -> conversion, for a reader's own file in the browser (#234)
+    conversions: dict[str, Conversion]
     benchmarks: list[Benchmark] = Field(default_factory=list)
 
 

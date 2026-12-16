@@ -5,13 +5,13 @@
       v-for="row in rows"
       :key="row.key"
       class="range-list__row"
-      :class="{ 'range-list__row--clickable': row.clickable }"
+      :class="{ 'range-list__row--clickable': row.clickable, 'range-list__row--mine': row.mine }"
       :type="row.clickable ? 'button' : undefined"
       @click="row.clickable && emit('select', row)"
     >
       <div class="range-list__line">
         <span class="range-list__label" :title="row.label">{{ row.label }}</span>
-        <GlossaryTip :term="row.key" :fallback="row.label" />
+        <GlossaryTip v-if="!row.mine" :term="row.key" :fallback="row.label" />
         <span v-if="row.sublabel" class="range-list__sublabel" :title="row.sublabel">· {{ row.sublabel }}</span>
         <span class="range-list__value">{{ row.value }}</span>
       </div>
@@ -66,6 +66,8 @@ export interface RangeRow {
   tooltip?: string[];
   /** a click on the row emits `select` */
   clickable?: boolean;
+  /** the reader's own data (#234): violet, on a tint, first */
+  mine?: boolean;
 }
 </script>
 
@@ -126,6 +128,7 @@ useImagePart((width) =>
         low: at(row.low) / 100,
         mid: at(row.mid) / 100,
         high: at(row.high) / 100,
+        mine: !!row.mine,
       })),
       reference: typeof props.reference === 'number' ? at(props.reference) / 100 : null,
       ticks: props.ticks.map((tick) => ({ at: at(tick) / 100, text: tickText(tick) })),
@@ -157,6 +160,19 @@ useImagePart((width) =>
   font: inherit;
   color: inherit;
   text-align: inherit;
+}
+
+.range-list__row--mine {
+  color: $figure-mine;
+  font-weight: 600;
+
+  .range-list__range {
+    background: rgba(107, 75, 184, 0.7);
+  }
+
+  .range-list__dot {
+    background: $figure-mine;
+  }
 }
 
 .range-list__row--clickable {

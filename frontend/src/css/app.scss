@@ -51,6 +51,15 @@ a:hover.epfl {
   color: $grey-6;
 }
 
+// the reader's own data (#234): q-btn color="mine", text-mine, bg-mine
+.text-mine {
+  color: $figure-mine !important;
+}
+
+.bg-mine {
+  background: $figure-mine !important;
+}
+
 .text-hint {
   color: $grey-8;
   font-size: smaller;

@@ -17,7 +17,9 @@
       <ul class="availability-figure__legend">
         <li v-for="band in BANDS" :key="band.key">
           <span class="availability-figure__swatch" :style="`background: ${band.color};`" />
-          <span class="availability-figure__band">{{ t(`explore_figures.metadata_availability.bands.${band.key}`) }}</span>
+          <span class="availability-figure__band">{{
+            t(`explore_figures.metadata_availability.bands.${band.key}`)
+          }}</span>
           <span class="text-grey-7">{{ t(`explore_figures.metadata_availability.bands.${band.key}_range`) }}</span>
         </li>
       </ul>

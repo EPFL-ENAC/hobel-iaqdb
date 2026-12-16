@@ -51,6 +51,7 @@
       <span v-if="hint" class="pattern-figure__hint">
         <q-icon name="ads_click" size="16px" class="q-mr-xs" />{{ hint }}
       </span>
+      <CompareNote :parameter="parameter" />
     </template>
   </ChartCard>
 </template>
@@ -63,6 +64,7 @@
  * where a click on a month shows its days. A long-term reference has no share
  * per month: it compares with one mean per space over the whole period.
  */
+import CompareNote from '@/components/compare/CompareNote.vue';
 import { inScheme } from '@/composables/useClimateDimensions';
 import { ASHRAE_GROUP_COLORS } from '@/layers/ashrae_zones';
 import ECharts from 'vue-echarts';
@@ -96,6 +98,7 @@ import {
 } from '@/components/explore/patternLines';
 import {
   FIGURE_ACCENT,
+  FIGURE_MINE,
   MUTED,
   SERIES_COLORS,
   SERIES_UNKNOWN,
@@ -108,9 +111,10 @@ import { exploreFilter, exploreRange } from '@/api/explore';
 import { useChartFormat } from '@/composables/useChartFormat';
 import { useParameterChoice } from '@/composables/useContextScope';
 import { useDrillStack } from '@/composables/useDrillStack';
-import { useExploreRequest } from '@/composables/useExploreQuery';
 import { useFigureReference } from '@/composables/useFigureReference';
-import type { ExploreBenchmark, ExploreParams, ExploreResult } from '@/models';
+import { useMyPatternLine } from '@/composables/useMyPatternLine';
+import { usePatternRequests, yearsOf, type Level, type Loaded } from '@/composables/usePatternRequests';
+import type { ExploreBenchmark, ExploreParams } from '@/models';
 import { onFiltersApplied, useLatestRun } from '@/composables/useFilterUpdates';
 
 use([
@@ -131,26 +135,6 @@ interface Props {
   height?: number;
 }
 
-/** A period by its months, days or seasons: the levels, the shares above the reference, the mix of groups. */
-interface Level {
-  stats: ExploreParams;
-  /** null for a long-term reference: a month has no long-term mean to compare */
-  exceedance: ExploreParams | null;
-  /** the readings by climate group and hemisphere: which lines mix them */
-  mix: ExploreParams;
-  by: PatternBy;
-  split: PatternSplit;
-  /** the year or the month shown; null for all years, the period of the filters */
-  from: string | null;
-  to: string | null;
-}
-
-interface Loaded {
-  stats: ExploreResult;
-  exceedance: ExploreResult | null;
-  mix: ExploreResult | null;
-}
-
 interface View {
   slots: PatternSlot[];
   lines: PatternLine[];
@@ -166,23 +150,11 @@ const props = withDefaults(defineProps<Props>(), { height: 404 });
 const { t, locale } = useI18n();
 const { formatValue, formatShare, describeReference, describeSample, describeHidden, withPollutants } =
   useChartFormat();
-const exploreStore = useExploreStore();
 const settingsStore = useSettingsStore();
-
-/**
- * the spaces of each pollutant by month of the year, the points of the first view: a pollutant
- * without a month of enough spaces has no point to show (#232)
- */
-const sampleRequest = useExploreRequest('measurements');
-/** the pollutants measured in enough spaces in one month at least; null until known */
-const sampled = computed(() => {
-  const buckets = sampleRequest.result.value?.buckets;
-  return buckets ? new Set(buckets.flatMap((b) => (b.enough && b.key[1] ? [b.key[1]] : []))) : null;
-});
-/** pollutants with a reference were measured, but each in too few spaces */
-const tooSmall = computed(
-  () => !!sampleRequest.result.value?.buckets.some((b) => !!exploreStore.defaultBenchmarkOf(b.key[1] ?? null)),
-);
+/** the climate split of the reader's scheme */
+const climateSplit = computed(() => inScheme('climate_group', settingsStore.climateScheme) as PatternSplit);
+const requests = usePatternRequests(climateSplit);
+const { sampleRequest, yearsRequest, statsRequest, sampled, tooSmall, loading, error } = requests;
 
 const parameters = useParameterChoice({ withBenchmark: true, among: sampled });
 const { parameter, parameterOptions, noDataMessage } = parameters;
@@ -195,18 +167,8 @@ const grouping = ref<'month' | 'season'>('month');
 const split = ref<PatternSplit>('none');
 const view = ref<View>(EMPTY);
 
-const yearsRequest = useExploreRequest('measurements');
-/** the points of the level shown, split each way: the menu offers a split only with a point to show */
-const splitRequests = {
-  climate: useExploreRequest('measurements'),
-  hemisphere: useExploreRequest('measurements'),
-};
-const statsRequest = useExploreRequest('measurements');
-const exceedanceRequest = useExploreRequest('measurements');
-const mixRequest = useExploreRequest('measurements');
-
 const { stack, current, show, popTo } = useDrillStack<Level, Loaded>({
-  fetch: loadLevel,
+  fetch: requests.loadLevel,
   paint: (level, loaded) => (view.value = toView(level, loaded)),
   clear: () => (view.value = EMPTY),
 });
@@ -214,19 +176,12 @@ const { stack, current, show, popTo } = useDrillStack<Level, Loaded>({
 const { benchmark, pick } = useFigureReference(parameter);
 const longTerm = computed(() => benchmark.value?.grain === 'space');
 const drilled = computed(() => stack.value.length > 1);
-
-const loading = computed(
-  () =>
-    sampleRequest.loading.value ||
-    yearsRequest.loading.value ||
-    splitRequests.climate.loading.value ||
-    splitRequests.hemisphere.loading.value ||
-    statsRequest.loading.value ||
-    exceedanceRequest.loading.value ||
-    mixRequest.loading.value,
+/** the reader's own data (#234), in the periods of the view */
+const mine = useMyPatternLine(
+  parameter,
+  current,
+  computed(() => view.value.slots),
 );
-/** without its years, the figure cannot offer one to show */
-const error = computed(() => statsRequest.error.value || yearsRequest.error.value || sampleRequest.error.value);
 /** the points hidden as too small (#232), in one line */
 const hiddenText = computed(() => {
   const count = view.value.hidden;
@@ -246,15 +201,6 @@ const hint = computed(() =>
   current.value?.by === 'month' && view.value.lines.length ? t('explore_figures.hint_drill') : '',
 );
 
-/**
- * the years with a point of enough spaces for the pollutant: calendar years by month, season
- * years (1 December to 30 November) by season
- */
-function yearsOf(result: ExploreResult | null): number[] {
-  const years = (result?.buckets || []).flatMap((b) => (b.enough && b.key[0] ? [Number(b.key[0].slice(0, 4))] : []));
-  return [...new Set(years)];
-}
-
 const yearOptions = computed(() => [
   { value: 'all' as const, label: t('explore_figures.pattern.all_years') },
   ...yearsOf(yearsRequest.result.value)
@@ -264,20 +210,8 @@ const yearOptions = computed(() => [
 const groupingOptions = computed(() =>
   (['month', 'season'] as const).map((value) => ({ value, label: t(`explore_figures.pattern.groupings.${value}`) })),
 );
-/** the climate split of the reader's scheme */
-const climateSplit = computed(() => inScheme('climate_group', settingsStore.climateScheme) as PatternSplit);
-/** the request of a split's points */
-function splitRequest(value: PatternSplit) {
-  return value === 'hemisphere' ? splitRequests.hemisphere : splitRequests.climate;
-}
-/** whether a split leaves a point to show at the level shown; true until known */
-function splitDrawn(value: PatternSplit): boolean {
-  if (value === 'none') return true;
-  const buckets = splitRequest(value).result.value?.buckets;
-  return !buckets || buckets.some((b) => !!b.enough);
-}
 const splitOptions = computed(() =>
-  (['none', climateSplit.value, 'hemisphere'] as const).filter(splitDrawn).map((value) => ({
+  (['none', climateSplit.value, 'hemisphere'] as const).filter(requests.splitDrawn).map((value) => ({
     value,
     label: t(`explore_figures.pattern.splits.${value}`),
   })),
@@ -289,14 +223,7 @@ const beginRefresh = useLatestRun();
 /** The spaces of each pollutant, then the pollutant, then the year, then load: on mount and when the filters are applied. */
 async function refresh(): Promise<void> {
   const live = beginRefresh();
-  await sampleRequest.load({
-    filter: exploreFilter(),
-    ...exploreRange(),
-    agg: 'sample',
-    by: ['month_of_year', 'parameter'],
-    grain: 'day',
-    ...(exploreStore.parameters.length ? { parameters: [...exploreStore.parameters] } : {}),
-  });
+  await requests.loadSample();
   if (!live()) return;
   await parameters.refresh();
   if (!live()) return;
@@ -341,20 +268,11 @@ function onReference(b: ExploreBenchmark): void {
 
 /** The years of the grouping with enough spaces for the pollutant: keeps the year if still offered, else all years. */
 async function reloadYears(): Promise<void> {
+  const value = await requests.loadYears(parameter.value, grouping.value);
   if (!parameter.value) {
-    await yearsRequest.load(null);
     year.value = null;
     return restart();
   }
-  // a year is offered with a point to show: one month, or one season, of enough spaces
-  const value = await yearsRequest.load({
-    filter: exploreFilter(),
-    ...exploreRange(),
-    agg: 'sample',
-    by: grouping.value === 'season' ? ['season_year', 'season'] : ['year', 'month'],
-    parameters: [parameter.value],
-    grain: 'day',
-  });
   if (!value) return;
   const years = yearsOf(value);
   if (year.value === null || (year.value !== 'all' && !years.includes(year.value))) year.value = 'all';
@@ -390,19 +308,10 @@ async function restart(): Promise<void> {
   if (y === null) return show([]);
   const season = grouping.value === 'season';
   const first = () => (y === 'all' ? levelOf(season ? 'season' : 'month_of_year', null, null) : yearLevel(y, season));
-  await probeSplits(first());
-  if (!splitDrawn(split.value)) split.value = 'none';
+  await requests.probeSplits(first());
+  if (!requests.splitDrawn(split.value)) split.value = 'none';
   const level = first();
   return show(level ? [level] : []);
-}
-
-/** Load the points of a level split each way, for the split menu. */
-async function probeSplits(level: Level | null): Promise<void> {
-  await Promise.all(
-    ([climateSplit.value, 'hemisphere'] as const).map((value) =>
-      splitRequest(value).load(level && { ...level.stats, agg: 'sample', by: [level.by, value] }),
-    ),
-  );
 }
 
 /**
@@ -422,17 +331,6 @@ function yearLevel(y: number, season: boolean): Level | null {
 /** Rebuild the levels shown, drilled month included, and load the last one. */
 function rebuild(): Promise<void> {
   return show(stack.value.flatMap((level) => levelOf(level.by, level.from, level.to) ?? []));
-}
-
-async function loadLevel(level: Level | null): Promise<Loaded | null> {
-  // the split menu follows the level shown, a drilled month included
-  const [, stats, exceedance, mix] = await Promise.all([
-    probeSplits(level),
-    statsRequest.load(level?.stats ?? null),
-    exceedanceRequest.load(level?.exceedance ?? null),
-    mixRequest.load(level?.mix ?? null),
-  ]);
-  return stats ? { stats, exceedance, mix } : null;
 }
 
 /** a line's label, colour and place: the colour follows the group, never its rank */
@@ -486,6 +384,7 @@ const note = computed(() => {
     hiddenText.value,
     mixed.hemispheres.length ? t('explore_figures.pattern.mixed_hemispheres', { lines: list(mixed.hemispheres) }) : '',
     mixed.climates.length ? t('explore_figures.pattern.mixed_climates', { lines: list(mixed.climates) }) : '',
+    mine.note.value,
   ]
     .filter(Boolean)
     .join(' ');
@@ -518,6 +417,8 @@ function tooltipOf(index: number): string {
     const levels = `<b>${formatValue(p.stats.p50)}${u}</b> (${formatValue(p.stats.p25)} – ${formatValue(p.stats.p75)})`;
     return [`${name}${levels}`, `<span style="color:${MUTED}">${facts}</span>`];
   });
+  const own = mine.tipOf(index, unit.value);
+  if (own) rows.push(`${dot(FIGURE_MINE)}${own}`);
   if (!rows.length) return '';
   const period = level.by === 'day' ? `${slot.label} ${level.from?.slice(0, 7) ?? ''}` : slot.label;
   return [`<b>${period}</b> · ${t('explore_figures.pattern.tip_levels')}`, ...rows].join('<br/>');
@@ -530,6 +431,7 @@ const option = computed<EChartsOption>(() => {
   return patternOption({
     slots: view.value.slots,
     lines: view.value.lines,
+    mine: mine.line.value,
     reference: { value: b.value, label: t('explore_figures.pattern.reference', { value: referenceText.value }) },
     shares: !longTerm.value,
     // a long-term reference: the strip says why it has no bars
@@ -542,7 +444,7 @@ const option = computed<EChartsOption>(() => {
     // the levels are daily means, whatever the reference's averaging
     yName: withUnitName(t('explore_figures.mean_axis.day'), unit.value),
     clickable: level.by === 'month',
-    legend: level.split !== 'none',
+    legend: level.split !== 'none' || !!mine.line.value,
     tooltip: tooltipOf,
     formatValue,
     formatShare,

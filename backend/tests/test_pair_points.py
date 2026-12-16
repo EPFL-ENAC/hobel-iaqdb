@@ -14,13 +14,7 @@ from api.models.measurement import (
     explore_pair_pool,
 )
 from api.services.catalog_version import CatalogVersionService
-from api.services.explore import (
-    pair_moments,
-    pair_points,
-    ranks,
-    relationships,
-    warmup,
-)
+from api.services.explore import pair_moments, pair_points, ranks, relationships, warmup
 from api.services.explore.cache import cache
 from api.services.explore.relationships import RelationshipService
 from sqlalchemy import func, literal

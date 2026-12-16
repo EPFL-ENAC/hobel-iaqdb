@@ -47,7 +47,12 @@ const props = defineProps<{ steps: DrillStep[] }>();
 const emit = defineEmits<{ pop: [index: number] }>();
 const { t } = useI18n();
 
-const currentIndex = computed(() => Math.max(0, props.steps.findIndex((step) => step.state === 'current')));
+const currentIndex = computed(() =>
+  Math.max(
+    0,
+    props.steps.findIndex((step) => step.state === 'current'),
+  ),
+);
 </script>
 
 <style scoped lang="scss">

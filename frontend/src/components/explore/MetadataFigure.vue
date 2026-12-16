@@ -33,9 +33,7 @@
       <template v-if="chain.length > 1 && shown" #label-header>
         <DrillPath :steps="steps" @pop="popTo" />
       </template>
-      <template v-if="hint" #hint>
-        <q-icon name="ads_click" size="16px" class="q-mr-xs" />{{ hint }}
-      </template>
+      <template v-if="hint" #hint> <q-icon name="ads_click" size="16px" class="q-mr-xs" />{{ hint }} </template>
     </RankedBars>
     <BucketDetails :target="details" @close="closeDetails" @open="openDatasets" />
   </ChartCard>
@@ -145,19 +143,13 @@ const eyebrowText = computed(() =>
 const note = computed(() => (reading.value ? [reading.value, props.definition].filter(Boolean).join(' ') : ''));
 
 /** in `filter` mode, the keys in the global filters; else every row */
-const highlighted = computed(() =>
-  selectedKeys.value.size ? [...selectedKeys.value] : undefined,
-);
+const highlighted = computed(() => (selectedKeys.value.size ? [...selectedKeys.value] : undefined));
 
 const parameterLabels = computed(() =>
-  props.withParameters
-    ? exploreStore.parameters.map(exploreStore.parameterLabel).join(', ')
-    : '',
+  props.withParameters ? exploreStore.parameters.map(exploreStore.parameterLabel).join(', ') : '',
 );
 
 const availableLabels = computed(() =>
-  (result.value?.meta.available_parameters || [])
-    .map(exploreStore.parameterLabel)
-    .join(', '),
+  (result.value?.meta.available_parameters || []).map(exploreStore.parameterLabel).join(', '),
 );
 </script>

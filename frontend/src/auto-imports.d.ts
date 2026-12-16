@@ -88,6 +88,7 @@ declare global {
   const useAttrs: typeof import('vue').useAttrs
   const useAuthStore: typeof import('./stores/auth').useAuthStore
   const useCatalogStore: typeof import('./stores/catalog').useCatalogStore
+  const useCompareStore: typeof import('./stores/compare').useCompareStore
   const useContributeStore: typeof import('./stores/contribute').useContributeStore
   const useCounterStore: (typeof import('./stores/help'))['useCounterStore']
   const useCssModule: typeof import('vue').useCssModule
@@ -213,6 +214,7 @@ declare module 'vue' {
     readonly useAttrs: UnwrapRef<typeof import('vue')['useAttrs']>
     readonly useAuthStore: UnwrapRef<typeof import('./stores/auth')['useAuthStore']>
     readonly useCatalogStore: UnwrapRef<typeof import('./stores/catalog')['useCatalogStore']>
+    readonly useCompareStore: UnwrapRef<typeof import('./stores/compare')['useCompareStore']>
     readonly useContributeStore: UnwrapRef<typeof import('./stores/contribute')['useContributeStore']>
     readonly useCssModule: UnwrapRef<typeof import('vue')['useCssModule']>
     readonly useCssVars: UnwrapRef<typeof import('vue')['useCssVars']>
