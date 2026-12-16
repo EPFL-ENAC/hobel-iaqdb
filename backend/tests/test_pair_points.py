@@ -8,7 +8,11 @@ import time
 import pytest
 from api.models.catalog import Dataset, Study
 from api.models.explore import ExploreQuery
-from api.models.measurement import explore_pair_point, explore_pair_pool
+from api.models.measurement import (
+    explore_pair_month,
+    explore_pair_point,
+    explore_pair_pool,
+)
 from api.services.catalog_version import CatalogVersionService
 from api.services.explore import (
     pair_moments,
@@ -195,6 +199,38 @@ async def test_the_pool_is_built_once(client, session, clean_db, tmp_path, calls
     assert again["points"] == bucket["points"]
 
 
+async def test_the_fill_job_builds_the_pools(
+    client, session, clean_db, tmp_path, calls
+):
+    await with_study_b(session, clean_db, tmp_path)
+    pair_count = select(func.count()).select_from(
+        select(explore_pair_month.c.a, explore_pair_month.c.b).distinct().subquery()
+    )
+    total = (await session.exec(pair_count)).one()
+    assert total
+    assert await warmup.fill_pools(clean_db, time.monotonic() + 600) == total
+    assert await warmup.fill_pools(clean_db, time.monotonic() + 600) == 0
+    # the chart reads the pool of the job: no build, no scan for its dots
+    built = list(calls["pools"])
+    assert PAIR in built
+    bucket = (await pairs(client))[0]
+    assert len(bucket["points"]) == bucket["n"]
+    assert calls["pools"] == built
+    assert calls["dots"] == []
+    # a data change: the pools are stale, the job builds them again
+    await CatalogVersionService(session).bump()
+    await session.commit()
+    assert await warmup.fill_pools(clean_db, time.monotonic() + 600) == total
+    # no time left: the stale pools go, nothing is built
+    await CatalogVersionService(session).bump()
+    await session.commit()
+    assert await warmup.fill_pools(clean_db, time.monotonic() - 1) == 0
+    stored = select(func.count()).select_from(explore_pair_pool)
+    assert (await session.exec(stored)).one() == 0
+    points = select(func.count()).select_from(explore_pair_point)
+    assert (await session.exec(points)).one() == 0
+
+
 async def test_a_sampled_pool_gives_the_dots(
     client, session, clean_db, tmp_path, monkeypatch, calls
 ):
@@ -359,9 +395,9 @@ def splits(monkeypatch):
     made = []
     split_cells = RelationshipService.split_cells
 
-    async def spy(self, grain, query, filter, pair, specs):
+    async def spy(self, grain, query, filter, pair, specs, *more):
         made.append([[spec.key for spec in split] for split in specs])
-        return await split_cells(self, grain, query, filter, pair, specs)
+        return await split_cells(self, grain, query, filter, pair, specs, *more)
 
     monkeypatch.setattr(RelationshipService, "split_cells", spy)
     return made
@@ -390,6 +426,69 @@ async def test_spearman_splits_store_their_cells(
     live = await pairs(client, method="spearman", by="space_type")
     assert len(splits) == 2
     assert_close(stored, live)
+
+
+async def test_one_scan_stores_every_choice_of_the_split_menu(
+    client, session, clean_db, tmp_path, calls, splits
+):
+    await with_study_b(session, clean_db, tmp_path)
+    first, *rest = warmup.SPLIT_DIMENSIONS
+    await pairs(client, method="spearman", by=first)
+    assert splits == [[[first]]]
+    # the other splits and no split read the cells of that scan
+    for dimension in rest:
+        assert await pairs(client, method="spearman", by=dimension)
+    bucket = (await pairs(client, method="spearman"))[0]
+    assert len(splits) == 1
+    assert calls["cells"] == []
+    # the cell of the pair is the one the matrix computes
+    service = RelationshipService(session)
+    everything = await relationships.resolve_fact_filter(session, {})
+    query = ExploreQuery(method="spearman")
+    cell = (await service.compute_cells("hour", query, everything, [PAIR]))[PAIR]
+    assert bucket["n"] == cell.n
+    assert bucket["n_spaces"] == cell.n_spaces
+    assert bucket["fit"]["r"] == pytest.approx(cell.r)
+    version = await CatalogVersionService(session).get()
+    stored = await service._stored_cells("hour", query, everything, [PAIR], version)
+    stored = stored[PAIR]
+    assert len(calls["cells"]) == 1
+    assert stored.studies == [
+        (study, n, n_spaces, pytest.approx(r)) for study, n, n_spaces, r in cell.studies
+    ]
+
+
+async def test_postgres_ranks_only_the_split_asked_for(
+    client, session, clean_db, tmp_path, splits, no_pandas
+):
+    """Over MAX_RANKED_ROWS each split is a scan: the others wait."""
+    await with_study_b(session, clean_db, tmp_path)
+    first, second, _ = warmup.SPLIT_DIMENSIONS
+    await pairs(client, method="spearman", by=first)
+    await pairs(client, method="spearman", by=second)
+    assert splits == [[[first]], [[second]]]
+
+
+async def test_a_filter_brings_a_large_pair_under_the_row_bound(
+    session, clean_db, tmp_path, monkeypatch
+):
+    """The bound counts the rows of the filter, not of the pair."""
+    await with_study_b(session, clean_db, tmp_path)
+    service = RelationshipService(session)
+    everything = await relationships.resolve_fact_filter(session, {})
+    raw = json.dumps({"identifier": "study-b"})
+    query = ExploreQuery(method="spearman", filter=raw)
+    kept = relationships.parse_filter(query.filter)
+    kept = await relationships.resolve_fact_filter(session, kept)
+    whole = await service._pair_frame("hour", ExploreQuery(), everything, PAIR)
+    part = await service._pair_frame("hour", query, kept, PAIR)
+    assert 0 < len(part) < len(whole)
+    monkeypatch.setattr(relationships, "MAX_RANKED_ROWS", len(part))
+    assert await service._pair_frame("hour", ExploreQuery(), everything, PAIR) is None
+    assert len(await service._pair_frame("hour", query, kept, PAIR)) == len(part)
+    # the months that hold the period count at least its rows
+    query = ExploreQuery(method="spearman", filter=raw, **{"from": "2024-01-02"})
+    assert await service._pair_frame("hour", query, kept, PAIR) is not None
 
 
 async def test_the_fill_job_stores_the_split_cells(

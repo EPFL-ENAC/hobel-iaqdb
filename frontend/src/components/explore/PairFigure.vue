@@ -321,18 +321,34 @@ async function narrowX(live: () => boolean = () => true): Promise<void> {
   if (found && live()) partnersOfY.value = found;
 }
 
-/**
- * Load the chart of the settings, RELOAD_WAIT ms after the last change: a
- * few quick clicks through the menus start one request, not one each. A
- * Spearman split of a large pair can take seconds to compute.
- */
-const RELOAD_WAIT = 300;
-const reload = debounce((): void => {
+/** Load the chart of the settings. */
+function load(): void {
   const pair = x.value && y.value ? { x: x.value, y: y.value } : null;
   const by = split.value ? { by: [split.value] } : {};
   void pairsRequest.load(pair ? { agg: 'pairs', ...pair, method: method.value, ...by, ...scope() } : null);
-}, RELOAD_WAIT);
-onBeforeUnmount(() => reload.cancel());
+}
+
+/**
+ * Load the chart at once after one change. A change that follows another
+ * within RELOAD_WAIT ms waits for RELOAD_WAIT ms of quiet: a few quick clicks
+ * through the menus start two requests, the first and the last, not one each.
+ * A Spearman split of a large pair can take seconds to compute.
+ */
+const RELOAD_WAIT = 300;
+const loadLater = debounce(load, RELOAD_WAIT);
+let changedAt = -RELOAD_WAIT;
+function reload(): void {
+  const now = performance.now();
+  const quick = now - changedAt < RELOAD_WAIT;
+  changedAt = now;
+  if (quick) {
+    loadLater();
+    return;
+  }
+  loadLater.cancel();
+  load();
+}
+onBeforeUnmount(() => loadLater.cancel());
 
 /** a newer refresh stops the rounds of the one under way */
 const beginRefresh = useLatestRun();
@@ -348,9 +364,13 @@ async function refresh(): Promise<void> {
 
 async function onX(value: string | null): Promise<void> {
   x.value = value;
+  // the X menu offers the partners of y: the pair has data, so its chart loads with the Y menu, not after it
+  const paired = !!value && !!y.value && !!partnersOfY.value?.has(value);
+  if (paired) reload();
+  const kept = y.value;
   if (!(await loadPartners())) return;
   settleY();
-  reload();
+  if (!paired || y.value !== kept) reload();
   await narrowX();
 }
 
