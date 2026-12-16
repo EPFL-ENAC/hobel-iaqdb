@@ -29,7 +29,11 @@
       :title="entry.title"
       @click="entry.row?.clickable && emit('select', entry.row)"
     >
-      <span class="ranked-table__label row items-center justify-end no-wrap q-gutter-x-xs" role="rowheader" :title="entry.label">
+      <span
+        class="ranked-table__label row items-center justify-end no-wrap q-gutter-x-xs"
+        role="rowheader"
+        :title="entry.label"
+      >
         <span class="ellipsis">{{ entry.label }}</span>
         <GlossaryTip v-if="!entry.summary && entry.row" :term="entry.key" :fallback="entry.label" />
       </span>
@@ -48,7 +52,9 @@
   </div>
   <div v-else class="ranked-stack" role="table">
     <div class="ranked-stack__line ranked-table__head" role="row">
-      <span role="columnheader"><slot name="label-header">{{ labelHeader }}</slot></span>
+      <span role="columnheader"
+        ><slot name="label-header">{{ labelHeader }}</slot></span
+      >
       <span class="ranked-stack__values">
         <span role="columnheader">{{ valueHeader }}</span>
         <span v-for="column in columns" :key="column.key" role="columnheader">{{ column.header }}</span>

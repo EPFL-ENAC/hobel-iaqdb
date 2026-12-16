@@ -15,7 +15,7 @@
     </div>
     <FigureFrame :height="0" fit="content" :loading="loading" :error="error" :empty="emptyMessage">
       <RangeList
-        :rows="visible"
+        :rows="mineFirst(visible)"
         :min="scale.min"
         :max="scale.max"
         :reference="reference"
@@ -31,6 +31,7 @@
       <button v-if="hasMore" type="button" class="figure-link" @click="showAll = true">
         {{ t('ranked_bars.show_all', { count: rows.length }) }}
       </button>
+      <CompareNote :parameter="parameter" />
       <span v-if="hint" class="group-figure__hint" :title="hint">
         <q-icon name="ads_click" size="16px" class="q-mr-xs" />{{ hint }}
       </span>
@@ -40,7 +41,7 @@
         <DrillPath :steps="steps" @pop="popTo" />
       </div>
       <RangeList
-        :rows="rows"
+        :rows="mineFirst(rows)"
         :min="scale.min"
         :max="scale.max"
         :reference="reference"
@@ -64,6 +65,7 @@
  * click on a group shows the groups of the next level of the path (a climate
  * group, its zones), then its datasets; a click on a dataset opens its study.
  */
+import CompareNote from '@/components/compare/CompareNote.vue';
 import ChartCard from '@/components/explore/ChartCard.vue';
 import type { FigureImage } from '@/components/explore/figureImage';
 import DrillPath, { type DrillStep } from '@/components/explore/DrillPath.vue';
@@ -118,6 +120,7 @@ const exploreStore = useExploreStore();
 const samples = useGroupSamples(['first'], () => first.value);
 
 // the pollutant is one of the page's selection with a group to show: the default, else the first
+const compareStore = useCompareStore();
 const parameters = useParameterChoice({ among: samples.parameters });
 const { parameter, parameterOptions, parameterLabel, noDataMessage } = parameters;
 const showAll = ref(false);
@@ -363,12 +366,45 @@ const rows = computed<RangeRow[]>(() => {
     .sort((a, b) => b.mid - a.mid);
 });
 
+/**
+ * The reader's own data (#234), at the grain shown: always the whole file,
+ * whatever the filters and the drill. It is no group, so not clickable.
+ */
+const mineRows = computed<RangeRow[]>(() => {
+  const slug = parameter.value;
+  if (!slug || !shown.value || !compareStore.has(slug)) return [];
+  const at = shownGrain.value;
+  // the reader's file has no raw grain: its readings are hourly means at least
+  const levels = compareStore.levels(slug, at === 'raw' ? 'hour' : at);
+  if (!levels) return [];
+  const row: RangeRow = {
+    key: 'compare-mine',
+    mine: true,
+    label: t('compare.mine'),
+    sublabel: t('compare.bar.spaces', compareStore.seriesOf(slug).length),
+    value: formatValue(levels.p50),
+    low: levels.p25,
+    mid: levels.p50,
+    high: levels.p75,
+    tooltip: [
+      t('explore_figures.distribution.tip_median', { value: withUnit(levels.p50) }),
+      t('explore_figures.distribution.tip_middle', { low: withUnit(levels.p25), high: withUnit(levels.p75) }),
+      t('explore_figures.distribution.tip_count', { count: levels.n.toLocaleString(), periods: periods.value }),
+    ],
+  };
+  return [row];
+});
+
+function mineFirst(list: RangeRow[]): RangeRow[] {
+  return [...mineRows.value, ...list];
+}
+
 const hasMore = computed(() => rows.value.length > props.limit);
 const visible = computed(() => rows.value.slice(0, props.limit));
 
 /** one scale for the card and the dialog: every range shown and the reference in view */
 const ticks = computed(() => {
-  const values = rows.value.flatMap((row) => [row.low, row.high]);
+  const values = mineFirst(rows.value).flatMap((row) => [row.low, row.high]);
   if (reference.value !== null) values.push(reference.value);
   if (!values.length) return [0, 1];
   return niceTicks(Math.min(...values), Math.max(...values), 5);

@@ -140,7 +140,6 @@ function openStudiesInHub(): void {
   text-decoration: none;
 }
 
-
 .studies-dialog__number {
   width: 96px;
   text-align: right !important;

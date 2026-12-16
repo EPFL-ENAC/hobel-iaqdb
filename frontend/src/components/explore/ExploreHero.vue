@@ -4,9 +4,32 @@
       <div class="explore-hero__eyebrow">{{ t('explore_hero.eyebrow') }}</div>
       <h1 class="explore-hero__title">{{ title }}</h1>
       <p class="explore-hero__lead">{{ t('explore_hero.lead') }}</p>
-      <div v-if="error" class="text-negative text-caption q-mb-sm">
-        {{ t('explore_hero.error') }}: {{ error }}
+      <div class="explore-hero__compare">
+        <CompareBar v-if="compareStore.active" />
+        <section v-else class="explore-hero__option" :aria-label="t('compare.hero.title')">
+          <div class="explore-hero__option-text">
+            <div class="explore-hero__option-title">{{ t('compare.hero.title') }}</div>
+            <div class="explore-hero__option-lead">{{ t('compare.hero.lead') }}</div>
+            <div class="explore-hero__option-hint">
+              <q-icon name="lock" size="12px" class="q-mr-xs" />{{ t('compare.hero.hint') }}
+            </div>
+          </div>
+          <div class="explore-hero__option-buttons">
+            <q-btn
+              unelevated
+              dense
+              no-caps
+              size="13px"
+              padding="4px 10px"
+              color="mine"
+              icon="upload_file"
+              :label="t('compare.hero.upload')"
+              @click="compareStore.dialog = true"
+            />
+          </div>
+        </section>
       </div>
+      <div v-if="error" class="text-negative text-caption q-mb-sm">{{ t('explore_hero.error') }}: {{ error }}</div>
       <div class="explore-hero__stats">
         <dl class="explore-hero__grid">
           <div v-for="stat in stats" :key="stat.key" class="explore-hero__stat">
@@ -25,10 +48,12 @@
 <script setup lang="ts">
 import { exploreFilter, exploreRange, needsDayCount } from '@/api/explore';
 import { useExploreRequest } from '@/composables/useExploreQuery';
+import CompareBar from '@/components/compare/CompareBar.vue';
 
 const { t, locale } = useI18n();
 const filtersStore = useFiltersStore();
 const exploreStore = useExploreStore();
+const compareStore = useCompareStore();
 
 // the same requests as the country and coverage charts: they share the cache
 const datasetsRequest = useExploreRequest('metadata');
@@ -47,9 +72,7 @@ function reload(): void {
   // range or with an instrument filter, count the measured days instead, by
   // year for the span
   void coverageRequest.load({
-    ...(needsDayCount()
-      ? { agg: 'count', by: ['parameter', 'year'] }
-      : { agg: 'coverage', by: ['parameter'] }),
+    ...(needsDayCount() ? { agg: 'count', by: ['parameter', 'year'] } : { agg: 'coverage', by: ['parameter'] }),
     filter,
     ...range,
     ...parameters,
@@ -62,16 +85,10 @@ filtersStore.$onAction(({ name, after }) => {
 });
 
 const loading = computed(
-  () =>
-    datasetsRequest.loading.value ||
-    countriesRequest.loading.value ||
-    coverageRequest.loading.value,
+  () => datasetsRequest.loading.value || countriesRequest.loading.value || coverageRequest.loading.value,
 );
 const error = computed(
-  () =>
-    datasetsRequest.error.value ||
-    countriesRequest.error.value ||
-    coverageRequest.error.value,
+  () => datasetsRequest.error.value || countriesRequest.error.value || coverageRequest.error.value,
 );
 
 const studies = computed(() => {
@@ -198,7 +215,54 @@ const stats = computed(() => [
   line-height: 1.6;
   color: $grey-10;
   max-width: 42ch;
-  margin: 0 0 40px;
+  margin: 0 0 24px;
+}
+
+.explore-hero__compare {
+  margin: 0 0 32px;
+}
+
+.explore-hero__option {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  max-width: 720px;
+  padding: 10px 14px;
+  border: 1px solid $figure-mine-tint;
+  border-radius: 8px;
+  background: rgba(228, 220, 243, 0.35);
+}
+
+.explore-hero__option-text {
+  flex: 1 1 260px;
+  min-width: 0;
+}
+
+.explore-hero__option-title {
+  color: $figure-mine;
+  font-size: 0.9375rem;
+  font-weight: 600;
+}
+
+.explore-hero__option-lead {
+  color: $grey-10;
+  font-size: 0.8125rem;
+  line-height: 1.4;
+}
+
+.explore-hero__option-hint {
+  display: flex;
+  align-items: center;
+  margin-top: 2px;
+  color: $grey-8;
+  font-size: 12px;
+}
+
+.explore-hero__option-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
 }
 
 .explore-hero__stats {

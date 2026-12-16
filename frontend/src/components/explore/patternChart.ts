@@ -6,10 +6,13 @@
 import type { EChartsOption, LineSeriesOption, BarSeriesOption } from 'echarts';
 import { FIGURE_GAP, GRID, MUTED, axisTitle, niceTicks } from '@/components/plots/charts';
 import type { PatternLine, PatternSlot } from '@/components/explore/patternLines';
+import type { MyLine } from '@/composables/useMyPatternLine';
 
 export interface PatternChartInput {
   slots: PatternSlot[];
   lines: PatternLine[];
+  /** the reader's own line (#234): medians only, no band, no share */
+  mine: MyLine | null;
   /** the reference's value, and the label of its red line */
   reference: { value: number; label: string };
   /** false for a long-term reference: no share per period */
@@ -20,7 +23,7 @@ export interface PatternChartInput {
   yName: string;
   /** a click on a period shows its days */
   clickable: boolean;
-  /** a legend names the lines: with a split, even of one line */
+  /** a legend names the lines: with a split or the reader's line, even of one line */
   legend: boolean;
   /** the tooltip of a slot */
   tooltip: (index: number) => string;
@@ -42,10 +45,13 @@ function grids(legend: boolean) {
 }
 
 /** the levels' scale: the band, or the medians without one, and the reference */
-function levelTicks({ lines, reference }: PatternChartInput): number[] {
-  const values = lines.flatMap((line) =>
-    line.points.flatMap((p) => (!p ? [] : lines.length === 1 ? [p.stats.p25, p.stats.p75] : [p.stats.p50])),
-  );
+function levelTicks({ lines, mine, reference }: PatternChartInput): number[] {
+  const values = [
+    ...lines.flatMap((line) =>
+      line.points.flatMap((p) => (!p ? [] : lines.length === 1 ? [p.stats.p25, p.stats.p75] : [p.stats.p50])),
+    ),
+    ...(mine?.values.flatMap((v) => (v === null ? [] : [v])) ?? []),
+  ];
   return niceTicks(Math.min(...values, reference.value), Math.max(...values, reference.value), 4);
 }
 
@@ -97,6 +103,26 @@ function medians(input: PatternChartInput): LineSeriesOption[] {
     clip: false,
     ...(i === 0 ? { markLine: referenceLine(input.reference) } : {}),
   }));
+}
+
+/** the reader's medians, over the groups' lines; not clickable, as the drill shows the database */
+function mineLine(input: PatternChartInput): LineSeriesOption[] {
+  const mine = input.mine;
+  if (!mine) return [];
+  return [
+    {
+      type: 'line',
+      name: mine.label,
+      data: mine.values.map((v) => v ?? '-'),
+      connectNulls: false,
+      symbol: 'circle',
+      symbolSize: 6,
+      lineStyle: { color: mine.color, width: 2 },
+      itemStyle: { color: mine.color, borderColor: mine.color, borderWidth: 1.5 },
+      z: 3,
+      clip: false,
+    },
+  ];
 }
 
 /** the shares above the reference, side by side per period; a label on each bar of a single line */
@@ -170,7 +196,10 @@ function legendOf(input: PatternChartInput): NonNullable<EChartsOption['legend']
     itemWidth: 14,
     itemHeight: 4,
     textStyle: { color: '#424242', fontSize: 11 },
-    data: input.lines.map((line) => ({ name: line.label, itemStyle: { color: line.color } })),
+    data: [...input.lines, ...(input.mine ? [input.mine] : [])].map((line) => ({
+      name: line.label,
+      itemStyle: { color: line.color },
+    })),
   };
 }
 
@@ -202,6 +231,7 @@ export function patternOption(input: PatternChartInput): EChartsOption {
     series: [
       ...(input.lines.length === 1 && input.lines[0] ? band(input.lines[0]) : []),
       ...medians(input),
+      ...mineLine(input),
       ...shareBars(input),
     ],
   };

@@ -65,7 +65,8 @@ export default {
   user: {
     welcome: 'Welcome, {name}.',
     welcome_admin: 'Welcome, {name}. You are an administrator user.',
-    not_admin: 'You do not have the role of administrator. Please contact the system administrator if you think it is an error.',
+    not_admin:
+      'You do not have the role of administrator. Please contact the system administrator if you think it is an error.',
     login: 'Login',
     logout: 'Logout',
   },
@@ -78,7 +79,8 @@ export default {
     not_published: 'Not published',
     downloads_info: 'Data downloads requested from the Explore page, most recent first.',
     ingestion: 'Ingestion',
-    ingestion_info: 'Measurement load of the published datasets. A load runs in the background after a study is published.',
+    ingestion_info:
+      'Measurement load of the published datasets. A load runs in the background after a study is published.',
     pending: 'Pending',
     ready: 'Ready',
     failed: 'Failed',
@@ -106,14 +108,11 @@ export default {
     name: 'Name of the project',
     name_hint: 'Shown publicly wherever the study appears.',
     description: 'Description',
-    description_hint:
-      'Detailed description of the project and of its motivations.',
+    description_hint: 'Detailed description of the project and of its motivations.',
     building_count: 'Building count',
-    building_count_hint:
-      'Number of buildings in the study (can be higher than the ones described).',
+    building_count_hint: 'Number of buildings in the study (can be higher than the ones described).',
     space_count: 'Space count',
-    space_count_hint:
-      'Number of spaces in the study (can be higher than the ones described).',
+    space_count_hint: 'Number of spaces in the study (can be higher than the ones described).',
     url: 'Website address',
     url_hint: 'The website of the study, if available.',
     start_year: 'Start year',
@@ -144,12 +143,14 @@ export default {
     license: 'License',
     license_hint: 'Usage license that applies to the contributed datasets.',
     license_accept: 'I accept the Open Data Commons PDDL.',
-    license_accept_hint: 'See details about the [Open Data Commons Public Domain Dedication and License](https://opendatacommons.org/licenses/pddl/1-0/).',
+    license_accept_hint:
+      'See details about the [Open Data Commons Public Domain Dedication and License](https://opendatacommons.org/licenses/pddl/1-0/).',
     license_error: 'You must accept the license to proceed.',
     data_processing: 'Data processing',
     data_processing_hint: 'Note for data cleaning and processing.',
     parse: {
-      success: 'The study draft was successfully parsed from the Excel file, you can now review and edit the information before submitting the contribution.',
+      success:
+        'The study draft was successfully parsed from the Excel file, you can now review and edit the information before submitting the contribution.',
       errors: 'The study draft has parsing errors. Please fix them before submitting.',
     },
     building: {
@@ -182,8 +183,7 @@ export default {
       ventilation: 'Ventilation',
       ventilation_hint: '',
       certification_program: 'Green certification program',
-      certification_program_hint:
-        'Name of the green building certification program.',
+      certification_program_hint: 'Name of the green building certification program.',
       certification_level: 'Green certification level',
       certification_level_hint: 'Level of building certification.',
       construction_renovation_years: 'Construction/Renovation years',
@@ -279,8 +279,7 @@ export default {
       analysis_method: 'Detection method',
       analysis_method_hint: 'Method used to analyze the physical parameter.',
       measurement_uncertainty: 'Measurement uncertainty/standard',
-      measurement_uncertainty_hint:
-        'Measurement uncertainty or standard of the physical parameter.',
+      measurement_uncertainty_hint: 'Measurement uncertainty or standard of the physical parameter.',
       note: 'Note',
       note_hint: 'Additional notes about the physical parameter.',
     },
@@ -291,7 +290,8 @@ export default {
       description_hint: 'Detailed description of the dataset.',
       file: 'File',
       file_hint: 'The dataset file.',
-      download_forbidden: 'You cannot download this file. Once a study is published, only administrators can download its files from this form.',
+      download_forbidden:
+        'You cannot download this file. Once a study is published, only administrators can download its files from this form.',
       download_not_found: 'This file was not found, it may have been removed or replaced.',
       dictionary: 'Dictionary',
       dictionary_hint: 'The dataset dictionary, following the IAQ reference dictionary.',
@@ -339,6 +339,141 @@ export default {
       years: 'measurement years',
     },
   },
+  /** "Compare my data" (#234): the reader's own file, read in the browser */
+  compare: {
+    open: 'Compare my data',
+    mine: 'Your data',
+    /** the upload option of the Explore hero */
+    hero: {
+      title: 'Compare your own data',
+      lead: 'Load a CSV of your measurements. The charts below then show it in violet, next to the database.',
+      upload: 'Upload my data',
+      hint: 'Your file stays in your browser. It is never sent.',
+    },
+    /** over the page while a file is dragged on it */
+    overlay: 'Drop your CSV to compare',
+    dialog: {
+      title: 'Compare my data',
+      privacy: 'Your file stays in this browser. It is never sent, and a reload removes it.',
+      template: 'Download CSV template',
+      template_hint: 'The easiest way: put your readings in the template, then drop it here.',
+      drop: 'Drop your CSV here, or click to choose',
+      format: 'Which columns does my file need?',
+      format_caption:
+        'The five columns of the template, an example, and the units each pollutant accepts. Other layouts also work: you match their columns after the drop.',
+      problem_template: 'Download the CSV template',
+      nothing_matched:
+        'No value of the file was read with these choices. Check the "Date and time" column and the pollutant columns.',
+      too_large: 'This file is {size}. The limit is {max}.',
+      read_error: 'Could not read the file: {message}',
+      reading: 'Reading the file: {share}',
+      empty: 'This file has a header row but no readings.',
+      summary_lead: 'Each row of your file goes to one count.',
+      space: 'Space',
+      pollutant: 'Pollutant',
+      loaded: 'Loaded',
+      missing: 'Missing',
+      unparseable_value: 'Not a number',
+      unparseable_timestamp: 'Bad timestamp',
+      nothing_loaded:
+        'No value of the file loaded. Check that each timestamp reads as 2024-03-04T08:00:00 and each value is a number.',
+      hemisphere: 'Hemisphere of the building',
+      hemispheres: { north: 'Northern hemisphere', south: 'Southern hemisphere' },
+      hemisphere_hint: 'The hemisphere of your building. The seasons of "Levels through the year" depend on it.',
+      back: 'Back',
+      cancel: 'Cancel',
+      compare: 'Compare',
+    },
+    /** the step for a file that is not in the template layout */
+    match: {
+      title: 'Match your columns',
+      lead: 'Tell us what each column holds. We guessed. Check the preview at the bottom.',
+      too_complicated: 'Too complicated?',
+      template_link: 'Download the CSV template and copy your data into it.',
+      column_label: 'What the column {name} holds',
+      unit_prefix: 'in',
+      unit_label: 'The unit of the column {name}',
+      room: 'Name of the room',
+      room_hint: 'No column holds the room: the whole file is this one room.',
+      dates: 'How do the dates read?',
+      orders: { dmy: 'Day first', mdy: 'Month first' },
+      preview: 'Row {row} reads as: {text}',
+      no_time: 'no date',
+      roles: {
+        ignore: 'Ignore this column',
+        time: 'Date and time',
+        date: 'Date',
+        clock: 'Time of day',
+        space: 'Room name',
+        parameter: 'Pollutant name',
+        value: 'Value',
+        unit: 'Unit',
+      },
+      /** what is missing before Compare reads the file */
+      gaps: {
+        time: 'Choose the "Date and time" column.',
+        pollutant: 'Choose at least one pollutant column, or a "Pollutant name" column.',
+        value: 'Choose the "Value" column.',
+        mixed: 'Choose pollutant columns or "Pollutant name" and "Value", not both.',
+        twice: 'Two columns hold the same pollutant. Ignore one of them.',
+        room: 'Give the name of the room.',
+      },
+    },
+    /** the one file layout, in the file step of the dialog */
+    format: {
+      lead: 'Your file must be a CSV file with one row per reading and these five columns. The first row is the header, with these names.',
+      columns_label: 'The columns of the file',
+      column: 'Column',
+      holds: 'What it holds',
+      example: 'Example',
+      columns: {
+        timestamp: 'The date and time of the reading, in ISO 8601: year-month-day, then hour:minute.',
+        space_id: 'The name of the room. Each name is one space in the charts.',
+        parameter: 'The pollutant, by its code in the list below.',
+        value: 'The reading: a number such as 412 or 21.5.',
+        unit: 'The unit of the value. It must be one of the units of the pollutant in the list below.',
+      },
+      sample: 'The first rows of the template',
+      download: 'Download the template',
+      rules: {
+        space:
+          'Put all your rooms and pollutants in one file: one row for each reading. Two rooms give two rows at the same time.',
+        missing: 'An empty value, NA or NULL counts as missing. A row with a missing value is not an error.',
+        time: 'A time zone at the end of a timestamp, such as Z or +01:00, is dropped: the clock time stays.',
+        extra:
+          'Other columns are ignored. This is the long layout of the data upload, with unit in place of real_unit.',
+      },
+      parameters: 'Pollutants and units ({count})',
+      parameter: 'Code and name',
+      units: 'Units',
+    },
+    /** why a file does not read: the reader fixes the file */
+    problems: {
+      columns:
+        'The header has no column {columns}. The first row of the file must be: timestamp,space_id,parameter,value,unit.',
+      space: 'Row {row}: the space_id is empty. Give each row the name of its room.',
+      parameter: 'Row {row}: "{value}" is not a pollutant code. Use a code from the list of pollutants and units.',
+      unit: 'Row {row}: "{value}" is not a unit of {parameter}. Use one of: {units}.',
+      too_many: 'Your file has more than {max} pollutants. Keep {max} at most.',
+    },
+    bar: {
+      label: 'Your data',
+      summary: '{file}: {pollutants}, {spaces}, {period}',
+      spaces: '{count} space | {count} spaces',
+      edit: 'Replace file',
+      remove: 'Remove',
+      details: 'Details',
+      details_title: 'The rows of your file, per room and pollutant',
+      follows: 'The filters choose the spaces your data is compared with.',
+    },
+    /** the sublabel of the reader's row and bar */
+    sample: '{spaces} of your file, {count} {periods}',
+    not_in_file: 'Your file has no {pollutant}.',
+    mine_reading: 'The violet one, "Your data", is your file.',
+    pattern_none: 'Your file has no data in this view.',
+    pattern_tip: 'Your data: median {value}, middle half {low} – {high}, {days}',
+    days: '{count} day | {count} days',
+  },
   filter_bar: {
     label: 'Filters',
     showing: 'showing',
@@ -383,11 +518,13 @@ export default {
     sort_label: 'Order of the list',
     sort_count: 'Most common',
     sort_label_az: 'A to Z',
-    parameters_note: 'With no parameter picked, the figures show every parameter in the collection. Pick some to keep only them, and the datasets that measure at least one of them. This filter says what was measured. The measurement years say when.',
+    parameters_note:
+      'With no parameter picked, the figures show every parameter in the collection. Pick some to keep only them, and the datasets that measure at least one of them. This filter says what was measured. The measurement years say when.',
     measurement_year: 'Measurement year',
     all_years: 'All years',
     any_year: 'Any year',
-    year_note: 'With all years, every record counts, whatever its date. A shorter range keeps the records of those years and the datasets measured within them, for every parameter you picked. The bars show how many records each year holds under the other filters.',
+    year_note:
+      'With all years, every record counts, whatever its date. A shorter range keeps the records of those years and the datasets measured within them, for every parameter you picked. The bars show how many records each year holds under the other filters.',
     countries: 'Countries',
     search_countries: 'Search {count} countries',
     regions: 'Regions',
@@ -404,15 +541,18 @@ export default {
     search_studies: 'Search {count} studies',
     construction_year: 'Construction year',
     mechanical_ventilation: 'Mechanical ventilation',
-    ventilation_note: 'Mechanical ventilation is recorded per building, the ventilation type per space (under Spaces). A dataset counts if any of its buildings matches.',
+    ventilation_note:
+      'Mechanical ventilation is recorded per building, the ventilation type per space (under Spaces). A dataset counts if any of its buildings matches.',
     ventilation_type: 'Ventilation type',
     space_type: 'Space type',
     search_space_types: 'Search {count} space types',
-    space_type_note: 'Outdoor spaces and HVAC supply air are space types too: pick them to compare indoor levels with the air outside.',
+    space_type_note:
+      'Outdoor spaces and HVAC supply air are space types too: pick them to compare indoor levels with the air outside.',
     occupancy: 'Space use',
     air_filtration: 'Air filtration',
     instrument_grade: 'Instrument grade',
-    instrument_note: 'Only what matching instruments measured counts: their readings, and the datasets, buildings and spaces they measured. "Records by pollutant" and "Measurement period" use all the readings of a pollutant in such a dataset, from every instrument.',
+    instrument_note:
+      'Only what matching instruments measured counts: their readings, and the datasets, buildings and spaces they measured. "Records by pollutant" and "Measurement period" use all the readings of a pollutant in such a dataset, from every instrument.',
     placement: 'Sampling location',
     search_placements: 'Search {count} locations',
     outdoor_env: 'Outdoor environment',
@@ -493,7 +633,8 @@ export default {
     matrix_picker: {
       title: 'Pollutants in the matrix',
       lead: 'Pick 2 to {max} pollutants. The bars give the records of each pollutant for these filters.',
-      locked: 'The pollutants selected in the filters are always in the matrix: {pollutants}. To remove one, change the filters.',
+      locked:
+        'The pollutants selected in the filters are always in the matrix: {pollutants}. To remove one, change the filters.',
       locked_title: 'Selected in the filters',
       full: 'At most {max} pollutants',
       search: 'Search pollutants',
@@ -593,7 +734,8 @@ export default {
       reference: 'Reference {value}',
       share_above: 'Share of {periods} above {value}',
       tip_above: '{share} of {periods} above {value}',
-      no_share_long_term: 'No share per month: a long-term reference compares with one mean per space over the whole period',
+      no_share_long_term:
+        'No share per month: a long-term reference compares with one mean per space over the whole period',
       tip_levels: 'median (middle half)',
       back: 'Back to {year}',
       reading_month: 'One point is one month: the median of the daily means of every space measured in it.',
@@ -603,7 +745,8 @@ export default {
       reading_season:
         'One point is one season, as the hemisphere of each building has it: the median of the daily means of every space measured in it. A building without a latitude or a country has no season.',
       reading_band: 'The band is their middle half.',
-      season_year: 'The year {year} runs from 1 December {previous} to 30 November {year}, so that each season is whole.',
+      season_year:
+        'The year {year} runs from 1 December {previous} to 30 November {year}, so that each season is whole.',
       point: 'point | points',
       the_line: 'the line',
       line_name: '“{name}”',
@@ -846,12 +989,14 @@ export default {
   explore_download: {
     button: 'Download data',
     title: 'Download data',
-    intro: 'The raw measurements matching the current filters (parameters, measurement years, geography and buildings) are prepared in the background as a zip archive of CSV files, with the description of the studies, their licenses and citations. A download link valid for 7 days is sent to your email address.',
+    intro:
+      'The raw measurements matching the current filters (parameters, measurement years, geography and buildings) are prepared in the background as a zip archive of CSV files, with the description of the studies, their licenses and citations. A download link valid for 7 days is sent to your email address.',
     estimate: '{records} records from {datasets} datasets.',
     included_datasets: 'Included datasets ({count})',
     excluded_datasets: 'Excluded by embargo ({count})',
     dataset_records: '{count} records',
-    study_intro: 'All the raw measurements of this study are prepared in the background as a zip archive of CSV files, with the description of the study, its license and its citation. A download link valid for 7 days is sent to your email address.',
+    study_intro:
+      'All the raw measurements of this study are prepared in the background as a zip archive of CSV files, with the description of the study, its license and its citation. A download link valid for 7 days is sent to your email address.',
     relationship_item: 'Matched observations (.zip)',
     relationship_caption: 'CSV + README + metadata',
     relationship_caption_count: '{count} observations · CSV + README + metadata',
@@ -882,24 +1027,29 @@ export default {
     available_parameters: 'Available: {parameters}',
     unknown: 'Unknown',
     datasets_by_country: 'Datasets by country',
-    datasets_by_country_hint: 'Number of datasets per country containing the selected pollutant. Click a country to see its cities.',
+    datasets_by_country_hint:
+      'Number of datasets per country containing the selected pollutant. Click a country to see its cities.',
     datasets_by_building_type: 'Datasets by building type',
     datasets_by_building_type_hint: 'Number of datasets per building type containing the selected pollutant.',
     datasets_by_ventilation: 'Datasets by ventilation system',
     datasets_by_ventilation_hint: 'Number of datasets per building ventilation containing the selected pollutant.',
     datasets_by_climate_zone: 'Datasets by climate zone',
-    datasets_by_climate_zone_hint: 'Number of datasets per Köppen climate group containing the selected pollutant. Click a group to see its zones, then a zone to see its countries.',
+    datasets_by_climate_zone_hint:
+      'Number of datasets per Köppen climate group containing the selected pollutant. Click a group to see its zones, then a zone to see its countries.',
     records_by_pollutant: 'Records by pollutant',
-    records_by_pollutant_hint: 'Number of records and completeness per pollutant. The selected pollutants are highlighted.',
+    records_by_pollutant_hint:
+      'Number of records and completeness per pollutant. The selected pollutants are highlighted.',
     records_by_month: 'Records by month',
-    records_by_month_hint: 'Number of records per calendar month, stacked by pollutant. Narrow the years with the measurement year filter.',
+    records_by_month_hint:
+      'Number of records per calendar month, stacked by pollutant. Narrow the years with the measurement year filter.',
     all_years: 'All years',
     since_year: 'Since {year}',
     until_year: 'Until {year}',
     peak_month: 'peak {month} {lift}',
     year_span: '{count}-year span',
     descriptive_stats: 'Descriptive statistics',
-    descriptive_stats_hint: 'Distribution of daily means of a pollutant per context: observed range, 5th/25th/50th/75th/95th percentiles and mean. Click a row to drill down.',
+    descriptive_stats_hint:
+      'Distribution of daily means of a pollutant per context: observed range, 5th/25th/50th/75th/95th percentiles and mean. Click a row to drill down.',
     pollutant: 'Pollutant',
     context: 'Context',
     observed_range: 'Observed range',
@@ -916,7 +1066,8 @@ export default {
     days: 'Daily values',
     daily_means: 'daily means',
     benchmark_comparison: 'Benchmark comparison',
-    benchmark_comparison_hint: 'Median of the filtered datasets and of the whole database per context, against the reference value of the pollutant. The right column is the share of periods at or below it. Click a row to drill down.',
+    benchmark_comparison_hint:
+      'Median of the filtered datasets and of the whole database per context, against the reference value of the pollutant. The right column is the share of periods at or below it. Click a row to drill down.',
     benchmark: 'Benchmark',
     no_benchmark: 'No benchmark yet for {parameter}.',
     datasets_filtered: 'Datasets filtered',
@@ -924,7 +1075,8 @@ export default {
     below_benchmark: '{share} of periods at or below the benchmark',
     below_benchmark_short: '≤ limit',
     trends: 'Trends',
-    trends_hint: 'Median of daily means per month for a year, with the interquartile range and the reference value. Narrow it to a context; click a month to see its days.',
+    trends_hint:
+      'Median of daily means per month for a year, with the interquartile range and the reference value. Narrow it to a context; click a month to see its days.',
     year: 'Year',
     no_context: 'All',
     context_value: 'Value',
@@ -934,7 +1086,8 @@ export default {
     peak: 'Peak {value} ({period})',
     low: 'Low {value} ({period})',
     exceedance_over_time: 'Exceedance over time',
-    exceedance_over_time_hint: 'Share of days (hours for 8-hour guidelines) above the reference value, per calendar month. Click a month to see it year by year.',
+    exceedance_over_time_hint:
+      'Share of days (hours for 8-hour guidelines) above the reference value, per calendar month. Click a month to see it year by year.',
     month_of_year: 'Month',
     share_above: 'Share above',
     share_above_hint: 'Above {benchmark}, counted in {periods}.',
@@ -942,7 +1095,8 @@ export default {
     averaging_hour: 'hours',
     above_of_total: '{above} of {total} {unit} above',
     relationship: 'Relationships: pollutant × occupancy',
-    relationship_hint: 'Mean of the pollutant per space against occupancy, with a least-squares trend line. Other space and building metrics can be picked; only those with data are listed.',
+    relationship_hint:
+      'Mean of the pollutant per space against occupancy, with a least-squares trend line. Other space and building metrics can be picked; only those with data are listed.',
     metric: 'Metric',
     metrics: {
       space_occupancy_density: 'Occupancy density (persons/m²)',
@@ -960,13 +1114,17 @@ export default {
     trend_line: 'Trend line',
     sampled: 'sampled',
     relationship_ventilation: 'Relationships: pollutant × ventilation',
-    relationship_ventilation_hint: 'Median of daily means of the pollutant per ventilation system type. Narrow it to a context; click a bar to see its space types.',
+    relationship_ventilation_hint:
+      'Median of daily means of the pollutant per ventilation system type. Narrow it to a context; click a bar to see its space types.',
     relationship_climate: 'Relationships: pollutant × climate',
-    relationship_climate_hint: 'Median of daily means of the pollutant per Köppen climate zone. Narrow it to a context; click a bar to see its countries.',
+    relationship_climate_hint:
+      'Median of daily means of the pollutant per Köppen climate zone. Narrow it to a context; click a bar to see its countries.',
     relationship_building_type: 'Relationships: pollutant × building type',
-    relationship_building_type_hint: 'Median of daily means of the pollutant per building type, ranked. Narrow it to a context; click a bar to see its countries.',
+    relationship_building_type_hint:
+      'Median of daily means of the pollutant per building type, ranked. Narrow it to a context; click a bar to see its countries.',
     correlation_matrix: 'Relationships: multi-pollutant correlation matrix',
-    correlation_matrix_hint: 'Correlation between pollutants measured in the same space at the same hour. Pearson measures a linear relationship; Spearman ranks the values first, so it is robust to outliers and skewed data. Click a cell to see the pair.',
+    correlation_matrix_hint:
+      'Correlation between pollutants measured in the same space at the same hour. Pearson measures a linear relationship; Spearman ranks the values first, so it is robust to outliers and skewed data. Click a cell to see the pair.',
     pollutants_max: 'Pollutants (up to {max})',
     pick_two_pollutants: 'Pick at least two pollutants.',
     no_pairs_matrix: 'These pollutants were never measured in the same space at the same hour for these filters.',
@@ -983,7 +1141,8 @@ export default {
     within_one: 'Within 1 of {total} studies: r = {r}',
     within_none: 'No study has enough data for an r by itself',
     custom_relationship: 'Relationships: custom pair',
-    custom_relationship_hint: 'Hourly means of two variables measured in the same space, with a least-squares trend line. Only pollutants measured together are offered; a correlation matrix cell opens its pair here.',
+    custom_relationship_hint:
+      'Hourly means of two variables measured in the same space, with a least-squares trend line. Only pollutants measured together are offered; a correlation matrix cell opens its pair here.',
     x_variable: 'X variable',
     y_variable: 'Y variable',
     no_pairs_for: 'Nothing was measured together with {parameter} for these filters.',
@@ -996,7 +1155,8 @@ export default {
     trend_positive: 'positive',
     trend_negative: 'negative',
     metadata_availability: 'Metadata availability',
-    metadata_availability_hint: 'Share of records with each metadata field filled in. "Other …" fields, filled only when the main field says "other", are left out.',
+    metadata_availability_hint:
+      'Share of records with each metadata field filled in. "Other …" fields, filled only when the main field says "other", are left out.',
     entity: 'Entity',
     entities: {
       studies: 'Studies',
@@ -1042,7 +1202,7 @@ export default {
     socioeconomic_status: 'Socioeconomic status',
     mechanical_ventilation: 'Mechanical ventilation',
     mechanical_ventilation_types: 'Ventilation types',
-    spaces_count: 'Spaces'
+    spaces_count: 'Spaces',
   },
   add: 'Add',
   admin_short: 'Admin',
@@ -1060,9 +1220,12 @@ export default {
   studies_with_count: 'No studies | 1 study | {count} studies',
   explore: 'Explore',
   explore_info: 'Visualize, analyze, and download data interactively',
-  confirm_study_delete: 'Are you sure you want to delete the study "{identifier}"? (without a draft, there is no way to restore it)',
-  confirm_study_draft: 'Are you sure you want to reinstate the draft of study "{identifier}"? (if a draft already exists any pending changes will be lost)',
-  confirm_study_draft_approval: 'This action will copy the contribution "{identifier}" to the database so that the information appear online. Do you want to proceed?',
+  confirm_study_delete:
+    'Are you sure you want to delete the study "{identifier}"? (without a draft, there is no way to restore it)',
+  confirm_study_draft:
+    'Are you sure you want to reinstate the draft of study "{identifier}"? (if a draft already exists any pending changes will be lost)',
+  confirm_study_draft_approval:
+    'This action will copy the contribution "{identifier}" to the database so that the information appear online. Do you want to proceed?',
   confirm_study_draft_delete: 'Are you sure you want to delete the study draft "{identifier}"?',
   contribute_title: 'Contribute to the Indoor Air Quality Research Database',
   contribute: 'Contribute',

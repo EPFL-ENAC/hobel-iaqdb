@@ -28,7 +28,7 @@
       </div>
     </FigureFrame>
     <ReferenceSource v-if="!emptyMessage" :parameter="parameter" :benchmark="benchmark" compared @pick="onReference" />
-    <template v-if="category !== null || footerHints" #footer>
+    <template v-if="category !== null || footerHints || compareNote" #footer>
       <button v-if="category !== null" type="button" class="figure-link" @click="onBack">
         <q-icon name="arrow_back" size="14px" class="q-mr-xs" />{{ t('explore_figures.exceedance.back') }}
       </button>
@@ -38,6 +38,7 @@
         </span>
         <span v-if="unknownText && !emptyMessage">{{ unknownText }}</span>
       </span>
+      <CompareNote :parameter="parameter" />
     </template>
   </ChartCard>
 </template>
@@ -53,6 +54,7 @@
  * segment shows the categories of building types first, and a click on one
  * its types (#289).
  */
+import CompareNote from '@/components/compare/CompareNote.vue';
 import ECharts from 'vue-echarts';
 import type { EChartsOption } from 'echarts';
 import { graphic, use } from 'echarts/core';
@@ -67,6 +69,7 @@ import ReferenceSource from '@/components/explore/ReferenceSource.vue';
 import {
   FIGURE_ACCENT,
   FIGURE_CHECK,
+  FIGURE_MINE,
   GRID,
   MUTED,
   axisTitle,
@@ -103,6 +106,7 @@ const props = withDefaults(defineProps<Props>(), { height: 320 });
 const { t } = useI18n();
 const { formatShare, formatCount, describeReference, describeSample, withPollutants } = useChartFormat();
 const settingsStore = useSettingsStore();
+const compareStore = useCompareStore();
 
 /** the category of building types drilled into, null at the top: its column's key */
 const category = ref<string | null>(null);
@@ -289,11 +293,12 @@ function describeAbove(bucket: ExploreBucket): string {
 
 /** one column of the chart */
 interface Column {
-  /** its bucket key; null for the column of all the data */
+  /** its bucket key; null for the column of all the data and for the reader's data */
   key: string | null;
   label: string;
   share: number;
-  buildings: number;
+  /** under the label: the buildings behind the column, or the spaces of the reader's file */
+  sublabel: string;
   color: string;
   /** the tooltip, in HTML */
   tip: string;
@@ -318,7 +323,7 @@ function columnOf(bucket: ExploreBucket): Column {
     key: value,
     label,
     share: bucket.exceedance?.share ?? 0,
-    buildings: bucket.n_buildings ?? 0,
+    sublabel: t('buildings_with_count', bucket.n_buildings ?? 0),
     color: FIGURE_ACCENT,
     tip: tipOf(label, bucket),
   };
@@ -335,7 +340,38 @@ const groups = computed(() =>
     .sort((a, b) => b.share - a.share),
 );
 
-/** all the data under the filters, the unknown groups included, or the category drilled into, then the groups */
+/**
+ * "Your data" (#234): the share of the reader's file above the reference, at
+ * its averaging period; none when the file has no such pollutant. The browser
+ * computes it: the file never leaves it.
+ */
+/** the footer says the reader's file lacks the pollutant */
+const compareNote = computed(() => compareStore.active && !!parameter.value && !compareStore.has(parameter.value));
+const mineColumn = computed<Column | null>(() => {
+  const slug = parameter.value;
+  const b = benchmark.value;
+  if (!slug || !b || !compareStore.has(slug)) return null;
+  const above = compareStore.above(slug, b.grain, b.value);
+  if (!above) return null;
+  const label = t('compare.mine');
+  const text = t('explore_figures.exceedance.tip', {
+    share: formatShare(above.share),
+    count: formatCount(above.n),
+    periods: periods.value,
+    value: referenceText.value,
+  });
+  const name = label.replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`);
+  return {
+    key: null,
+    label,
+    share: above.share,
+    sublabel: t('compare.bar.spaces', compareStore.seriesOf(slug).length),
+    color: FIGURE_MINE,
+    tip: `<b>${name}</b><br/>${text}`,
+  };
+});
+
+/** the reader's data, then all the data under the filters, the unknown groups included, or the category drilled into, then the groups */
 const columns = computed<Column[]>(() => {
   const bucket = overallRequest.result.value?.buckets[0];
   if (!bucket?.exceedance) return [];
@@ -346,11 +382,12 @@ const columns = computed<Column[]>(() => {
   // a category of one building type: its bar would repeat the category's
   const single = drilled !== null && known.value.length === 1 && groups.value.length === 1;
   return [
+    ...(mineColumn.value ? [mineColumn.value] : []),
     {
       key: null,
       label,
       share: bucket.exceedance.share,
-      buildings: bucket.n_buildings ?? 0,
+      sublabel: t('buildings_with_count', bucket.n_buildings ?? 0),
       color: FIGURE_CHECK,
       tip: `${tipOf(label, bucket)}<br/>${hint}`,
     },
@@ -382,7 +419,7 @@ const LABEL_RICH = {
 /** a column's label: its group, then its buildings on a line of their own */
 function labelText(column: Column): string {
   // the line break inside the count: between the two, a broken label loses it
-  return `{name|${column.label}}{count|\n${t('buildings_with_count', column.buildings)}}`;
+  return `{name|${column.label}}{count|\n${column.sublabel}}`;
 }
 
 /** the height of a label broken into lines of `width` px, as ECharts lays it out */
@@ -485,6 +522,7 @@ const note = computed(() => {
   if (!benchmark.value) return '';
   return [
     t('explore_figures.exceedance.reading', { periods: periods.value }),
+    mineColumn.value ? t('compare.mine_reading') : '',
     t('explore_figures.caveat', { level: levelName(1) }),
     hiddenText.value,
   ]
