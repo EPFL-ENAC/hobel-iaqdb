@@ -29,7 +29,7 @@ class Config(BaseSettings):
 
     PATH_PREFIX: str = "/api"
 
-    ELEVATION_URL: str = "https://api.open-elevation.com/api/v1/lookup"
+    ELEVATION_URL: str = "https://enac-it-elevation.epfl.ch/v1/copernicus"
     GEOCODER_URL: str = "https://nominatim.openstreetmap.org/search"
 
     S3_ENDPOINT_PROTOCOL: str
