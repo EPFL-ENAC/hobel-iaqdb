@@ -5,12 +5,13 @@ POLL seconds the job reads the catalog version. When the version stayed the
 same for SETTLE seconds (a data upload bumps it many times), the job computes
 the stale rows again: most read first, one at a time, for the budget at most.
 A row read fewer than MIN_HITS times (a one-off filter, a script) waits for
-its next request. Then it fills the stored cells of the correlation matrix
-(`fill_matrix_cells`) with the rest of the budget, then the Spearman cells
-of the Custom Pair splits (`fill_split_cells`), and drops the stale pools
-of the Custom Pair chart. A Postgres advisory lock lets one process run it at
-a time, whatever the number of pods. Rows that nobody read for UNREAD go. Each check
-also adds the reads that the memory of this process served to the table."""
+its next request. With the rest of the budget it builds the pools of dots of
+the Custom Pair chart (`fill_pools`), then fills the stored cells of the
+correlation matrix (`fill_matrix_cells`), then the Spearman cells of the
+Custom Pair splits (`fill_split_cells`). A Postgres advisory lock lets one
+process run it at a time, whatever the number of pods. Rows that nobody read
+for UNREAD go. Each check also adds the reads that the memory of this process
+served to the table."""
 
 import asyncio
 import logging
@@ -23,6 +24,7 @@ from api.models.measurement import (
     ExploreCacheEntry,
     ExploreMatrixCell,
     explore_pair_month,
+    explore_pair_pool,
 )
 from api.services.catalog_version import CatalogVersionService
 from api.services.explore.cache import cache, key_of
@@ -36,7 +38,7 @@ from api.services.explore.matrix_cells import (
     unfiltered_scope,
 )
 from api.services.explore.pair_points import drop_stale_pools
-from api.services.explore.relationships import RelationshipService
+from api.services.explore.relationships import SPLIT_DIMENSIONS, RelationshipService
 from api.services.explore.routes import ROUTES
 from fastapi import HTTPException
 from pydantic import ValidationError
@@ -90,6 +92,7 @@ async def warm(engine: AsyncEngine, budget: float) -> int:
         try:
             deadline = time.monotonic() + budget
             done = await _warm(engine, budget)
+            await fill_pools(engine, deadline)
             await fill_matrix_cells(engine, deadline)
             await fill_split_cells(engine, deadline)
             return done
@@ -148,6 +151,49 @@ async def _warm(engine: AsyncEngine, budget: float) -> int:
     return done
 
 
+async def fill_pools(engine: AsyncEngine, deadline: float) -> int:
+    """Build the pools of dots of the Custom Pair chart
+    (docs/266-correlation-matrix-pair-cells.md) that are not stored, one pair
+    at a time, the pairs measured in the most spaces first, until `deadline`,
+    and drop the pools of another catalog or code version. A chart that finds
+    no pool builds it first, a scan of every hour of the pair: each change of
+    the X or Y menu would wait for one. Returns the pools built."""
+    async with AsyncSession(engine) as session:
+        version = await CatalogVersionService(session).get()
+        await drop_stale_pools(session, version, cell_code())
+        pairs, pool = explore_pair_month, explore_pair_pool
+        todo = (
+            await session.exec(
+                select(pairs.c.a, pairs.c.b)
+                .where(tuple_(pairs.c.a, pairs.c.b).not_in(select(pool.c.a, pool.c.b)))
+                .group_by(pairs.c.a, pairs.c.b)
+                .order_by(
+                    func.count(pairs.c.space_id.distinct()).desc(),
+                    pairs.c.a,
+                    pairs.c.b,
+                )
+            )
+        ).all()
+        await session.commit()
+    done = 0
+    for a, b in todo:
+        if time.monotonic() > deadline:
+            break
+        async with AsyncSession(engine, expire_on_commit=False) as session:
+            if await CatalogVersionService(session).get() != version:
+                # a newer change: the next check starts over
+                break
+            try:
+                await RelationshipService(session).ensure_pool((a, b), version)
+            except Exception:
+                logger.exception("pool of %s and %s failed", a, b)
+                continue
+            done += 1
+    if todo:
+        logger.info("pair pools: %d of %d built", done, len(todo))
+    return done
+
+
 async def fill_matrix_cells(engine: AsyncEngine, deadline: float) -> int:
     """Compute the unfiltered Spearman cells of the correlation matrix
     (docs/266-correlation-matrix-pair-cells.md) that are not stored, one
@@ -158,7 +204,6 @@ async def fill_matrix_cells(engine: AsyncEngine, deadline: float) -> int:
         version = await CatalogVersionService(session).get()
         code = cell_code()
         await CellStore(session).drop_stale(version, code)
-        await drop_stale_pools(session, version, code)
         scope, params = unfiltered_scope()
         pairs = explore_pair_month
         stored = select(ExploreMatrixCell.a, ExploreMatrixCell.b).where(
@@ -203,11 +248,6 @@ async def fill_matrix_cells(engine: AsyncEngine, deadline: float) -> int:
     if todo:
         logger.info("matrix cells: %d of %d pairs computed", done, len(todo))
     return done
-
-
-# the splits of the Custom Pair chart (SPLIT_DIMENSIONS of
-# frontend/src/components/plots/charts.ts)
-SPLIT_DIMENSIONS = ("building_type", "ventilation", "ventilation_type")
 
 
 async def fill_split_cells(engine: AsyncEngine, deadline: float) -> int:

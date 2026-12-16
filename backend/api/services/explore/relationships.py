@@ -44,6 +44,7 @@ from api.services.explore.pair_moments import (
     answers_pearson,
     fit_rows,
     fit_rows_statement,
+    in_scope,
     partner_rows,
     pearson_cells,
 )
@@ -86,6 +87,9 @@ METRIC_MODELS = {"space": Space, "building": Building}
 # bucket keeps its counts and points but gets no r and no fit
 MIN_SPACES = 3
 MIN_PAIRS = 30
+# the splits of the Custom Pair chart (SPLIT_DIMENSIONS of
+# frontend/src/components/plots/charts.ts)
+SPLIT_DIMENSIONS = ("building_type", "ventilation", "ventilation_type")
 
 
 def enough(n_pairs: int, n_spaces: int) -> bool:
@@ -382,7 +386,9 @@ class RelationshipService:
         """The Spearman r of each bucket of a split and of its studies: those
         of its split cell, stored or computed and stored. All the cells of a
         split are computed and stored together: one missing bucket computes
-        the split again."""
+        the split again. The scan gives the other choices of the Split menu
+        too, when they cost no scan of their own (`split_cells`): the next
+        choice then reads its cells."""
         store, code = CellStore(self.session), cell_code()
         by = [spec.key for spec in specs]
         scopes = {key: split_scope(query, grain, by, key) for key in buckets}
@@ -391,14 +397,21 @@ class RelationshipService:
         )
         cells = {key: stored.get(scope) for key, (scope, _) in scopes.items()}
         if any(cell is None for cell in cells.values()):
+            others = [[d] for d in SPLIT_DIMENSIONS if [d] != by]
+            # the last one is no split, a choice of the menu too
+            more = [*(resolve(other, grain) for other in others), []]
             async with heavy(self.session):
-                (computed,) = await self.split_cells(
-                    grain, query, filter, pair, [specs]
+                computed, *extra = await self.split_cells(
+                    grain, query, filter, pair, [specs], more
                 )
             entries = [
-                (*split_scope(query, grain, by, key), pair, cell)
-                for key, cell in computed.items()
+                (*split_scope(query, grain, other, key), pair, cell)
+                for other, cells in zip([by, *others], [computed, *extra])
+                for key, cell in cells.items()
             ]
+            if extra and () in extra[-1]:
+                # no split: the matrix cell of the pair in this scope
+                entries.append((*scope_of(query, grain), pair, extra[-1][()]))
             await store.write_many("spearman", entries, version, code)
             await self.session.commit()
             cells = {key: computed.get(key, EMPTY_CELL()) for key in buckets}
@@ -408,14 +421,18 @@ class RelationshipService:
             studies[key] = list(cell.studies)
 
     async def split_cells(
-        self, grain, query, filter, pair: Pair, splits: list[list]
+        self, grain, query, filter, pair: Pair, splits: list[list], more=()
     ) -> list[dict[tuple, Cell]]:
         """The Spearman cells of each bucket of each split of `splits` (lists
         of dimension specs over catalog entities), by bucket key, from one
         scan of the rows of `pair`. The cells are of the pair as stored, a
         before b: an r and its n are the same either way. A pair over
-        MAX_RANKED_ROWS ranks in Postgres, one statement per split."""
+        MAX_RANKED_ROWS ranks in Postgres, one statement per split. The
+        splits of `more` follow those of `splits` when pandas ranks: one
+        scan serves them all. In Postgres each costs a scan: left out."""
         frame = await self._pair_frame(grain, query, filter, pair)
+        if frame is not None:
+            splits = [*splits, *more]
         if frame is None:
             sql = query.model_copy(update={"x": pair[0], "y": pair[1]})
             per_split = [
@@ -451,12 +468,19 @@ class RelationshipService:
         """The paired rows of `pair` as a DataFrame (ranks.COLUMNS): the ids
         of each row, x the first parameter of the pair, y the second. None
         over MAX_RANKED_ROWS: the hourly rows of the pair
-        (`explore_pair_month`) tell first, without a scan. A day row can
+        (`explore_pair_month`) tell first, without a scan. They count the
+        rows of the filter, in the months that hold the period: a large pair
+        with a filter that keeps few of its rows ranks in pandas. The sums
+        have no instrument: such a filter counts every row. A day row can
         pair two readings of different hours, so the COPY bounds the rest."""
         t = explore_pair_month
         hourly = select(func.coalesce(func.sum(t.c.n), 0)).where(
             t.c.a == pair[0], t.c.b == pair[1]
         )
+        if "instrument" not in criteria_of(filter):
+            start = query.from_ and query.from_.replace(day=1)
+            months = query.model_copy(update={"from_": start})
+            hourly = in_scope(hourly, months, filter)
         if (await self.session.exec(hourly)).one() > MAX_RANKED_ROWS:
             return None
         pivot = (await self._pivot(grain, query, filter, list(pair))).subquery("pivot")
@@ -519,30 +543,37 @@ class RelationshipService:
         rows = await asyncio.to_thread(ranked_fit_rows, frame, codes, keys)
         return fit_buckets(rows, len(specs), enough)
 
+    async def ensure_pool(self, pair: Pair, version: int) -> bool:
+        """Build the pool of dots of `pair` if it has no valid one: a scan of
+        every hourly row of the pair, in a heavy slot. Returns whether it
+        built one. The warm-up job calls it for every pair
+        (`warmup.fill_pools`), so a chart seldom waits for it."""
+        code = cell_code()
+        if await pool_step(self.session, pair, version, code) is not None:
+            return False
+        async with heavy(self.session):
+            everything = await resolve_fact_filter(self.session, {})
+            pivot = await self._pivot("hour", ExploreQuery(), everything, list(pair))
+            pivot = pivot.subquery("pivot")
+            rows = select(
+                pivot.c.dataset_id,
+                pivot.c.study_id,
+                pivot.c.building_id,
+                pivot.c.space_id,
+                pivot.c.time,
+                pivot.c.p0.label("x"),
+                pivot.c.p1.label("y"),
+            ).where(pivot.c.p0.isnot(None), pivot.c.p1.isnot(None))
+            await build_pool(self.session, pair, rows, version, code)
+        return True
+
     async def _pool_dots(
         self, buckets, quota, pair, flip, specs, query, filter, version
     ) -> list[tuple]:
         """The dots from the pool of the pair, built first if it has none.
         Returns the keys of the buckets it holds too few rows of, with no dot
         set: below POOL_MIN, or below the bucket's own count if smaller."""
-        code = cell_code()
-        if await pool_step(self.session, pair, version, code) is None:
-            async with heavy(self.session):
-                everything = await resolve_fact_filter(self.session, {})
-                pivot = await self._pivot(
-                    "hour", ExploreQuery(), everything, list(pair)
-                )
-                pivot = pivot.subquery("pivot")
-                rows = select(
-                    pivot.c.dataset_id,
-                    pivot.c.study_id,
-                    pivot.c.building_id,
-                    pivot.c.space_id,
-                    pivot.c.time,
-                    pivot.c.p0.label("x"),
-                    pivot.c.p1.label("y"),
-                ).where(pivot.c.p0.isnot(None), pivot.c.p1.isnot(None))
-                await build_pool(self.session, pair, rows, version, code)
+        await self.ensure_pool(pair, version)
         statement = numbered_points(pair, flip, specs, query, filter)
         picked = await self._picked(statement, len(specs), quota)
         thin = []
