@@ -1,8 +1,8 @@
 ---
 status: accepted
 issue: 199
-last_updated: 2026-12-10
-summary: After a filter change, the Explore page sent 77 requests and some waited 5 to 21 s. Phases 0 to 4 shipped on 2026-12-03. The page reloads the chapter in view only, the server stops aborted work, and the hour-grain statistics and the metric pairs read two small views. Chapters 1 to 3 now compute each request in about 300 ms or less, with five sample requests as the exception. Chapter 4 waits for phase 5 and the instrument rule.
+last_updated: 2026-12-16
+summary: After a filter change, the Explore page sent 77 requests and some waited 5 to 21 s. Phases 0 to 4 shipped on 2026-12-03. The page reloads the chapter in view only, the server stops aborted work, and the hour-grain statistics and the metric pairs read two small views. Chapters 1 to 3 now compute each request in about 300 ms or less, with five sample requests as the exception. Chapter 4 waits for phase 5 and the instrument rule. Phase 7 (2026-12-16) adds day bins for PM2.5 and PM10: their day-grain statistics and exceedance take 40 to 190 ms instead of 0.8 to 2.1 s.
 ---
 
 # Explore latency after a filter change
@@ -230,6 +230,33 @@ On 2026-12-10, plan `266-correlation-matrix-pair-cells.md` took the matrix part 
 
 Not started on 2026-12-03. The ingress is in the configuration repository of the cluster, so the HTTP/2 change needs the agreement of the team that runs the cluster.
 
+### Phase 7, day bins for the particles
+
+A filter change in the air quality chapter sent PM2.5 requests that took about 3 s on a deployed server. The figures are the monthly pattern, the exceedance by building segment and the distribution by group. They ask for `stats` or `exceedance` at day grain. On the development database, with the US and CH filter, these requests took 0.8 to 2.1 s. The other parameters took 50 to 210 ms at day grain, because they have fewer days.
+
+PM2.5 has 790 081 rows in `measurement_day`, against 81 736 for CO2. The live query sorts all of them for the percentiles. It sorts them again on disk for the distinct counts of the sample.
+
+Delivered on 2026-12-16. `measurement_day_bin` is a continuous aggregate on `measurement_day`, with the layout of `measurement_hour_bin`. A row holds one series, month and bin, with the count of daily means in the column `days`.
+
+- The widths are 1 µg/m³ for PM2.5 and PM10 (`DAY_BIN_WIDTHS` in `tables.py`, and a copy in the migration). The other parameters keep the live query at day grain.
+- The view holds 262 188 rows for PM2.5 and 7 496 rows for PM10, 39 MB in all. The view is in `CONTINUOUS_AGGREGATES` after `measurement_hour_bin`, so `refresh_all()` refreshes it.
+- `measurement_day` has no samples (docs/236-non-continuous-samples.md). The live query at day grain adds the daily samples (averaging `day`). The bin path reads them in a second statement, `BinFact("day", samples=True)`, which bins them at query time. There are 3 115 daily samples of PM2.5, so this statement is fast. `_merged` adds the rows of the two statements.
+- One statement on a UNION ALL of the view and the samples took 750 ms: the planner did not see the size of the view, and it chose a nested loop to `building` and a sort on disk. Two statements take 40 to 100 ms each, with a hash join.
+- The sample counts come from `measurement_month` and the daily samples by month (`month_rows`), as at hour grain.
+- `bins.width_for` takes the widths of the grain from `widths_of`. The other rules of phase 3 stay: whole months, month dimensions only, and a threshold on a bin edge.
+
+Measured on the development database, one request at a time, in ms:
+
+| Filter | PM2.5 before | PM2.5 after | PM10 after |
+|---|---|---|---|
+| US and CH | 850 to 2126 | 77 to 184 | 26 to 34 |
+| GB | about 100 | 37 to 45 | 20 to 32 |
+| None | not measured | 46 to 102 | 16 to 28 |
+
+The percentiles are within 1 µg/m³. The exceedance is exact for a threshold on a whole number, which includes the reference levels (15 and 45 µg/m³).
+
+A deployed server must run the migration `2026_12_16_1000-11cdc3d977f4_measurement_day_bin.py`. The new code version also clears the cache entries, so the warm-up computes them again.
+
 ## Expected results
 
 All values with "estimate" come from the measurements and prototypes above, not from a test of the change.
@@ -292,6 +319,7 @@ Delivered on 2026-12-03, with 236 backend tests that pass:
 - `tests/test_explore_cache.py`: a client that leaves stops its query. A request that waits for the same slot keeps the computation, and the computation stops once every client left.
 - `tests/test_stats_measurements.py`: the literal ids give the subquery result, and only the tables with id indexes get the literal list.
 - `tests/test_stats_relationships.py`: the metric pairs and partners from `measurement_month` against `measurement_day`.
+- Phase 7: `tests/test_explore_bins.py` runs the day bins against the live day path for PM2.5, with the daily sample of the fixture on a bin edge. It also covers the widths of `measurement_day_bin` and the day cases of `width_for`.
 - The frontend tests of phase 1 are not written.
 
 ## Open decisions
@@ -319,5 +347,5 @@ Delivered on 2026-12-03, with 236 backend tests that pass:
 ## Files
 
 - Backend: `api/services/explore/cache.py`, `filters.py`, `facts.py`, `tables.py`, `bins.py`, `measurements.py`, `relationships.py`, `api/services/measurement.py` for `refresh_all()`, `api/scripts/explore_bench.py` and `explore_requests.txt`.
-- Migrations: `2026_12_03_1200-b3e9d27a4c61_measurement_hour_bin.py` and `2026_12_03_1300-84758ea77961_measurement_month.py`.
+- Migrations: `2026_12_03_1200-b3e9d27a4c61_measurement_hour_bin.py`, `2026_12_03_1300-84758ea77961_measurement_month.py` and, for phase 7, `2026_12_16_1000-11cdc3d977f4_measurement_day_bin.py`.
 - Frontend: `composables/useFilterUpdates.ts`, `components/explore/ExploreChapter.vue`, the figures of `components/explore/`, `components/filters/FilterDialog.vue` and `composables/useMetadataDrill.ts`.

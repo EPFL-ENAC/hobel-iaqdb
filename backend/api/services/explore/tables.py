@@ -13,6 +13,10 @@ from sqlalchemy import (
     MetaData,
     String,
     Table,
+    case,
+    cast,
+    func,
+    literal_column,
     select,
     union_all,
 )
@@ -78,6 +82,31 @@ def day_rows(averagings: tuple[str, ...], name: str = "day_rows"):
     return union_all(continuous, samples).subquery(name)
 
 
+def month_rows(averagings: tuple[str, ...], name: str = "month_rows"):
+    """`measurement_month` and the samples of these averaging periods, by
+    the month they start, in the columns of `measurement_month`. A sample
+    stays one row: the samples of a series in one month are not added up,
+    so this gives the series of a month, not the readings of the month."""
+    month, sample = measurement_month, measurement_sample
+    keys = DAY_COLUMNS[:6]
+    continuous = select(
+        *(month.c[c] for c in keys),
+        month.c.month,
+        *(month.c[c] for c in ("n", "mean", "min", "max")),
+    )
+    samples = select(
+        *(sample.c[c] for c in keys),
+        _month_of(sample.c.day).label("month"),
+        *(sample.c[c] for c in ("n", "mean", "min", "max")),
+    ).where(sample.c.averaging.in_(averagings))
+    return union_all(continuous, samples).subquery(name)
+
+
+def _month_of(day):
+    """The month of a day, as the monthly views bucket it."""
+    return func.time_bucket(literal_column("INTERVAL '1 month'"), day)
+
+
 # the width of a bin of `measurement_hour_bin`, in the unit of the parameter.
 # The migration that creates the view holds the same widths: a change here
 # needs a migration that creates the view again.
@@ -108,20 +137,80 @@ measurement_hour_bin = Table(
     Column("high", Float),
 )
 
+# the width of a bin of `measurement_day_bin`, in the unit of the parameter:
+# the daily means of PM2.5 and PM10 are the most rows of `measurement_day`.
+# Every daily reference level of these parameters is a whole number. The
+# migration that creates the view holds the same widths: a change here needs
+# a migration that creates the view again.
+DAY_BIN_WIDTHS = {"pm2_5": 1, "pm10": 1}
+
+# the daily means of each series and month, by bin, in the columns of
+# `measurement_hour_bin`, with `days` in place of `hours`
+measurement_day_bin = Table(
+    "measurement_day_bin",
+    aggregates_metadata,
+    *(
+        Column(column.name, column.type)
+        for column in measurement_hour_bin.columns
+        if column.name != "hours"
+    ),
+    Column("days", BigInteger),
+)
+
+
+def day_sample_bins(name: str = "day_sample_bins"):
+    """The daily samples (averaging `day`) in the bins and the columns of
+    `measurement_day_bin`. `measurement_day` has no samples, so the view has
+    none either. The daily samples are few: the query bins them, as the view
+    bins the daily means. A UNION ALL with the view would hide its row count
+    from the planner, which then picks a slow plan: the bin path reads the
+    two in two statements (measurements._binned)."""
+    sample = measurement_sample
+    keys = [sample.c[c] for c in DAY_COLUMNS[:6]]
+    width = case(
+        {p: cast(w, Float) for p, w in DAY_BIN_WIDTHS.items()},
+        value=sample.c.parameter,
+    )
+    month = _month_of(sample.c.day)
+    bin_ = func.ceil(sample.c.mean / width) - 1
+    mean, n = sample.c.mean, sample.c.n
+    samples = (
+        select(
+            *keys,
+            month.label("month"),
+            bin_.label("bin"),
+            func.sum(n).label("n"),
+            func.sum(mean * n).label("weighted"),
+            func.sum(mean).label("total"),
+            func.sum(mean * mean).label("squares"),
+            func.min(mean).label("low"),
+            func.max(mean).label("high"),
+            func.count().label("days"),
+        )
+        .where(sample.c.averaging == "day")
+        .where(sample.c.parameter.in_(DAY_BIN_WIDTHS))
+        .group_by(*keys, month, bin_)
+    )
+    return samples.subquery(name)
+
+
 # the views without an index on the id columns (create_group_indexes =
 # false): a filter reaches them as a subquery, because there a literal list of
 # ids only adds planning time (filters.apply_fact_filter)
-WITHOUT_ID_INDEXES = frozenset({"measurement_hour_bin", "measurement_month"})
+WITHOUT_ID_INDEXES = frozenset(
+    {"measurement_hour_bin", "measurement_day_bin", "measurement_month"}
+)
 
 # the continuous aggregates, in the order of their refresh: a view after the
-# view it reads. `measurement_month` before `measurement_hour_bin`: the bin
-# path reads the sample of each group from `measurement_month`, so during a
-# refresh that view has every series of the bin view (measurements._binned)
+# view it reads. `measurement_month` before the bin views: the bin path reads
+# the sample of each group from `measurement_month`, so during a refresh that
+# view has every series of the bin views (measurements._binned)
 CONTINUOUS_AGGREGATES = (
     "measurement_hour",
     "measurement_day",
     "measurement_month",
     "measurement_hour_bin",
+    "measurement_day_bin",
     "measurement_sample",
 )
 

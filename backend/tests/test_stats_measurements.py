@@ -609,6 +609,8 @@ async def test_id_lists_give_the_subquery_result(
         (Fact("day"), True),
         (Fact("month"), False),
         (BinFact(), False),
+        (BinFact("day"), False),
+        (BinFact("day", samples=True), False),
     ],
 )
 def test_id_lists_only_where_an_index_uses_them(fact, literal):
