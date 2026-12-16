@@ -1,19 +1,20 @@
 """The statistics and the exceedance of the hourly means from
-`measurement_hour_bin` (docs/199-explore-filter-change-latency.md, phase 3).
+`measurement_hour_bin` (docs/199-explore-filter-change-latency.md, phase 3),
+and of the daily means from `measurement_day_bin` (phase 7).
 
-The view keeps, for each series, month and bin, the number of hourly means,
-their sums, and the lowest and the highest of them. Bin k of a parameter of
-width w holds the means in (k * w, (k + 1) * w]. From these rows:
+A view keeps, for each series, month and bin, the number of means, their
+sums, and the lowest and the highest of them. Bin k of a parameter of width w
+holds the means in (k * w, (k + 1) * w]. From these rows:
 
 - the counts, the mean, the standard deviation, the minimum, the maximum and
   the sample are exact;
 - the exceedance is exact for a threshold on a bin edge, and the query goes
-  to `measurement_hour` for any other threshold;
+  to `measurement_hour` or `measurement_day` for any other threshold;
 - each percentile is within one width of the exact one: a rank inside a bin
   is read on a straight line from the lowest to the highest mean of the bin.
 
-The view has no hours and no days: a time dimension or a period that cuts a
-month also goes to `measurement_hour`."""
+The views have no hours and no days: a time dimension or a period that cuts
+a month also goes to the live query."""
 
 import math
 from bisect import bisect_right
@@ -22,7 +23,7 @@ from itertools import accumulate
 from api.models.explore import ExploreQuery
 from api.services.explore.dimensions import DimensionSpec
 from api.services.explore.facts import whole_months
-from api.services.explore.tables import BIN_WIDTHS
+from api.services.explore.tables import BIN_WIDTHS, DAY_BIN_WIDTHS
 
 # the time dimensions that the month of a row gives
 MONTH_DIMENSIONS = ("year", "month", "month_of_year", "season", "season_year")
@@ -47,14 +48,20 @@ def first_bin_above(threshold: float, width: int) -> int | None:
     return above if bin_of(threshold, width) < above else None
 
 
+def widths_of(grain: str) -> dict[str, int]:
+    """The bin widths of the view of a grain, none for a grain without one."""
+    return {"hour": BIN_WIDTHS, "day": DAY_BIN_WIDTHS}.get(grain, {})
+
+
 def width_for(agg: str, grain: str, query: ExploreQuery, specs) -> int | None:
-    """The bin width of the query if the view can answer it, else None: the
-    query reads `measurement_hour`."""
-    if grain != "hour" or agg not in ("stats", "exceedance"):
+    """The bin width of the query if a view can answer it, else None: the
+    query reads `measurement_hour` or `measurement_day`."""
+    if agg not in ("stats", "exceedance"):
         return None
-    # the view has some parameters only; a query of several parameters pools
+    # a view has some parameters only; a query of several parameters pools
     # their bins, which needs one width
-    widths = {BIN_WIDTHS.get(parameter) for parameter in query.parameters}
+    by_parameter = widths_of(grain)
+    widths = {by_parameter.get(parameter) for parameter in query.parameters}
     if len(widths) != 1 or None in widths:
         return None
     if not all(month_exact(spec) for spec in specs):

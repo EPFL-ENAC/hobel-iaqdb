@@ -17,7 +17,10 @@ from api.services.explore.tables import (
     SAMPLE_AVERAGINGS,
     WITHOUT_ID_INDEXES,
     day_rows,
+    day_sample_bins,
+    measurement_day_bin,
     measurement_hour_bin,
+    month_rows,
 )
 from fastapi import HTTPException
 from sqlalchemy import func
@@ -43,7 +46,8 @@ class Fact:
     At grain=day, `samples` adds the samples of these averaging periods to
     `measurement_day` (docs/236-non-continuous-samples.md): `("day",)` for
     the daily values, `SAMPLE_AVERAGINGS` to count every record. Without
-    it, the day is the continuous readings only."""
+    it, the day is the continuous readings only. At grain=month, it adds
+    them to `measurement_month` (`month_rows`), for the series of a month."""
 
     # the entities a row joins: each reading has its own instrument
     entities = ("study", "building", "space", "dataset", "instrument")
@@ -55,9 +59,10 @@ class Fact:
         # whether a filter goes in as a literal list of ids (filters.py)
         self.indexed = table.name not in WITHOUT_ID_INDEXES
         if samples:
-            if grain != "day":
-                raise ValueError(f"samples are by day, not by {grain}")
-            table = day_rows(samples, alias or "day_rows")
+            rows = {"day": day_rows, "month": month_rows}.get(grain)
+            if rows is None:
+                raise ValueError(f"samples are by day or month, not by {grain}")
+            table = rows(samples, alias or f"{grain}_rows")
         elif alias:
             table = table.alias(alias)
         self.grain = grain
@@ -100,19 +105,37 @@ def whole_months(query: ExploreQuery) -> bool:
 
 
 class BinFact(Fact):
-    """grain=hour from `measurement_hour_bin` (bins.py): the hourly means by
-    series, month and bin. The time is the month, so a period must start and
-    end on a month."""
+    """grain=hour from `measurement_hour_bin`, grain=day from
+    `measurement_day_bin` (bins.py): the means by series, month and bin. The
+    time is the month, so a period must start and end on a month. With
+    `samples`, grain=day reads the daily samples in the same bins
+    (`day_sample_bins`): `sources` gives both."""
 
-    def __init__(self):
-        self.grain = "hour"
-        self.table = measurement_hour_bin
+    def __init__(self, grain: str = "hour", samples: bool = False):
+        self.grain = grain
+        if grain == "hour" and not samples:
+            self.table = measurement_hour_bin
+            # the means in a bin, hourly or daily
+            self.means = self.table.c.hours
+        elif grain == "day":
+            self.table = day_sample_bins() if samples else measurement_day_bin
+            self.means = self.table.c.days
+        else:
+            raise ValueError(f"no bins by {grain}, samples {samples}")
         self.time = self.table.c.month
         # the means are in bins: `low`, `high` and the sums replace them
         self.value = None
         self.n = self.table.c.n
         self.c = self.table.c
         self.indexed = False
+
+    @staticmethod
+    def sources(grain: str) -> list["BinFact"]:
+        """The bin facts of a grain: at grain=day, the view and the daily
+        samples, as the live query at grain=day reads both."""
+        if grain == "day":
+            return [BinFact("day"), BinFact("day", samples=True)]
+        return [BinFact(grain)]
 
 
 class SpaceFact(Fact):

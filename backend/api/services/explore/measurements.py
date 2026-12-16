@@ -96,6 +96,27 @@ def _with_sample(bucket: Bucket, sample) -> None:
     bucket.enough = n_spaces >= MIN_GROUP_SPACES
 
 
+def _merged(rows: list, groups: int, lows: bool) -> list[tuple]:
+    """The rows of several bin facts as one row for each group: the first
+    `groups` values give the group, the next ones are sums. With `lows`, the
+    last two are the lowest and the highest mean. One fact gives its rows
+    as they are."""
+    by_group: dict[tuple, list] = {}
+    for row in rows:
+        group = tuple(row[:groups])
+        merged = by_group.get(group)
+        if merged is None:
+            by_group[group] = list(row)
+            continue
+        sums = len(row) - 2 if lows else len(row)
+        for i in range(groups, sums):
+            merged[i] += row[i]
+        if lows:
+            merged[-2] = min(merged[-2], row[-2])
+            merged[-1] = max(merged[-1], row[-1])
+    return [tuple(row) for row in by_group.values()]
+
+
 class MeasurementQueryService:
     def __init__(self, session: AsyncSession):
         self.session = session
@@ -136,7 +157,7 @@ class MeasurementQueryService:
             return await self._month_buckets(query, filter, specs)
         width = bins.width_for(agg, grain, query, specs)
         if width is not None:
-            return await self._binned(agg, width, query, filter, specs)
+            return await self._binned(agg, grain, width, query, filter, specs)
         fact = SpaceFact(query, filter) if grain == "space" else day_fact(agg, grain)
         frame = fact.frame()
         keys = [spec.column(frame) for spec in specs]
@@ -154,35 +175,24 @@ class MeasurementQueryService:
             self._bucket(agg, query, len(keys), row) for row in rows if row[len(keys)]
         ]
 
-    async def _binned(self, agg, width, query, filter, specs) -> list[Bucket]:
-        """`_aggregate` at grain=hour from `measurement_hour_bin`: rows in
-        the layout of `_aggregate`, for `_bucket`. Exceedance reads one row
-        for each group. Stats reads one row for each group and bin, and
-        `_binned_stats` adds the bins up. The sample comes from
-        `_month_sample`."""
-        fact = BinFact()
-        c = fact.c
-        frame = fact.frame()
-        keys = [spec.column(frame) for spec in specs]
-        if agg == "exceedance":
-            above = bins.first_bin_above(query.threshold, width)
-            measures = [func.coalesce(func.sum(c.hours).filter(c.bin >= above), 0)]
-            groups = keys
-        else:
-            measures = [
-                func.sum(c.weighted),
-                func.sum(c.total),
-                func.sum(c.squares),
-                func.min(c.low),
-                func.max(c.high),
-            ]
-            groups = [*keys, c.bin]
-        statement = select(*groups, func.sum(c.hours), fact.records(), *measures)
-        statement = fact.where(statement, query, filter, query.parameters)
-        statement = statement.select_from(frame.select_from).group_by(*groups)
-        found = (await self.session.exec(statement)).all()
-        samples = await self._month_sample(query, filter, specs)
-        size = len(keys)
+    async def _binned(self, agg, grain, width, query, filter, specs) -> list[Bucket]:
+        """`_aggregate` at grain=hour or day from the bins of the grain
+        (`BinFact.sources`): rows in the layout of `_aggregate`, for
+        `_bucket`. Exceedance reads one row for each group. Stats reads one
+        row for each group and bin, and `_binned_stats` adds the bins up. The
+        sample comes from `_month_sample`."""
+        found = []
+        for fact in BinFact.sources(grain):
+            statement = self._bin_statement(fact, agg, width, query, filter, specs)
+            found += (await self.session.exec(statement)).all()
+        size = len(specs)
+        # without keys an empty scan still yields one row, of null hours
+        found = [row for row in found if row[size] or agg != "exceedance"]
+        groups = size if agg == "exceedance" else size + 1
+        found = _merged(found, groups, lows=agg != "exceedance")
+        samples = await self._month_sample(
+            query, filter, specs, query_samples(agg, grain)
+        )
 
         def sample(key: tuple) -> tuple:
             # a group that a stale `measurement_month` lacks counts as no
@@ -190,8 +200,7 @@ class MeasurementQueryService:
             return samples.get(key, NO_SAMPLE)
 
         if agg == "exceedance":
-            # without keys an empty scan still yields one row, of null hours
-            rows = [(*row, *sample(tuple(row[:size]))) for row in found if row[size]]
+            rows = [(*row, *sample(tuple(row[:size]))) for row in found]
         else:
             by_key: dict[tuple, list] = {}
             for row in found:
@@ -202,11 +211,36 @@ class MeasurementQueryService:
             ]
         return [self._bucket(agg, query, size, row) for row in rows]
 
-    async def _month_sample(self, query, filter, specs) -> dict[tuple, tuple]:
-        """`_sample` of each group from `measurement_month`. It holds a row
-        for each series and month that has hours, as the bin view does, in
-        about 20 times fewer rows: the distinct counts sort fewer rows."""
-        fact = Fact("month")
+    def _bin_statement(self, fact: BinFact, agg, width, query, filter, specs):
+        """The statement of `_binned` on one bin fact."""
+        c = fact.c
+        frame = fact.frame()
+        keys = [spec.column(frame) for spec in specs]
+        if agg == "exceedance":
+            above = bins.first_bin_above(query.threshold, width)
+            measures = [func.coalesce(func.sum(fact.means).filter(c.bin >= above), 0)]
+            groups = keys
+        else:
+            measures = [
+                func.sum(c.weighted),
+                func.sum(c.total),
+                func.sum(c.squares),
+                func.min(c.low),
+                func.max(c.high),
+            ]
+            groups = [*keys, c.bin]
+        statement = select(*groups, func.sum(fact.means), fact.records(), *measures)
+        statement = fact.where(statement, query, filter, query.parameters)
+        return statement.select_from(frame.select_from).group_by(*groups)
+
+    async def _month_sample(
+        self, query, filter, specs, samples: tuple[str, ...] = ()
+    ) -> dict[tuple, tuple]:
+        """`_sample` of each group from `measurement_month`, and the samples
+        of these averaging periods (`month_rows`). It holds a row for each
+        series and month that has readings, as the bin views do, in about 20
+        times fewer rows: the distinct counts sort fewer rows."""
+        fact = Fact("month", samples=samples)
         frame = fact.frame()
         keys = [spec.column(frame) for spec in specs]
         statement = select(*keys, *_sample(fact))
