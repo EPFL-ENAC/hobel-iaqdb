@@ -10,7 +10,6 @@
       @click="row.clickable && emit('select', row)"
     >
       <div class="range-list__line">
-        <q-icon v-if="row.mine" name="person" size="16px" class="range-list__mine-icon" />
         <span class="range-list__label" :title="row.label">{{ row.label }}</span>
         <GlossaryTip v-if="!row.mine" :term="row.key" :fallback="row.label" />
         <span v-if="row.sublabel" class="range-list__sublabel" :title="row.sublabel">· {{ row.sublabel }}</span>
@@ -164,11 +163,6 @@ useImagePart((width) =>
 }
 
 .range-list__row--mine {
-  margin: -6px -8px 0;
-  padding: 6px 8px 10px;
-  border-bottom: 1px solid $figure-mine-tint;
-  border-radius: 4px;
-  background: rgba(228, 220, 243, 0.45);
   color: $figure-mine;
   font-weight: 600;
 
@@ -179,11 +173,6 @@ useImagePart((width) =>
   .range-list__dot {
     background: $figure-mine;
   }
-}
-
-.range-list__mine-icon {
-  flex: none;
-  align-self: center;
 }
 
 .range-list__row--clickable {
