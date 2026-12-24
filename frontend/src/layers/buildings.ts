@@ -4,7 +4,7 @@ import {
   type Map,
   Popup,
   type GeoJSONSource,
-  type MapLayerMouseEvent,
+  type MapMouseEvent,
 } from 'maplibre-gl';
 import type { Feature, FeatureCollection } from 'geojson';
 import { LayerManager, type FeatureFilter } from '@/layers/models';
@@ -175,18 +175,26 @@ export class BuildingsLayerManager extends LayerManager {
     this.show(map, this.buildingsData.features);
 
     const placeZoom = this.byCountry ? PLACE_ZOOM : 0;
-    const levels: { id: string; kind: MarkKind; zooms: { minzoom?: number; maxzoom?: number } }[] = [
-      { id: 'buildings-places', kind: 'place', zooms: { minzoom: placeZoom } },
+    const ofKind = (kind: MarkKind): ExpressionSpecification => ['==', ['get', 'kind'], kind];
+    const levels: { id: string; filter: ExpressionSpecification; zooms: { minzoom?: number; maxzoom?: number } }[] = [
+      { id: 'buildings-places', filter: ofKind('place'), zooms: { minzoom: placeZoom } },
     ];
     // no layer at all without the country level: maplibre takes a maxzoom of 0 as none
-    if (this.byCountry) levels.push({ id: 'buildings-countries', kind: 'country', zooms: { maxzoom: placeZoom } });
+    if (this.byCountry) {
+      levels.push({
+        id: 'buildings-countries',
+        // a place that no country mark counts shows at every zoom
+        filter: ['any', ofKind('country'), ['==', ['get', 'alone'], true]],
+        zooms: { maxzoom: placeZoom },
+      });
+    }
     // the larger circles lie under the smaller ones
-    for (const { id, kind, zooms } of levels) {
+    for (const { id, filter, zooms } of levels) {
       map.addLayer({
         id,
         type: 'circle',
         source: SOURCE,
-        filter: ['==', ['get', 'kind'], kind],
+        filter,
         ...zooms,
         layout: { 'circle-sort-key': ['-', ['get', 'count']] },
         paint: {
@@ -199,12 +207,12 @@ export class BuildingsLayerManager extends LayerManager {
       });
     }
     // the names: where they do not all fit, the marks with the most buildings keep theirs
-    for (const { id, kind, zooms } of levels) {
+    for (const { id, filter, zooms } of levels) {
       map.addLayer({
         id: `${id}-label`,
         type: 'symbol',
         source: SOURCE,
-        filter: ['==', ['get', 'kind'], kind],
+        filter,
         ...zooms,
         layout: {
           'text-field': ['get', 'label'],
@@ -238,12 +246,12 @@ export class BuildingsLayerManager extends LayerManager {
       height: SPACER_SIZE,
       data: new Uint8Array(SPACER_SIZE * SPACER_SIZE * 4),
     });
-    for (const { id, kind, zooms } of levels) {
+    for (const { id, filter, zooms } of levels) {
       map.addLayer({
         id: `${id}-spacer`,
         type: 'symbol',
         source: SOURCE,
-        filter: ['==', ['get', 'kind'], kind],
+        filter,
         ...zooms,
         layout: {
           'icon-image': 'buildings-spacer',
@@ -301,45 +309,54 @@ export class BuildingsLayerManager extends LayerManager {
         card.getElement().addEventListener('mouseleave', closeCardSoon);
       }
     };
-    const markOf = (event: MapLayerMouseEvent) => this.marks.get(event.features?.[0]?.properties['id']);
+    // one handler for all the layers: where marks overlap, only the one on top counts
+    const markAt = (event: MapMouseEvent): Mark | undefined => {
+      const layers = [...CIRCLE_LAYERS, GAP_LAYER].filter((id) => map.getLayer(id));
+      return this.marks.get(map.queryRenderedFeatures(event.point, { layers })[0]?.properties['id']);
+    };
 
     // the two levels do not show together: a card of the level that goes away closes
     map.on('zoomstart', closeCard);
 
-    for (const layer of [...CIRCLE_LAYERS, GAP_LAYER]) {
-      if (!map.getLayer(layer)) continue;
-      if (!isSmallScreen) {
-        // not mouseenter: it does not fire between two marks that overlap
-        map.on('mousemove', layer, (event) => {
-          map.getCanvas().style.cursor = 'pointer';
-          const mark = markOf(event);
-          if (mark) showCard(mark);
-        });
-        map.on('mouseleave', layer, () => {
-          map.getCanvas().style.cursor = '';
-          closeCardSoon();
-        });
-      }
-      map.on('click', layer, (event) => {
-        const mark = markOf(event);
-        if (!mark) return;
-        if (mark.kind === 'country') {
-          closeCard();
-          this.zoomToCountry(map, mark);
+    if (!isSmallScreen) {
+      let onMark = false;
+      const leaveMark = () => {
+        if (!onMark) return;
+        onMark = false;
+        map.getCanvas().style.cursor = '';
+        closeCardSoon();
+      };
+      map.on('mousemove', (event) => {
+        const mark = markAt(event);
+        if (!mark) {
+          leaveMark();
           return;
         }
-        const [study, ...others] = studiesOf(mark.buildings);
-        if (isSmallScreen || !study || others.length) {
-          // after the map's own click, which closes an open card
-          setTimeout(() => showCard(mark));
-          return;
-        }
-        // as a link: a click with a modifier key opens the page in a new tab
-        const { metaKey, ctrlKey, shiftKey } = event.originalEvent;
-        if (metaKey || ctrlKey || shiftKey) window.open(this.studyHref(study.id), '_blank', 'noopener');
-        else this.openStudy(study.id);
+        onMark = true;
+        map.getCanvas().style.cursor = 'pointer';
+        showCard(mark);
       });
+      map.on('mouseout', leaveMark);
     }
+    map.on('click', (event) => {
+      const mark = markAt(event);
+      if (!mark) return;
+      if (mark.kind === 'country') {
+        closeCard();
+        this.zoomToCountry(map, mark);
+        return;
+      }
+      const [study, ...others] = studiesOf(mark.buildings);
+      if (isSmallScreen || !study || others.length) {
+        // after the map's own click, which closes an open card
+        setTimeout(() => showCard(mark));
+        return;
+      }
+      // as a link: a click with a modifier key opens the page in a new tab
+      const { metaKey, ctrlKey, shiftKey } = event.originalEvent;
+      if (metaKey || ctrlKey || shiftKey) window.open(this.studyHref(study.id), '_blank', 'noopener');
+      else this.openStudy(study.id);
+    });
   }
 
   /** Move the map to the places of a country, at least as near as they show. */
@@ -347,10 +364,19 @@ export class BuildingsLayerManager extends LayerManager {
     const bounds = this.boundsOf((mark) => mark.country === country.country) ?? new LngLatBounds();
     if (bounds.isEmpty()) bounds.extend(country.position);
     const camera = map.cameraForBounds(bounds, { padding: 80, maxZoom: 6 });
-    map.easeTo({
-      center: camera?.center ?? country.position,
-      zoom: Math.max(camera?.zoom ?? 0, PLACE_ZOOM + 0.2),
-    });
+    const zoom = Math.max(camera?.zoom ?? 0, PLACE_ZOOM + 0.2);
+    // the country does not fit at this zoom, and its middle can be empty: show the place with the most buildings
+    const fits = (camera?.zoom ?? 0) >= PLACE_ZOOM;
+    map.easeTo({ center: (fits && camera?.center) || this.largestPlace(country.country), zoom });
+  }
+
+  /** The position of the place, or the gap, with the most buildings of a country that the map shows. */
+  private largestPlace(country: string): Mark['position'] {
+    const marks = [...this.marks.values()].filter((mark) => mark.country === country);
+    const places = marks.filter((mark) => mark.kind === 'place');
+    // without a place the country has only its gap, in the same position as its mark
+    return (places.length ? places : marks).reduce((a, b) => (b.buildings.length > a.buildings.length ? b : a))
+      .position;
   }
 
   /** The box of the places and the gaps the map shows now, null when it shows none. */
@@ -513,6 +539,7 @@ export class BuildingsLayerManager extends LayerManager {
         properties: {
           id: mark.id,
           kind: mark.kind,
+          alone: mark.kind === 'place' && !COUNTRY_CENTERS[mark.country],
           count,
           // the area grows with the count, up to a size that leaves the neighbors visible
           radius: Math.min(5 + 0.35 * Math.sqrt(count), 18),

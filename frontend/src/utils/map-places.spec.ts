@@ -1,8 +1,9 @@
 import type { Feature } from 'geojson';
 import { describe, expect, it } from 'vitest';
+import { COUNTRY_CENTERS } from './country-centers';
 import { distanceKm, groupBuildings, locateBuildings, type Position } from './map-places';
 
-const NAMES: Record<string, string> = { CH: 'Switzerland', IE: 'Ireland' };
+const NAMES: Record<string, string> = { CH: 'Switzerland', IE: 'Ireland', SG: 'Singapore' };
 const nameOf = (code: string) => NAMES[code] ?? code;
 const CENTERS: Record<string, Position> = { CH: [8.2, 46.8], IE: [-8, 53.2] };
 
@@ -46,6 +47,31 @@ describe('map places', () => {
     ]);
     const count = (kind: string) => marks.filter((m) => m.kind === kind).reduce((sum, m) => sum + m.count, 0);
     expect([count('country'), count('place'), count('gap')]).toEqual([4, 1, 3]);
+  });
+
+  it('takes the name of a city-state as a city', () => {
+    const marks = marksOf([building('SG', 'Singapore', [103.85, 1.29]), building('SG', 'Singapore')]);
+    expect(marks).toEqual([{ kind: 'place', name: 'Singapore', position: [103.85, 1.29], count: 2 }]);
+  });
+
+  it('separates two cities with the same name in one country, and keeps the stray points of one city', () => {
+    const marks = marksOf([
+      building('US', 'Portland', [-70.26, 43.66]),
+      building('US', 'Portland', [-122.68, 45.52]),
+      building('US', 'Portland', [-122.68, 45.52]),
+      // about 70 km from Portland, Oregon
+      building('US', 'Portland', [-123.03, 44.94]),
+      building('US', 'Portland'),
+    ]);
+    expect(marks).toEqual([
+      { kind: 'place', name: 'Portland', position: [-70.26, 43.66], count: 1 },
+      { kind: 'place', name: 'Portland', position: [-122.68, 45.52], count: 4 },
+    ]);
+  });
+
+  it('has a center for the territories that the shapes count in another country', () => {
+    const territories = ['BQ', 'BV', 'CC', 'CX', 'GF', 'GP', 'MQ', 'RE', 'SJ', 'YT'];
+    expect(territories.filter((code) => !COUNTRY_CENTERS[code])).toEqual([]);
   });
 
   it('merges buildings without a city by distance on the ground', () => {
