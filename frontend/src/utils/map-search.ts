@@ -146,8 +146,8 @@ const LIMIT = 8;
 /**
  * How the map moves to a result. Each result has a bounding box, so the geocoder hands these options to the map's
  * fitBounds, though it types them as flyTo's. A result of one building, or of buildings at one point (geocoded from
- * their city), has a box of no area: the map would zoom in as far as it goes. It stops at 15, a street's scale, where
- * the buildings still cluster.
+ * their city), has a box of no area: the map would zoom in as far as it goes. It stops at 15, a street's scale, or at
+ * the largest zoom of the map.
  */
 const FIT_RESULT: FitBoundsOptions = { padding: 40, maxZoom: 15 };
 
