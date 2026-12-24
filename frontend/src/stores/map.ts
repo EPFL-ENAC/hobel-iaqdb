@@ -44,6 +44,11 @@ export const useMapStore = defineStore('map', () => {
     return buildingsLayer.shownFeatures();
   }
 
+  /** The box of what the map shows now, null when it shows nothing. */
+  function shownBounds() {
+    return buildingsLayer.shownBounds();
+  }
+
   /**
    * Find a layer selection state by its identifier.
    * @param id the layer selection state
@@ -90,10 +95,12 @@ export const useMapStore = defineStore('map', () => {
   /**
    * Register the current map and initialize the layers for that map.
    * @param mapInstance the map instance
+   * @param byCountry whether the map counts the buildings by country when it is zoomed out
    * @returns
    */
-  async function initLayers(mapInstance: Map) {
+  async function initLayers(mapInstance: Map, byCountry = true) {
     map.value = mapInstance;
+    buildingsLayer.byCountry = byCountry;
     return Promise.all(
       layerSelections.map((layer) => {
         const manager = getLayerManager(layer.id);
@@ -137,5 +144,6 @@ export const useMapStore = defineStore('map', () => {
     findLayer,
     openStudy,
     shownBuildings,
+    shownBounds,
   };
 });

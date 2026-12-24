@@ -2,6 +2,7 @@
 
 from api.models.catalog import Building
 from api.services.catalog_version import CatalogVersionService
+from sqlmodel import select
 from tests.fixtures import make_catalog
 from tests.test_explore_cache import source
 
@@ -20,8 +21,8 @@ async def test_map_buildings_name_their_study_and_carry_no_color(session, client
 
     res = await client.get("/map/buildings")
     assert res.status_code == 200
-    # B2 has no coordinates, so the map leaves it out
-    (feature,) = res.json()["features"]
+    features = {f["properties"]["identifier"]: f for f in res.json()["features"]}
+    feature = features["B1"]
     assert feature["geometry"]["coordinates"] == [8.54, 47.37]
     properties = feature["properties"]
     # the popup links to the study page by the study identifier
@@ -29,6 +30,23 @@ async def test_map_buildings_name_their_study_and_carry_no_color(session, client
     assert properties["spaces_count"] == 2
     # all the markers are red: no color for each study
     assert "color" not in properties
+
+
+async def test_map_buildings_without_coordinates_have_no_geometry(session, client):
+    await place(session, "B1")
+    building = (
+        await session.exec(select(Building).where(Building.identifier == "B2"))
+    ).one()
+    # a longitude alone is not a point, and a city can be missing
+    building.long, building.city = 8.54, None
+    await session.commit()
+
+    res = await client.get("/map/buildings")
+    assert res.status_code == 200, res.text
+    features = {f["properties"]["identifier"]: f for f in res.json()["features"]}
+    # the map counts the building in its country
+    assert features["B2"]["geometry"] is None
+    assert features["B2"]["properties"]["country"] == building.country
 
 
 async def test_map_buildings_join_the_ventilation_types_of_their_spaces(

@@ -23,9 +23,10 @@ async def getBuildings(
     request: Request,
     session: AsyncSession = Depends(get_session),
 ) -> Response:
-    """The buildings of the data hub map, as GeoJSON points. They change only
-    with the catalog: they are cached under the catalog version, gzip
-    compressed, and a browser that has them gets a 304."""
+    """The buildings of the data hub map, as GeoJSON points, without a
+    geometry when a building has no coordinates. They change only with the
+    catalog: they are cached under the catalog version, gzip compressed, and
+    a browser that has them gets a 304."""
     version = await CatalogVersionService(session).get()
     return await respond(request, session, "map-buildings", {}, version)
 
