@@ -11,8 +11,8 @@ class Geometry(BaseModel):
 class BuildingProperties(BaseModel):
     id: str
     identifier: str
-    country: str
-    city: str
+    country: str | None = None
+    city: str | None = None
     altitude: int | None = None
     climate_zone: str | None = None
     ashrae_zone: str | None = None
@@ -29,7 +29,8 @@ class BuildingProperties(BaseModel):
 
 
 class BuildingFeature(BaseModel):
-    geometry: Geometry
+    # None for a building without coordinates: the map counts it in its country
+    geometry: Geometry | None
     properties: BuildingProperties
     type: Literal["Feature"]
 

@@ -15,6 +15,14 @@ export default {
     city: 'City',
     country: 'Country',
   },
+  map_places: {
+    no_city: 'City not given',
+    gap: '+ {count} in {country}',
+    gap_reason: 'no exact location',
+    unlocated: '{count} with no exact location',
+    gap_hint: 'The data gives no exact location for these buildings',
+    country_hint: 'Click to see its places',
+  },
   study_list: {
     search: 'Search by name, topic, country or city',
     all: 'No studies | 1 study | All {count} studies',

@@ -51,8 +51,9 @@ class BuildingService:
         return count
 
     async def map_features(self) -> BuildingFeatures:
-        """The buildings of the data hub map, one point each: the buildings
-        with coordinates, their study and a summary of their spaces. One
+        """The buildings of the data hub map, their study and a summary of
+        their spaces: a point each, or no geometry for a building without
+        coordinates, which the map counts in its city or its country. One
         query, with the spaces grouped in the database: no study, dataset or
         space row is loaded."""
         spaces = (
@@ -77,14 +78,15 @@ class BuildingService:
             )
             .join(Study, col(Study.id) == col(Building.study_id))
             .outerjoin(spaces, spaces.c.building_id == col(Building.id))
-            .where(col(Building.long).is_not(None), col(Building.lat).is_not(None))
             .order_by(col(Building.id))
         )
         features = [
             BuildingFeature(
                 geometry=Geometry(
                     coordinates=[building.long, building.lat], type="Point"
-                ),
+                )
+                if building.long is not None and building.lat is not None
+                else None,
                 properties=BuildingProperties(
                     id=str(building.id),
                     identifier=str(building.identifier),

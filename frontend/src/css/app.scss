@@ -431,6 +431,26 @@ p:last-child {
   color: $grey-7;
 }
 
+.building-card__title {
+  padding-right: 20px;
+  font-size: 0.9375rem;
+  font-weight: 700;
+}
+
+/* the studies of a place: the list scrolls in the card */
+.building-card__studies {
+  max-height: 220px;
+  margin: 12px 0 0;
+  padding: 12px 0 0;
+  overflow-y: auto;
+  border-top: 1px solid $grey-3;
+  list-style: none;
+
+  li + li {
+    margin-top: 8px;
+  }
+}
+
 .building-card__fields {
   display: grid;
   grid-template-columns: max-content minmax(0, 1fr);

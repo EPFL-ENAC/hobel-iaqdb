@@ -8,7 +8,7 @@ const OPACITY = 0.55;
 /** the other zones while one is singled out */
 const DIMMED_OPACITY = 0.12;
 /** the buildings stay over the zones */
-const BELOW = 'buildings-clusters-shadow';
+const BELOW = 'buildings-places';
 
 /**
  * The colors of the ASHRAE 169 zones (#235): one hue per thermal number, from red (0, extremely hot) to purple

@@ -17,7 +17,6 @@
   },
   "dependencies": {
     "@maplibre/maplibre-gl-geocoder": "^1.9.4",
-    "@nazka/map-gl-js-spiderfy": "^2.0.0",
     "@quasar/extras": "^2.1.0",
     "@types/geojson": "^7946.0.16",
     "axios": "^1.21.1",

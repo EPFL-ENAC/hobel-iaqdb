@@ -329,9 +329,16 @@ const studyBounds = computed((): LngLatBoundsLike | undefined => {
 });
 
 function onMapLoaded(map: Map) {
-  void mapStore.initLayers(map).then(() => {
+  // one study: its places at every zoom, without the country level
+  void mapStore.initLayers(map, false).then(() => {
     const identifier = catalogStore.study?.identifier;
-    if (identifier) mapStore.applyFilters((building) => building?.study_id === identifier);
+    if (!identifier) return;
+    mapStore.applyFilters((building) => building?.study_id === identifier);
+    // the first box has only the buildings with coordinates: make room for the others
+    const located = (building: Building) => typeof building.long === 'number' && typeof building.lat === 'number';
+    const bounds = mapStore.shownBounds();
+    if (bounds && !catalogStore.study?.buildings?.every(located))
+      map.fitBounds(bounds, { padding: 60, maxZoom: 6, animate: false });
   });
 }
 
